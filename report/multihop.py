@@ -392,5 +392,6 @@ def hops_csv_text(run: MultiHopRun) -> str:
             if pr.terrain is not None else "",
             report_common.csv_calc_profile(p),
             report_common.csv_input_hash(p),
+            report_common.csv_scope_notes(p, r),
         ])
     return buf.getvalue()

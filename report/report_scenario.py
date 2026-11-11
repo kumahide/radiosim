@@ -66,6 +66,7 @@ def scenario_csv_text(run: scn.ScenarioRun) -> str:
             # **全行が同じ値**になる。
             units.csv_fail_pct(run.terrain.fail_pct),
             base.calc_profile, _point_input_hash(base, p),
+            report_common.csv_scope_notes(base, r, o),
         ])
     return buf.getvalue()
 

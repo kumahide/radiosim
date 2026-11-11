@@ -204,7 +204,9 @@ def test_settings_json_records_the_profile_without_reading_it_back(tmp_path):
 # ------------------------------------------------------------
 @pytest.mark.parametrize("contract", output_contract.CSV_CONTRACTS, ids=lambda c: c.filename)
 def test_every_csv_ends_with_the_two_columns(contract):
-    assert contract.columns[-2:] == ("calc_profile", "input_hash")
+    # 1 行＝1 回線の 3 本は、その後ろに前提の刻印 `scope_notes`（B-393）を足した＝規約 1
+    tail = contract.columns[-3:-1] if contract.columns[-1] == "scope_notes" else contract.columns[-2:]
+    assert tail == ("calc_profile", "input_hash")
 
 
 def _rows(path):

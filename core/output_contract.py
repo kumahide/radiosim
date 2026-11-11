@@ -110,6 +110,13 @@ class CsvContract:
 # ⚠️ 地形のハッシュは列にしない＝帳票の刻印だけ（判断点 ③）。
 PROVENANCE_CSV_COLUMNS: tuple[str, ...] = ("calc_profile", "input_hash")
 
+# 🆕 `scope_notes`（Link 1.0 ステージ11i・B-393）＝**その行の結果に付く前提の刻印のキー**
+# （`models.SCOPE_NOTE_ORDER` の語彙を `;` で並べる・表示言語に依らない）。帳票の無い Link では
+# DISCLOSED の前提を名乗る口が判定の帯だけだった＝渡した CSV からも前提が読めるように。
+# 1 行＝1 回線の 3 本（`summary.csv`・`hops.csv`・`scenario.csv`）の末尾に足す（規約 1）。
+# `terrain_profile.csv`（1 行＝1 標本）には足さない＝行の意味が違う。計算が通らなかった行は空欄。
+SCOPE_CSV_COLUMNS: tuple[str, ...] = ("scope_notes",)
+
 TERRAIN_CSV_COLUMNS: tuple[str, ...] = (
     "Distance_m", "Elevation_m", "elev_source",
     *PROVENANCE_CSV_COLUMNS,
@@ -163,6 +170,7 @@ SUMMARY_CSV_COLUMNS: tuple[str, ...] = (
     "horiz_m",
     "dem_fail_pct",
     *PROVENANCE_CSV_COLUMNS,
+    *SCOPE_CSV_COLUMNS,
 )
 
 # --- 中継経路 ---------------------------------------------------------------
@@ -177,6 +185,7 @@ HOPS_CSV_COLUMNS: tuple[str, ...] = (
     "samples",
     "dem_fail_pct",
     *PROVENANCE_CSV_COLUMNS,
+    *SCOPE_CSV_COLUMNS,
 )
 
 # --- 条件探索 ---------------------------------------------------------------
@@ -199,6 +208,7 @@ SCENARIO_CSV_COLUMNS: tuple[str, ...] = (
     "axis",
     "dem_fail_pct",
     *PROVENANCE_CSV_COLUMNS,
+    *SCOPE_CSV_COLUMNS,
 )
 
 

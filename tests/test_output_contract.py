@@ -243,15 +243,28 @@ def test_summary_has_horizontal_distance_column():
 # --- DEM 取得の失敗率（ISSUES.md B-025 ③・3.2 で列追加）----------------------
 def test_summary_has_dem_fail_pct_column_at_the_tail():
     """`dem_fail_pct`＝通信の失敗が絡んだ標本の割合。規約1＝末尾に追加。"""
-    assert oc.SUMMARY_CSV_COLUMNS[-3] == "dem_fail_pct"
+    assert oc.SUMMARY_CSV_COLUMNS[-4] == "dem_fail_pct"
 
 
 def test_hops_has_dem_fail_pct_column_at_the_tail():
-    assert oc.HOPS_CSV_COLUMNS[-3] == "dem_fail_pct"
+    assert oc.HOPS_CSV_COLUMNS[-4] == "dem_fail_pct"
 
 
 def test_scenario_has_dem_fail_pct_column_at_the_tail():
-    assert oc.SCENARIO_CSV_COLUMNS[-3] == "dem_fail_pct"
+    assert oc.SCENARIO_CSV_COLUMNS[-4] == "dem_fail_pct"
+
+
+# --- 前提の刻印（B-393・Link 1.0 で列追加）--------------------------------------
+@pytest.mark.parametrize("columns", [
+    oc.SUMMARY_CSV_COLUMNS, oc.HOPS_CSV_COLUMNS, oc.SCENARIO_CSV_COLUMNS])
+def test_the_per_link_csvs_end_with_the_scope_notes(columns):
+    """1 行＝1 回線の 3 本は、計算の出所の 2 列の後ろに前提の刻印を持つ（規約 1＝末尾に追加）。"""
+    assert columns[-3:] == ("calc_profile", "input_hash", "scope_notes")
+
+
+def test_the_terrain_csv_has_no_scope_notes():
+    """1 行＝1 標本の `terrain_profile.csv` には足さない（行の意味が違う）。"""
+    assert "scope_notes" not in oc.TERRAIN_CSV_COLUMNS
 
 
 def test_terrain_has_elev_source_column_at_the_tail():

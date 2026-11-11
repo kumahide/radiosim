@@ -14,6 +14,7 @@ from __future__ import annotations
 
 
 from core import calc_profile
+from core import disclosure
 
 
 # ============================================================
@@ -156,6 +157,21 @@ def csv_calc_profile(params) -> str:
 def csv_input_hash(params) -> str:
     """成果物 CSV の `input_hash` 列（`params` が `None`＝入力が解けなかった行は空欄）。"""
     return calc_profile.input_hash(params) if params is not None else ""
+
+
+#: `scope_notes` 列のキーの区切り（`,` は CSV の区切りと重なるので使わない）。
+SCOPE_NOTES_SEP = ";"
+
+
+def csv_scope_notes(params, result, overrides=None) -> str:
+    """成果物 CSV の `scope_notes` 列＝その行の結果に付く前提の刻印のキー（B-393）。
+
+    値は `models.SCOPE_NOTE_ORDER` の語彙を `;` で並べた字（表示言語に依らない）。計算が
+    通らなかった行（`params` か `result` が `None`）は空欄＝前提を当てた値が無い。
+    """
+    if params is None or result is None:
+        return ""
+    return SCOPE_NOTES_SEP.join(disclosure.scope_keys(params, overrides))
 
 
 # ============================================================

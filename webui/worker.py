@@ -78,8 +78,12 @@ _ROW_OWNED_KEYS = ("start", "end", "h_tx", "h_rx")
 
 
 def _item_fields(label: str, result: Any = None, params: Any = None,
-                 error: "Exception | None" = None) -> "dict[str, Any]":
-    """作業面の表の 1 行（名前・語・余裕度・受信電力・両端）。失敗は ERROR＋1 文。"""
+                 error: "Exception | None" = None,
+                 overrides: "dict | None" = None) -> "dict[str, Any]":
+    """作業面の表の 1 行（名前・語・余裕度・受信電力・両端）。失敗は ERROR＋1 文。
+
+    `overrides`＝条件探索の 1 条件の上書き（`params` はベース）＝前提の刻印に効く。
+    """
     item: dict[str, Any] = {"label": label}
     if params is not None:
         item["tx"] = [float(params.lat_tx), float(params.lon_tx)]
@@ -93,8 +97,9 @@ def _item_fields(label: str, result: Any = None, params: Any = None,
     item["margin"], item["p_rx"] = fields["margin"], fields["p_rx"]
     # 1 回線の帯と同じ判定の事情（幅・裏返る前提・0 m の点数）＝選んだ行を帯に出す（B-384・B-385）
     item.update({k: fields[k] for k in ("worst", "best", "flipped", "dem_notes") if k in fields})
-    if params is not None:                               # 選んだ行の「距離」の項目
+    if params is not None:                               # 選んだ行の「距離」の項目と前提（B-393）
         item.update(_distance_fields(result, params))
+        item["scope"] = _scope_lines(result, params, overrides)
     return item
 
 
@@ -152,7 +157,14 @@ def _verdict_fields(result: Any, params: Any = None) -> "dict[str, Any]":
             ("html_verdict_invalid_pixel", verdict.dem_invalid_pixel)) if n]
         if notes:
             fields["dem_notes"] = notes
+    if params is not None:
+        fields["scope"] = _scope_lines(result, params)
     return fields
+
+
+def _scope_lines(result: Any, params: Any, overrides: "dict | None" = None) -> "list[str]":
+    """この結果に付く前提の刻印（B-393）＝帳票と同じ字・CSV の `scope_notes` 列と同じキー。"""
+    return disclosure.handling_lines(disclosure.scope_keys(params, overrides))
 
 
 class Worker:
@@ -406,7 +418,8 @@ class Worker:
         finally:
             self._end_sheet()
         # 両端は全件が同じ経路（地図は 1 本＝選んだ件か全体の語の色で描く）
-        items = [{**_item_fields(p.label, p.result, params), "overrides": dict(p.overrides)}
+        items = [{**_item_fields(p.label, p.result, params, overrides=p.overrides),
+                  "overrides": dict(p.overrides)}
                  for p in points]
         # 断面は全件が同じ地形＝空中線高の上書きだけが線を変える（`scenario._apply` と同じ入力）
         self._keep_shapes(version, [(self._terrain, scn._apply(params, c.overrides))

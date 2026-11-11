@@ -21,8 +21,10 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
+from core import disclosure
 from core import output_contract
 from core import verdict as vd
+from report import report_common
 from webui import exports
 from webui import server as webserver
 from webui.state import AppState
@@ -89,6 +91,33 @@ def test_the_batch_csv_has_one_row_per_table_row_with_the_same_words():
     bad = rows[1]
     assert bad["h_tx"] == bad["h_rx"] == "" and "abc" in bad["error"] and bad["note"] == "打ちかけ"
     assert rows[0]["h_tx"] == "10.0" and rows[0]["horiz_m"] != ""
+
+
+def _scope_text(cell):
+    """CSV の `scope_notes` の値を、帯と同じ字へ戻す（空欄は前提なし）。"""
+    return disclosure.handling_lines(cell.split(report_common.SCOPE_NOTES_SEP)) if cell else []
+
+
+def test_the_csv_scope_notes_are_the_band_scope_row_by_row():
+    """B-393＝帳票の無い Link では、前提を帯と CSV が名乗る＝同じ行に同じ前提（計算の無い行は空）。"""
+    st, w = _run("batch", [_ROW, {**_ROW, "id": "B2", "h_tx": "abc"}], resolution="low")
+    _, text = exports.sheet_csv(*_got(w))
+    rows, items = _rows(text), st.headline()["items"]
+    assert [_scope_text(r["scope_notes"]) for r in rows] == [it.get("scope", []) for it in items]
+    keys = rows[0]["scope_notes"].split(report_common.SCOPE_NOTES_SEP)
+    assert {"dem_surface", "resolution_low"} <= set(keys)               # 常に出る前提と、選んだ解像度
+    assert rows[1]["scope_notes"] == ""                                  # 解けなかった行
+
+
+def test_a_scenario_row_names_the_assumptions_of_its_own_condition():
+    """条件探索は 1 条件ごとの上書き（周波数・回折）で前提が変わる＝ベースの前提を写さない。"""
+    st, w = _run("scenario", {"compare": [{"diff_method": "single"}, {"diff_method": "bullington"}]},
+                 diff_method="single")
+    _, text = exports.sheet_csv(*_got(w))
+    rows, items = _rows(text), st.headline()["items"]
+    # 1 行目はベース（single）＝比較の 2 条件はその後ろ
+    assert ["diff_bullington" in r["scope_notes"] for r in rows] == [False, False, True]
+    assert [_scope_text(r["scope_notes"]) for r in rows] == [it["scope"] for it in items]
 
 
 def test_the_relay_csv_is_hops_csv_one_row_per_hop():

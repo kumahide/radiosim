@@ -82,6 +82,7 @@ def summary_csv_text(results: list[PathResult]) -> str:
                 if pr.terrain is not None else "",
                 report_common.csv_calc_profile(pr.params),
                 report_common.csv_input_hash(pr.params),
+                report_common.csv_scope_notes(pr.params, r),
             ])
         else:
             writer.writerow([
@@ -98,6 +99,7 @@ def summary_csv_text(results: list[PathResult]) -> str:
                 if pr.terrain is not None else "",
                 report_common.csv_calc_profile(pr.params),
                 report_common.csv_input_hash(pr.params),
+                "",                                # 計算が通らなかった＝前提を当てた値が無い
             ])
     return buf.getvalue()
 

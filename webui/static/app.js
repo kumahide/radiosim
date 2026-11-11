@@ -195,9 +195,23 @@ function showBandExtras() {
     : fmt(labels.row_range || "", { ...r, label: src.label, base: dB(src.margin) });
   flipped.textContent = (src && src.flipped) || "";
   notes.textContent = ((src && src.dem_notes) || []).join(" · ");
+  showBandScope((src && src.scope) || []);
   document.getElementById("band-profile").textContent = calcProfile === "v1"
     ? labels.calc_profile_v1 || ""
     : fmt(labels.calc_profile || "", { id: calcProfile || "" });
+}
+
+// この結果の前提（B-393）＝字はサーバーが帳票と同じ形で作る。開け閉めは利用者のまま（中身だけ差し替える）
+function showBandScope(lines) {
+  const box = document.getElementById("band-scope");
+  box.hidden = lines.length === 0;
+  box.querySelector("summary").textContent = fmt(labels.scope_summary || "", { n: lines.length });
+  const list = box.querySelector("ul");
+  list.replaceChildren(...lines.map((text) => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    return li;
+  }));
 }
 
 // 座標の欄＝十進度でも度分秒でも読む（`core/coords.py` の `_parse_one` と同じ規則・I-257）。

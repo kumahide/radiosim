@@ -103,6 +103,28 @@ def _resolution_args(level: str, coarse: dict) -> dict:
     }
 
 
+def scope_keys(params, overrides=None) -> tuple[str, ...]:
+    """1 回線（条件探索は 1 条件）の結果に付く刻印のキー（B-393）。
+
+    🔑 **Link の 2 つの口（判定の帯・成果物 CSV の `scope_notes` 列）が引く 1 本**＝帳票の無い
+    Link でも、DISCLOSED（`core/assumptions.py`）の前提をどこかで名乗る。
+
+    Args:
+        params:    その行の `SimParams`（条件探索はベース）。回折の方式の旧名（`deygout`）は
+            `models.scope_notes` が受ける。
+        overrides: 条件探索の上書き（`ScenarioPoint.overrides`）。周波数・回折・降雨・植生・解像度を差し替える。
+    """
+    o = overrides or {}
+    return models.scope_notes(
+        o.get("freq_mhz", params.freq_mhz),
+        diff_method=o.get("diff_method", params.diff_method),
+        rain_rate=o.get("rain_rate", params.rain_rate),
+        veg_h=o.get("veg_h", params.veg_h),
+        resolution=o.get("resolution", params.resolution),
+        profile=params.calc_profile,
+    )
+
+
 def handling_lines(note_keys) -> list[str]:
     """刻印のキー列を、その言語の 1 行ずつへ翻訳する（書式なしの素の字）。
 

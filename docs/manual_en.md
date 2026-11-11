@@ -773,6 +773,7 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 > 📣 **What changed in RadioSim Link 1.0 (announced in 3.4–3.9.1, change policy 2)**:
 > - **The `status` column now has four words** (`OK` / `NG` / `REVIEW` / `ERROR`). The column name, its position, and the 0 dB margin line between `OK` and `NG` are unchanged. What changed is which margin is held against that line. The notice said "OK if it holds even under pessimistic assumptions, NG if it fails even under optimistic ones"; in practice the verdict is decided from the margins of **every combination** of the varied assumptions. `OK` means **the link closes within the assumptions evaluated**; terrain resolution and DEM elevation error are not varied. A sample whose terrain fetch failed on the network makes the row `ERROR` (samples with no elevation tile — at sea or outside Japan — are computed at 0 m, and the report states how many). The words are defined under "The four `status` words" below. **`ERROR` is not renamed.** If your code reads `status == "OK"` as a yes/no, handle `REVIEW` separately as "needs review" (treating everything other than `OK` as a failure drops links that a site check would confirm).
 > - **Two columns were appended** (the calculation profile ID `calc_profile` and the input-settings hash `input_hash`). No existing column moved.
+> - **A `scope_notes` column (the assumption stamps) was appended to `summary.csv`, `hops.csv` and `scenario.csv`** (an addition outside the advance notice; columns are only ever appended at the end, as the rules say). Its values are listed under "Assumption stamps (`scope_notes`)" below.
 > - **The on-screen/report "Rice K factor" (current value) was removed.** It was a display-only estimate computed from the diffraction loss as `initial_k − diff_loss / 3`; the "3" had no cited basis, and with the product default (initial value 10) it read 0 on every path whose diffraction loss exceeded 30 dB (measured in 3.4). It was never used in the calculation, so no other number moves.
 > - **Vegetation loss below 1 GHz is now larger.** This was not in the notice (the column contract does not change, so change policy 2 does not apply), but numbers move, so it is stated here. What changed and by how much is under [Vegetation Attenuation](#vegetation-attenuation). The way terrain elevation is read (interpolated between samples) and the ground-reflection range on terrain-blocked paths (no longer shown on paths that carry diffraction loss) changed as well.
 > - **How much the numbers moved**: the 31 verification paths were run with the 3.9.x method (calculation profile `v1`) and the Link 1.0 method (`v2`). 13 paths moved to `REVIEW` (9 from `OK`, 4 from `NG`); none flipped between `OK` and `NG`. The margin moved on 28 paths, by more than 1 dB on 9 (the largest drop −13.32 dB from vegetation loss, the largest rise +11.62 dB from diffraction loss).
@@ -793,6 +794,23 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 - `margin_db` and the other numbers are always the values under the default assumptions, whatever the word.
 - Code that reads everything other than `OK` as a failure will also drop the `REVIEW` links. Treat `REVIEW` separately, as “check”.
 - Calculation profile `v1` (the 3.9.x method, used when an older project without a calculation profile is opened) decides `OK` / `NG` from the default margin alone, as 3.9.x did, and never gives `REVIEW`.
+
+**Assumption stamps (`scope_notes`)**: the assumptions and scope that apply to the row's result, written as the names below joined with `;` (for example `dem_surface;env_empirical;ground_reflection;earth_k_fixed;resolution_low`). The names are the same in every display language. They carry the same content as "Assumptions and scope of this result" in the verdict band on screen. Empty on rows where the calculation did not run.
+
+| Name | Meaning |
+| --- | --- |
+| `dem_surface` | Elevations are a bare-earth model (no buildings or trees). Always present |
+| `veg_uniform` | The vegetation height entered is applied as one value along the whole path (when the vegetation height is above 0) |
+| `env_empirical` | Environment loss is an empirical figure for the chosen area class. Always present |
+| `ground_reflection` | The received level leaves out ground reflection (two-ray interference). Always present |
+| `earth_k_fixed` | The effective earth-radius factor is fixed at the standard-atmosphere 4/3. Always present |
+| `diff_bullington` | Diffraction uses Bullington (reads low where ridges are well separated; no spherical-earth term) |
+| `resolution_high` / `resolution_medium` / `resolution_low` | The terrain resolution step ("low" uses 20 m spacing and skips DEM pixels) |
+| `rain_zeroed` / `rain_extrapolated` | Rain attenuation taken as 0 dB below 1 GHz / extrapolated beyond the coefficient table (40 GHz) |
+| `gas_zeroed` / `gas_extrapolated` | Gas attenuation taken as 0 dB below 1 GHz / outside its valid range (1-350 GHz) |
+| `veg_extrapolated` | The vegetation coefficient is extrapolated outside its defined range (1-6 GHz) (calculation profile `v1`) |
+| `veg_discontinuous` | The vegetation coefficient switches to a different formula at 6 GHz and above, and the value jumps at that boundary (calculation profile `v2`; unverified) |
+| `diff_veg_serial` | Shadowed stretches are charged both diffraction loss and vegetation attenuation (the total reads high; unverified) |
 
 #### `summary.csv` (Multiple Paths — **one row per path**)
 
@@ -824,6 +842,7 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | `dem_fail_pct` | % | Share of terrain samples where the DEM fetch failed because of a network problem or an unexpected error (such as a tile that could not be decoded) (**not capped**). Legitimate sea-level (0 m) values and points where GSI simply has no data (404 — sea, outside Japan) are not counted |
 | `calc_profile` | — | Calculation profile ID (`v2` is the Link 1.0 calculation method, `v1` the 3.9.x one). Empty on rows whose input could not be resolved |
 | `input_hash` | — | Hash of the input settings (text starting with `i1-`). The same value means the same inputs that determine the calculation. It leaves out the calculation profile and the terrain (the same settings can give different numbers once the elevation data is re-fetched). Empty on rows whose input could not be resolved |
+| `scope_notes` | — | The names of the assumptions and scope that apply to the row's result, joined with `;` (see "Assumption stamps (`scope_notes`)" above). Empty on rows where the calculation did not run |
 
 ⚠️ **A row may carry numbers even when `status` is `ERROR`** — the calculation went through and only the artifacts (graph, report) failed to be written. The `error` column says what is missing.
 
@@ -852,6 +871,7 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | `dem_fail_pct` | % | Share of terrain samples where the DEM fetch failed because of a network problem or an unexpected error (such as a tile that could not be decoded) (**not capped**). Each section fetches its own terrain, so this differs between sections |
 | `calc_profile` | — | Calculation profile ID (`v2` is the Link 1.0 calculation method, `v1` the 3.9.x one). Empty on rows whose input could not be resolved |
 | `input_hash` | — | Hash of the input settings (text starting with `i1-`). The same value means the same inputs that determine the calculation. It leaves out the calculation profile and the terrain (the same settings can give different numbers once the elevation data is re-fetched). Empty on rows whose input could not be resolved |
+| `scope_notes` | — | The names of the assumptions and scope that apply to the row's result, joined with `;` (see "Assumption stamps (`scope_notes`)" above). Empty on rows where the calculation did not run |
 
 ⚠️ **Losses are never chained across sections** (a regenerative relay receives and transmits anew). The overall status takes the heaviest section status in the order `NG` > `REVIEW` > `OK`, and it is **`ERROR` whenever any section could not be judged (`ERROR`)** (the screen shows `ERROR` as well).
 
@@ -889,6 +909,7 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | `dem_fail_pct` | % | Share of terrain samples where the DEM fetch failed because of a network problem or an unexpected error (such as a tile that could not be decoded) (**not capped**). The condition explorer fetches terrain once and holds it fixed while varying conditions, so **every row carries the same value** |
 | `calc_profile` | — | Calculation profile ID (`v2` is the Link 1.0 calculation method, `v1` the 3.9.x one). Empty on rows whose input could not be resolved |
 | `input_hash` | — | Hash of the input settings (text starting with `i1-`). The same value means the same inputs that determine the calculation. It leaves out the calculation profile and the terrain (the same settings can give different numbers once the elevation data is re-fetched). Empty on rows whose input could not be resolved |
+| `scope_notes` | — | The names of the assumptions and scope that apply to the row's result, joined with `;` (see "Assumption stamps (`scope_notes`)" above). Empty on rows where the calculation did not run |
 
 ⚠️ Sweeping `freq_mhz` / `h_tx` / `h_rx` / `veg_h` still puts a same-named fixed column (e.g. `freq_mhz`) alongside `axis_value` — they mean different things: `axis_value` is the value being swept, while the fixed column is **the actual value used for every parameter in that row**.
 

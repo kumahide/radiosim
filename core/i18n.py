@@ -697,6 +697,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_calc_profile":   "Calculation profile: {id}",
         "webui_calc_profile_v1": "Calculation profile: v1 (3.9.x method: OK / NG from the "
                                  "default-assumption margin only; assumptions are not varied)",
+        "webui_scope_summary":  "Assumptions and scope of this result ({n})",
         "webui_ws_single":      "Single Link",
         "webui_sheet_progress": "{done} / {total}",
         "webui_pick_row":       "Select a row to see its terrain profile.",
@@ -1378,6 +1379,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_calc_profile":   "計算プロファイル：{id}",
         "webui_calc_profile_v1": "計算プロファイル：v1（3.9.x の方式。既定の前提のマージンだけで"
                                  " OK / NG を決め、前提は振らない）",
+        "webui_scope_summary":  "この結果の前提と適用範囲（{n} 件）",
         "webui_ws_single":      "1 回線",
         "webui_sheet_progress": "{done} / {total} 件",
         "webui_pick_row":       "行を選ぶと、その経路の断面図が出ます。",
