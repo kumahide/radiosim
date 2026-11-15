@@ -2,7 +2,8 @@
 
 標準ライブラリだけで回る（台座の field_mount.py と違って立体は作らない）:
     python tools\\field_case\\field_case.py [出力先]
-出力＝field_case_drawing.svg（A3 横）。パネル 2 枚の図（2:1・外から見る）・1:1 の型紙・
+出力＝field_case_drawing.svg（A3 横）と field_case_template_a4.svg（1:1 の型紙だけ・A4 縦・箱 2 台分）。
+加工図はパネル 2 枚の図（2:1・外から見る）・1:1 の型紙・
 穴の高さの根拠の断面（2:1）・穴の表・検査の結果を 1 枚に描く。
 検査＝穴が枠の窓に収まるか・穴どうしの肉・背面の並び（外から見た左右）・中の部品との当たり。
 NG なら図を出さずに止める。
@@ -539,6 +540,56 @@ def wrap(checks: list[str], width: int = 66) -> list[tuple[str, str]]:
     return [("n", text[i:i + width]) for i in range(0, len(text), width)]
 
 
+def template_a4() -> str:
+    """1:1 の型紙だけの A4 縦（箱 2 台分＝正面・背面を 2 枚ずつ）。外から見た向き。"""
+    sh = Sheet()
+    sh.text(15, 16, "RadioSim Field 無線機の箱（EXPE7-4-6）パネルの型紙 1:1", "h")
+    sh.text(15, 22, "A4 を 100%（実際のサイズ）で印刷する。外から見た向き＝上カバーの側を上にして、パネルの外面（塗装の面）に貼る", "t")
+    cols = (60.0, 150.0)
+    rows = (("front", 72.0, "正面（アンテナ）"), ("back", 142.0, "背面（LED・USB-C）"))
+    for side, cy, label in rows:
+        for i, cx in enumerate(cols):
+            draw_panel(sh, cx, cy, 1.0, side, "", template=True)
+            top, bot = cy - PANEL_H / 2, cy + PANEL_H / 2
+            sh.text(cx - PANEL_W / 2, top - 6, f"{label}・{i + 1} 台目", "t")
+            sh.text(cx + 1.5, top - 2, "↑ 上カバーの側", "gtxt")   # 中心線をまたがない
+            for h in holes():
+                if h[1] != side:
+                    continue
+                r = (max(h[6]) if h[3] == "rect" else h[6]) / 2
+                up = h[6][1] / 2 if h[3] == "rect" else r
+                if h[3] == "rect":   # 十字の縦線を避けて右上に
+                    sh.text(cx + h[4] + h[6][0] / 2 + 1.0, cy - h[5] - up - 0.6, CIRCLED[h[0] - 1], "n")
+                else:
+                    sh.text(cx + h[4], cy - h[5] - up - 2.4, CIRCLED[h[0] - 1], "n", anchor="middle")
+            legend = ("① Φ7.0（920）・② Φ6.5（2.4）" if side == "front"
+                      else f"③④⑤ Φ{HOLE_LED_D:g}（LED）・⑥ {HOLE_USB[0]:g}×{HOLE_USB[1]:g}（四隅 Φ{USB_CORNER_D:g}）")
+            sh.text(cx, bot + 5, legend, "d", anchor="middle")
+    # 印刷の確かめ（縦横とも）
+    y = 190.0
+    sh.line(55, y, 155, y, "dim")
+    for x in range(55, 156, 10):
+        sh.line(x, y - (2.0 if x in (55, 105, 155) else 1.0), x, y, "dim")
+    sh.text(105, y - 3, "印刷の確かめ：ここが 100 mm（横）", "d", anchor="middle")
+    sh.line(25, 175, 25, 225, "dim")
+    for yy in (175, 225):
+        sh.line(23, yy, 27, yy, "dim")
+    sh.text(29, 201, "50 mm（縦）", "d")
+    notes = [
+        "使い方",
+        "1. 横の物差しが 100 mm・縦が 50 mm かを定規で確かめる（違えば印刷の倍率を直す）",
+        "2. 外形の線で切り抜き、取付の穴 4 つ（Φ3）をパネルの穴に合わせて貼る",
+        "3. 十字の中心にポンチを打つ。⑥ は四隅の Φ2 の十字に打ち、下穴の間を切ってやすりで仕上げる",
+        "破線の四角＝枠の窓（ここより外は枠に隠れる）",
+        "⚠️ ①② の高さ・⑥ の高さは組み込み済みの 1 台目で測ってから開ける（加工図の「実物で当てる値」）",
+    ]
+    ny = 238.0
+    for i, s in enumerate(notes):
+        sh.text(15, ny, s, "h2" if i == 0 else ("w" if s.startswith("⚠️") else "n"))
+        ny += 5.0 if i == 0 else 4.2
+    return sh.svg(210, 297)
+
+
 def main() -> None:
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(errors="replace")
@@ -546,6 +597,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     checks, info = check()
     (out / "field_case_drawing.svg").write_text(drawing(checks, info), encoding="utf-8")
+    (out / "field_case_template_a4.svg").write_text(template_a4(), encoding="utf-8")
     for h in holes():
         X, Y = panel_xy(h[4], h[5])
         size = f"Φ{h[6]:g}" if h[3] == "circle" else f"{h[6][0]:g}×{h[6][1]:g}"
