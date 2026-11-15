@@ -353,7 +353,7 @@ def draw_panel(sh: Sheet, cx: float, cy: float, k: float, side: str, title: str,
     for X in xs:
         x = xl + X * k
         sh.line(x, yb + 0.8 if 0 < X < PANEL_W else yb, x, yline + 0.4)
-        sh.text(x + 0.8, yline - 0.3, f"{X:g}", "d", rot=-90)
+        sh.text(x - 0.7, yline - 0.3, f"{X:g}", "d", rot=-90)   # 縦書きの字は基線の左へ出る＝線の左に置く
     sh.line(xl, yline + 0.4, xl + PANEL_W * k, yline + 0.4)
     sh.text(xl + PANEL_W * k + 1.5, yline + 0.4, "X（左の縁から）", "d")
     xline = xl - 9
