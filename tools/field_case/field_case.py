@@ -87,7 +87,8 @@ HOLE_SMA920_D = 7.0                  # EV2 の SMA はパネルに締めない�
 HOLE_SMA24_D = 6.5                   # パネル用の SMA はナットで締める（⚠️ D カットなら 6.5×5.8）
 HOLE_LED_D = 3.2
 HOLE_USB = (12.8, 7.6)
-HOLE_USB_R = 1.0                     # 角の丸み（やすりで仕上げる）
+HOLE_USB_R = 1.0                     # 角の丸み（四隅の下穴の半径）
+USB_CORNER_D = 2 * HOLE_USB_R        # 四隅の下穴＝縁が長方形の 2 辺に接する（間を切ってやすりで仕上げる）
 
 MIN_WEB = 1.5                        # 穴どうしの肉
 MIN_EDGE = 0.0                       # 窓の縁と穴の縁（窓の中に収まれば良い）
@@ -118,6 +119,13 @@ def holes():
         out.append((n, "back", f"LED（{key}）", "circle", s_back(LED_X[key]), t_of(LED_Z), HOLE_LED_D))
     out.append((6, "back", "USB-C", "rect", s_back(XIAO_X), t_of(USB_Z), HOLE_USB))
     return out
+
+
+def usb_corners(h) -> list[tuple[float, float]]:
+    "⑥ の四隅の下穴の中心 (s, t)。"
+    _, _, _, _, s, t, d = h
+    ds, dt = d[0] / 2 - USB_CORNER_D / 2, d[1] / 2 - USB_CORNER_D / 2
+    return [(s + a * ds, t + b * dt) for b in (1, -1) for a in (-1, 1)]
 
 
 def extent(h) -> tuple[float, float, float, float]:
@@ -181,6 +189,11 @@ def check() -> tuple[list[str], dict]:
     item(g920 >= MIN_920_GAP, "920 の穴と EV2 の SMA のねじのすきま（片側）", f"{g920:.2f}・{MIN_920_GAP:g} 以上")
     gusb = ((HOLE_USB[0] - USB_PLUG[0]) / 2, (HOLE_USB[1] - USB_PLUG[1]) / 2)
     item(min(gusb) >= 0.3, "USB-C の穴と胴のすきま（片側）", f"幅 {gusb[0]:.2f}・高さ {gusb[1]:.2f}")
+    usb = hs[-1]
+    cs = usb_corners(usb)
+    inside = all(abs(s - usb[4]) + USB_CORNER_D / 2 <= HOLE_USB[0] / 2 + 1e-9 and abs(t - usb[5]) + USB_CORNER_D / 2 <= HOLE_USB[1] / 2 + 1e-9 for s, t in cs)
+    web = HOLE_USB[1] - 2 * USB_CORNER_D
+    item(inside and web > 0, "⑥ の四隅の下穴が長方形の中・縦の間に切る所が残る", f"Φ{USB_CORNER_D:g}・間 {web:.2f}")
     depth = Y_PANEL_IN_FRONT + INNER_L + PANEL_T - USB_PLUG_TIP_Y
     info["usb_depth"] = depth
     item(depth >= 1.0, "USB-C の胴がパネルの穴に入る長さ", f"{depth:.2f}・1.0 以上＝こじる力をパネルで受ける")
@@ -257,7 +270,7 @@ class Sheet:
   .n{font-size:2.35px}.w{font-size:2.35px;fill:#b5470b}.con{font-size:2.5px;font-weight:bold;fill:#fff}
   .panel{fill:#eef2f6;stroke:#111;stroke-width:0.35}.tpl{fill:none;stroke:#111;stroke-width:0.25}
   .win{fill:none;stroke:#2a6fb0;stroke-width:0.25;stroke-dasharray:1.5 0.8}
-  .hole{fill:#fff;stroke:#c33;stroke-width:0.4}.screw{fill:#fff;stroke:#777;stroke-width:0.25}
+  .hole{fill:#fff;stroke:#c33;stroke-width:0.4}.corner{fill:none;stroke:#c33;stroke-width:0.25}.screw{fill:#fff;stroke:#777;stroke-width:0.25}
   .sec{fill:url(#hatch);stroke:#111;stroke-width:0.3}.part{fill:#f6efe2;stroke:#7a5b2a;stroke-width:0.25}
   .ghost{fill:none;stroke:#2a6fb0;stroke-width:0.25;stroke-dasharray:1.6 0.8}
   .gtxt{font-size:2.2px;fill:#2a6fb0}
@@ -304,6 +317,12 @@ def draw_panel(sh: Sheet, cx: float, cy: float, k: float, side: str, title: str,
             sh.circle(x, y, d / 2 * k, "hole")
         else:
             sh.rect(x - d[0] / 2 * k, y - d[1] / 2 * k, d[0] * k, d[1] * k, "hole", HOLE_USB_R * k)
+            for cs, ct in usb_corners(h):   # 四隅の下穴とポンチの十字
+                px, py = P(cs, ct)
+                sh.circle(px, py, USB_CORNER_D / 2 * k, "corner")
+                a = USB_CORNER_D / 2 * k + 1.2
+                sh.line(px - a, py, px + a, py, "thin")
+                sh.line(px, py - a, px, py + a, "thin")
         arm = (max(d) if shape == "rect" else d) / 2 * k + 1.5
         sh.line(x - arm, y, x + arm, y, "thin")
         sh.line(x, y - arm, x, y + arm, "thin")
@@ -329,7 +348,8 @@ def draw_panel(sh: Sheet, cx: float, cy: float, k: float, side: str, title: str,
     # 縦座標（左の縁から X・下の縁から Y）
     xl, yb = P(-PANEL_W / 2, -PANEL_H / 2)
     yline = yb + 9
-    xs = sorted({round(panel_xy(h[4], h[5])[0], 2) for h in hs} | {0.0, PANEL_W})
+    pts = [(h[4], h[5]) for h in hs] + [c for h in hs if h[3] == "rect" for c in usb_corners(h)]
+    xs = sorted({round(panel_xy(s, t)[0], 2) for s, t in pts} | {0.0, PANEL_W})
     for X in xs:
         x = xl + X * k
         sh.line(x, yb + 0.8 if 0 < X < PANEL_W else yb, x, yline + 0.4)
@@ -337,7 +357,7 @@ def draw_panel(sh: Sheet, cx: float, cy: float, k: float, side: str, title: str,
     sh.line(xl, yline + 0.4, xl + PANEL_W * k, yline + 0.4)
     sh.text(xl + PANEL_W * k + 1.5, yline + 0.4, "X（左の縁から）", "d")
     xline = xl - 9
-    ys = sorted({round(panel_xy(h[4], h[5])[1], 2) for h in hs} | {0.0, PANEL_H})
+    ys = sorted({round(panel_xy(s, t)[1], 2) for s, t in pts} | {0.0, PANEL_H})
     for Y in ys:
         y = yb - Y * k
         sh.line(xl - 0.8 if 0 < Y < PANEL_H else xl, y, xline - 0.4, y)
@@ -473,6 +493,15 @@ def drawing(checks: list[str], info: dict) -> str:
         for c, s in zip(cols, row):
             sh.text(tx + c, ty, s, "n")
         sh.line(tx, ty + 1.1, tx + 160, ty + 1.1, "tbl")
+        if h[3] == "rect":
+            ty += 3.6
+            cx = sorted({panel_xy(s, t)[0] for s, t in usb_corners(h)})
+            cy = sorted({panel_xy(s, t)[1] for s, t in usb_corners(h)})
+            row = ["", "　⑥ の四隅の下穴（ポンチ）", f"Φ{USB_CORNER_D:g} ×4", "・".join(f"{v:.2f}" for v in cx),
+                   "・".join(f"{v:.2f}" for v in cy), ""]
+            for c, s in zip(cols, row):
+                sh.text(tx + c, ty, s, "n")
+            sh.line(tx, ty + 1.1, tx + 160, ty + 1.1, "tbl")
 
     notes = [
         ("h2", "決めたこと・決め方"),
@@ -481,6 +510,7 @@ def drawing(checks: list[str], info: dict) -> str:
         ("n", f"① は EV2 の SMA を通すだけ（パネルに締めない）＝ねじ Φ{SMA_THREAD_D:g} に Φ{HOLE_SMA920_D:g}"),
         ("n", f"② はパネル用の SMA をナットで締める＝Φ{HOLE_SMA24_D:g}。ナットは内面（導通処理）に当てて GND に落とす"),
         ("n", "パネルの内面は図面上「裏面導通処理」＝塗装を削らなくてよい（外面は塗装）"),
+        ("n", f"⑥ は四隅に Φ{USB_CORNER_D:g} の下穴（縁が 2 辺に接する＝角 R{HOLE_USB_R:g}）→ 間を切り、やすりで {HOLE_USB[0]:g}×{HOLE_USB[1]:g} に仕上げる"),
         ("n", f"USB-C の胴はパネルの穴に {info['usb_depth']:.2f} 入る＝こじる力をパネルで受ける"),
         ("n", f"LED の先はパネルの外へ {info['led_out']:.2f} 出る（枠の端まで {RECESS:g}＝出っ張らない）"),
         ("h2", "⚠️ 実物で当てる値（組み込み済みの 1 台目で測ってから開ける）"),
