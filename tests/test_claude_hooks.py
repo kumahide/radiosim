@@ -3276,7 +3276,8 @@ class TestSessionSplitAdvice:
         reason = got.get("reason", "")
         assert "200,000" in reason, f"いまの 1 往復の費用が出ていない: {reason}"
         assert f"{budget._FRESH_CONTEXT:,}" in reason, "比較対象（立ち上げ）が無い"
-        assert "6.1 倍" in reason, f"何倍高いかが出ていない: {reason}"
+        ratio = 200_000 / budget._FRESH_CONTEXT
+        assert f"{ratio:.1f} 倍" in reason, f"何倍高いかが出ていない: {reason}"
 
     def test_the_same_threshold_is_not_repeated(
             self, budget, monkeypatch, capsys, tmp_path):
@@ -3323,12 +3324,12 @@ class TestMarginalCostTrigger:
 
     def test_an_expensive_short_session_fires(
             self, budget, monkeypatch, capsys, tmp_path):
-        """🔴 **これが鳴らなかった形**＝往復数は最初の閾値の半分以下、費用は 5 倍。"""
+        """🔴 **これが鳴らなかった形**＝往復数は最初の閾値の半分以下、1 往復 170k
+        （2026-08-18 の実例＝83 往復で 170k）。"""
         n = min(budget._THRESHOLDS) // 2
         got = self._run(budget, monkeypatch, capsys, tmp_path, n, 170_000)
         assert got.get("decision") == "block", (
-            f"{n} 往復・1 往復 170k（立ち上げの 5.2 倍）で鳴っていない＝"
-            "費用の梯子が外れている"
+            f"{n} 往復・1 往復 170k で鳴っていない＝費用の梯子が外れている"
         )
 
     def test_a_cheap_long_session_does_not_fire_on_cost(
@@ -3381,6 +3382,15 @@ class TestMarginalCostTrigger:
         """
         first = min(budget._COST_MULTIPLES) * budget._FRESH_CONTEXT
         assert 80 <= first / 1_635 <= 120, f"最初の倍率が実測と合っていない: {first:,}"
+
+    def test_the_top_cost_level_fits_in_the_context_window(self, budget):
+        """**一番上の段も鳴りうること**（O-048・2026-12-04）。
+
+        ⚠️ 立ち上げの想定を 33k→55k に直したとき、倍率を据え置くと 10 倍＝550k が
+        文脈の上限 400k を超え、**一度も鳴らない段**になる（壊れ方①）。
+        """
+        top = max(budget._COST_MULTIPLES) * budget._FRESH_CONTEXT
+        assert top <= 400_000, f"一番上の段が文脈の上限を超えている: {top:,}"
 
     def test_the_old_integer_state_is_still_read(self, budget, tmp_path):
         """移行の瞬間に**全部言い直さない**こと（旧状態は整数だった）。"""
