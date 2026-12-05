@@ -170,6 +170,10 @@ def load(text: str) -> "tuple[dict[str, str], dict[str, Any], dict[str, str], st
 
     読めない理由は `report.project.ProjectError`（画面の字）に畳む。入力の集合はファイルに無い
     鍵を既定へ戻す（開く＝前の入力を残さない）。ファイルに無い節は空の面にする。
+
+    🔑 複数経路の表の無いファイル（1 回線で保存したもの）は、ファイルの端点と空中線高を
+    複数経路の 1 行にして開く（1 回線の面はステージ11j でなくした・I-263）。同じ値は入力の集合にも
+    残る＝条件探索のベース行。
     計算方式はファイルのまま（方式の無い 3.x のファイルは `from_dict` が v1 と読む）。
     """
     from report import project
@@ -180,7 +184,7 @@ def load(text: str) -> "tuple[dict[str, str], dict[str, Any], dict[str, str], st
     doc = project.from_dict(data)
     inputs = {k: config.DEFAULT_CONFIG[k] for k in config.SIM_KEYS}
     inputs.update({k: v for k, v in doc.params.items() if k in inputs})
-    sheets = sheets_mod.empty()
+    sheets = sheets_mod.empty(inputs)                    # 表が無ければファイルの端点の 1 行
     if doc.batch_rows is not None:
         sheets["batch"] = _batch_sheet(doc.batch_rows)
     if doc.scenario is not None:

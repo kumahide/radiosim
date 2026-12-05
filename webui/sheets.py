@@ -3,9 +3,14 @@ webui/sheets.py
 ===============
 新しい画面の**作業面の入力**（Link 1.0 ステージ10a）。
 
-作業面は 4 つ＝`single`（1 回線）・`batch`（複数経路）・`scenario`（条件探索）・
-`multihop`（中継）。無線機と環境の欄は全作業面で 1 つ（ステージ5 の決定 ③）＝
-`state.AppState` の入力の集合。ここが持つのは、面ごとに増える入力（表・条件・点列）だけ。
+作業面は 3 つ＝`batch`（複数経路）・`scenario`（条件探索）・`multihop`（中継）。無線機と
+環境の欄は全作業面で 1 つ（ステージ5 の決定 ③）＝`state.AppState` の入力の集合。ここが持つのは、
+面ごとに増える入力（表・条件・点列）だけ。
+
+🔑 **1 回線の面は無い**（Link 1.0 ステージ11j・I-263＝2026-12-05 経営者「複数経路にリンクバジェットを
+表示させれば 1 回線は不要」）＝1 回線は複数経路の 1 行。端点と空中線高は行（点）が持つ。条件探索の
+ベースの端点だけは入力の集合の `start`・`end`・`h_tx`・`h_rx` に置き、表の「ベース」行から書く
+（計算は `SimParams(inputs)` のまま）。起動したときは複数経路の表に既定の経路を 1 行入れておく。
 
 🔑 **画面の文字列のまま持つ**（`report.project.ScenarioSpec` と同じ流儀）＝打ちかけの値でも
 持てる・保存できる。型へは実行と保存のときに直す（`batch_plan`／`batch_rows`・`conditions`・
@@ -34,10 +39,16 @@ from core import scenario as scn
 from core.batch_csv_schema import _REQUIRED_COLS, CSV_COLUMNS
 
 #: 作業面（JS もこの字で分ける）。先頭が起動したときの面。
-WORKSPACES = ("single", "batch", "scenario", "multihop")
+WORKSPACES = ("batch", "scenario", "multihop")
 
-#: 入力を持つ作業面（`single` は入力の集合だけで足りる）。
-SHEETS = ("batch", "scenario", "multihop")
+#: 入力を持つ作業面（今は全部の面）。
+SHEETS = WORKSPACES
+
+#: 行が持つ端点と空中線高＝入力の集合の鍵（条件探索のベース行と、既定の 1 行の元）。
+ENDPOINT_KEYS = ("start", "end", "h_tx", "h_rx")
+
+#: 既定の 1 行の ID（起動したとき・1 回線で保存した `.rsproj` を開いたとき）。
+DEFAULT_ROW_ID = "1"
 
 #: 条件探索の種類（`report.project.SCENARIO_MODES` と同じ＝試験が縛る）。
 MODES = ("compare", "sweep")
@@ -57,10 +68,25 @@ class SheetError(ValueError):
     """作業面の入力の形が違う（知らない面・知らない鍵・文字列でない値・数の上限）。"""
 
 
-def empty() -> "dict[str, Any]":
-    """起動したときの作業面の入力（どの面も空）。"""
+def default_row(inputs: "dict[str, str]") -> "dict[str, str]":
+    """入力の集合の端点と空中線高 → 複数経路の 1 行（ほかの列は空＝共通設定を踏襲）。
+
+    起動したときの 1 行と、1 回線で保存した `.rsproj`（表の無いファイル）を開いたときの 1 行。
+    """
+    row = {k: "" for k in CSV_COLUMNS}
+    row["id"] = DEFAULT_ROW_ID
+    row.update({k: str(inputs.get(k, "")) for k in ENDPOINT_KEYS})
+    return row
+
+
+def empty(inputs: "dict[str, str] | None" = None) -> "dict[str, Any]":
+    """起動したときの作業面の入力＝複数経路に既定の経路を 1 行・ほかの面は空。
+
+    `inputs` は入力の集合（端点と空中線高を 1 行目へ写す）。省けば既定の値。
+    """
+    from core import config
     return {
-        "batch": [],
+        "batch": [default_row(inputs if inputs is not None else config.DEFAULT_CONFIG)],
         "scenario": {"mode": "compare", "compare": [],
                      "sweep": {"axis": scn.SWEEP_AXES[0], "from": "", "to": "", "points": ""}},
         "multihop": {"path_id": "", "note": "", "waypoints": [], "hop_rf": []},

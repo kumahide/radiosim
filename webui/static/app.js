@@ -11,7 +11,6 @@ const readoutRows = { breakdown: [], distances: [] };
 let dbDigits = 1;                          // dB の桁（サーバーの `units.DB_DECIMALS` で上書き）
 let revision = 0;
 let map = null;
-let path = null;
 const pending = {};
 let timer = null;
 
@@ -28,8 +27,8 @@ function applyLabels() {
 // ---- 入力の列（サーバーの `form()` を並べる） ------------------------------
 function buildField(f) {
   const label = document.createElement("label");
-  // 座標（文字で打つ欄）は長い＝語の下に全幅。数と選択式は語の右に置いて 1 行（990px に収める）
-  label.className = f.mode === "text" ? "wide" : "row";
+  // 数と選択式は語の右に置いて 1 行（990px に収める）。座標の欄は左の列に無い（行が持つ・I-263）
+  label.className = "row";
   const name = document.createElement("span");
   name.textContent = f.label;
   label.appendChild(name);
@@ -78,20 +77,6 @@ function buildForm(groups) {
     g.fields.forEach((f) => box.appendChild(buildField(f)));
     root.appendChild(box);
   });
-  scopeForm();
-}
-
-// 複数経路と中継では端点と空中線高を行（点）が持つ＝左の列の同じ欄は効かないので隠す
-// （欄が全部隠れた枠も隠す）。条件探索は左の列の値が基準＝隠さない
-const ROW_OWNED = { batch: ["start", "end", "h_tx", "h_rx"], multihop: ["start", "end", "h_tx", "h_rx"] };
-
-function scopeForm() {
-  const owned = ROW_OWNED[document.body.dataset.ws] || [];
-  document.querySelectorAll("#form .group").forEach((box) => {
-    const fields = box.querySelectorAll("label[data-key]");
-    fields.forEach((l) => { l.hidden = owned.includes(l.dataset.key); });
-    box.hidden = fields.length > 0 && [...fields].every((l) => l.hidden);
-  });
 }
 
 function buildReadout(id, rows) {
@@ -123,21 +108,13 @@ function fillReadout(id, src) {
   });
 }
 
-function showBreakdown(h) {
-  if (workspace !== "single") { showRowDistances(); return; }
-  const fresh = h.kind === "verdict";
-  for (const id of ["budget", "distance"]) document.getElementById(id).dataset.stale = fresh ? "" : "1";
-  if (!fresh) return;                      // 古い値は残して薄くする（今の版の値ではない）
-  fillReadout("breakdown", h);
-  fillReadout("distances", h);
-}
-
-// 作業面の「距離」の項目＝選んだ行の値（断面図と同じく選んだ行に連動・選ぶ前は空）
-function showRowDistances() {
-  if (workspace === "single") return;
+// 左の列のリンクバジェット（損失の内訳）と「距離」の項目＝選んだ行の値（断面図・帯と同じく選んだ行に
+// 連動・選ぶ前は空・I-263）。計算中は前の値を残して薄くする（今の版の値ではない）
+function showRowReadouts() {
   const fresh = !!headline && headline.kind === "sheet" && headline.workspace === workspace;
-  document.getElementById("distance").dataset.stale = fresh ? "" : "1";
   const it = selected === null ? null : sheetItems[selected];
+  for (const id of ["budget", "distance"]) document.getElementById(id).dataset.stale = fresh ? "" : "1";
+  fillReadout("breakdown", it || {});
   fillReadout("distances", it || {});
 }
 
@@ -157,10 +134,6 @@ function showHeadline(h) {
     detail.textContent = h.counts
       ? Object.keys(h.counts).map((k) => `${k} ${h.counts[k]}`).join(" · ")
       : "";
-  } else if (h.kind === "verdict") {
-    const dB = (v) => Number(v).toFixed(dbDigits);
-    word.textContent = h.word;
-    detail.textContent = `${labels.margin || ""} ${dB(h.margin)} dB · ${labels.p_rx || ""} ${dB(h.p_rx)} dBm`;
   } else if (h.kind === "computing") {
     word.textContent = labels.computing || "";
     detail.textContent = h.total
@@ -171,11 +144,11 @@ function showHeadline(h) {
     detail.textContent = h.message || "";
   }
   showBandExtras();
-  showBreakdown(h);
+  showRowReadouts();
 }
 
 // 帯の判定の事情＝余裕度の幅・裏返る前提・0 m の点数（字はサーバーが帳票と同じ形で作る）と計算方式。
-// 1 回線は今の判定・作業面は選んだ行（B-384・判断点 ②＝どの面も同じ REVIEW の中身を表す）。
+// 選んだ行の事情（B-384・判断点 ②＝どの面も同じ REVIEW の中身を表す）。
 // 選ぶ前・計算中・別の面の結果のときは出さない（古い行の事情を今の結果に見せない）
 function showBandExtras() {
   const range = document.getElementById("band-range");
@@ -183,16 +156,12 @@ function showBandExtras() {
   const notes = document.getElementById("band-notes");
   const h = headline || {};
   let src = null;
-  if (workspace === "single") {
-    if (h.kind === "verdict") src = h;
-  } else if (h.kind === "sheet" && h.workspace === workspace && selected !== null) {
+  if (h.kind === "sheet" && h.workspace === workspace && selected !== null) {
     src = (h.items || [])[selected] || null;
   }
   const has = !!src && "worst" in src && "best" in src;
-  const r = has ? { worst: dB(src.worst), best: dB(src.best) } : null;
   range.textContent = !has ? ""
-    : src === h ? fmt(labels.margin_range || "", r)
-    : fmt(labels.row_range || "", { ...r, label: src.label, base: dB(src.margin) });
+    : fmt(labels.row_range || "", { worst: dB(src.worst), best: dB(src.best), label: src.label, base: dB(src.margin) });
   flipped.textContent = (src && src.flipped) || "";
   notes.textContent = ((src && src.dem_notes) || []).join(" · ");
   showBandScope((src && src.scope) || []);
@@ -260,39 +229,22 @@ function coordText(lat, lng) {
     : `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
 }
 
-// 左の列の入力欄（`input`／`select`）。⚠️ 包む `label` にも同じ `data-key` がある（`scopeForm` が使う）＝
-// `[data-key=…]` だけで探すと先に `label` が当たり、見えない所へ書いてしまう
-const FIELD = "#form :is(input, select)[data-key]";
-const fieldOf = (key) => document.querySelector(`#form :is(input, select)[data-key="${key}"]`);
+// 入力の集合の欄＝左の列（`input`／`select`）と、条件探索の「ベース」行の端点と空中線高（`data-base`・I-263）。
+// ⚠️ 左の列は包む `label` にも同じ `data-key` がある＝`[data-key=…]` だけで探すと先に `label` が当たる
+const FIELD = "#form :is(input, select)[data-key], #sheet-body input[data-base]";
+const baseOf = (key) => document.querySelector(`#sheet-body input[data-base="${key}"]`);
+// ベースの端点の今の字＝欄があれば欄（打ちかけ・ドラッグ中も）、無ければ入力の集合
+const baseText = (key) => { const c = baseOf(key); return c ? c.value : (current[key] || ""); };
 
 function showInputs(inputs) {
   current = inputs;
   document.querySelectorAll(FIELD).forEach((el) => {
-    const key = el.dataset.key;
+    const key = el.dataset.key || el.dataset.base;
     if (document.activeElement !== el && !(key in pending)) el.value = inputs[key] || "";
   });
-  if (!map || dragging || workspace !== "single") return;   // ドラッグ中のピンを古い値へ戻さない
-  // ピンは読めた端点ごとに立てる（片方だけでも出す＝地図から置いた 1 点目が見える）。線は 2 点そろってから
-  const at = { start: parseLatLon(inputs.start), end: parseLatLon(inputs.end) };
-  [["start", "T"], ["end", "R"]].forEach(([key, text]) => {
-    if (!at[key]) return;
-    if (pins[key]) pins[key].setLatLng(at[key]);
-    else pins[key] = makePin(key, text, at[key]);
-  });
-  if (!at.start || !at.end) return;
-  const first = !path;
-  if (first) {
-    path = L.polyline([at.start, at.end], { color: "#1f5fbf", weight: 3 }).addTo(map);
-    path.on("mousemove", onPathHover);
-    path.on("mouseout", () => setHover(null));
-  }
-  path.setLatLngs([at.start, at.end]);
-  // 寄せるのは初めて 2 点がそろったときだけ＝地図から置いたときは、見えているかぎり縮尺を動かさない
-  if (first && shouldFit(path.getBounds())) map.fitBounds(path.getBounds(), { padding: [60, 60], maxZoom: 15 });
 }
 
 // ---- 地図 -----------------------------------------------------------------
-const pins = {};
 let cursor = null;
 let dragging = false;
 
@@ -332,26 +284,22 @@ function initMap(basemap) {
   const resized = new ResizeObserver(() => { map.invalidateSize(); drawProfile(); });
   resized.observe(document.getElementById("map"));
   resized.observe(document.getElementById("profile"));
-  // 地図から端点を置く（1 回線）。小窓が開いていた左クリックは閉じるだけ（同じ所に開き直さない）
+  // 地図から地点を置く。小窓が開いていた左クリックは閉じるだけ（同じ所に開き直さない）
   map.on("preclick", () => { menuWasOpen = !!placeMenu && map.hasLayer(placeMenu); });
   map.on("click contextmenu", onMapClick);
 }
 
-// ---- 地図から地点を置く（4 つの面とも） ---------------------------------------
+// ---- 地図から地点を置く（3 つの面とも） ---------------------------------------
 // 置き先は面ごと:
-// - 1 回線・条件探索＝左の列の送信・受信座標（条件探索は左の列が基準）
+// - 条件探索＝表の「ベース」行の送信・受信座標（入力の集合の鍵・I-263）
 // - 複数経路＝選んだ行の送信・受信座標（選んでいなければ、そこを TX にした行を足して選ぶ）
 // - 中継経路＝座標が空の地点を上から埋め、空が無ければ末尾に地点を足す
 // 左クリックは空の端点をその順に埋める。埋める所が無ければ（右クリックはいつも）置き先を選ぶメニューを出す。
-// 書く字は選んだ表記。左の列は待たずに 1 回だけ送り、表は面の入力を丸ごと送る（打ったときと同じ道）。
+// 書く字は選んだ表記。ベース行は待たずに 1 回だけ送り、表は面の入力を丸ごと送る（打ったときと同じ道）。
 let placeMenu = null;
 let menuWasOpen = false;
 let placedOnMap = false;            // 地図から置いた後は、全部が見えているかぎり寄せ直さない
 
-function fieldReadable(key) {
-  const field = fieldOf(key);
-  return !!(field && parseLatLon(field.value));
-}
 
 // 地図から置いた後に寄せるか＝見えている範囲から出たときだけ寄せる
 const shouldFit = (bounds) => !(placedOnMap && map.getBounds().contains(bounds));
@@ -359,8 +307,8 @@ const shouldFit = (bounds) => !(placedOnMap && map.getBounds().contains(bounds))
 function placeEnd(key, ll) {
   placedOnMap = true;
   const value = latLonText(ll);
-  const field = fieldOf(key);
-  if (field) field.value = value;
+  const cell = baseOf(key);
+  if (cell) cell.value = value;
   pending[key] = value;
   showInputs(Object.assign({}, current, { [key]: value }));   // 返事を待たずにピンを立てる
   if (timer) clearTimeout(timer);
@@ -375,9 +323,9 @@ function openPlaceMenu(ll, items) {
     .setLatLng(ll).setContent(box).openOn(map);
 }
 
-function placeOnForm(ll, left) {
-  if (left && !fieldReadable("start")) return placeEnd("start", ll);
-  if (left && !fieldReadable("end")) return placeEnd("end", ll);
+function placeOnBase(ll, left) {
+  if (left && !parseLatLon(baseText("start"))) return placeEnd("start", ll);
+  if (left && !parseLatLon(baseText("end"))) return placeEnd("end", ll);
   openPlaceMenu(ll, [[labels.place_tx, () => placeEnd("start", ll)], [labels.place_rx, () => placeEnd("end", ll)]]);
 }
 
@@ -397,8 +345,11 @@ function placeOnRow(ll, left) {
   };
   const newRow = () => {
     placedOnMap = true;
-    // 高さは 1 回線の値を入れておく（空だとその行はすぐ ERROR＝地図に線が出ない）。ボタンで足す行は空のまま
-    rows.push({ id: nextRowId(rows), start: latLonText(ll), h_tx: current.h_tx || "", h_rx: current.h_rx || "" });
+    // 高さは末尾の行の値（無ければ入力の集合の値）を入れておく（空だとその行はすぐ ERROR＝地図に線が
+    // 出ない）。ボタンで足す行は空のまま
+    const last = rows[rows.length - 1] || {};
+    rows.push({ id: nextRowId(rows), start: latLonText(ll), h_tx: last.h_tx || current.h_tx || "",
+      h_rx: last.h_rx || current.h_rx || "" });
     renderSheet();
     selectRow(rows.length - 1);
     markDirty(0);
@@ -426,7 +377,7 @@ function placeWaypoint(ll) {
     syncHops(mh);
   }
   point.coord = latLonText(ll);
-  // 高さが空なら 1 回線の値を入れておく（先頭＝送信アンテナ高・ほか＝受信アンテナ高）。空のままだと計算できない
+  // 高さが空なら入力の集合の値を入れておく（先頭＝送信アンテナ高・ほか＝受信アンテナ高）。空のままだと計算できない
   if (!String(point.h || "").trim()) point.h = (pts.indexOf(point) === 0 ? current.h_tx : current.h_rx) || "";
   note.textContent = "";
   placedOnMap = true;
@@ -438,7 +389,7 @@ function onMapClick(e) {
   const left = e.type === "click";
   if (left && menuWasOpen) return;
   const ll = e.latlng.wrap();
-  if (workspace === "single" || workspace === "scenario") placeOnForm(ll, left);
+  if (workspace === "scenario") placeOnBase(ll, left);
   else if (!sheets || !spec) return;
   else if (workspace === "batch") placeOnRow(ll, left);
   else if (workspace === "multihop") placeWaypoint(ll);
@@ -446,36 +397,8 @@ function onMapClick(e) {
 
 const latLonText = (ll) => coordText(ll.lat, ll.lng);
 
-// 端点のピン＝ドラッグの間は欄と線だけ動かし、離したときに 1 回だけ送る（地形の取得は端点が決まったときだけ）
-function makePin(key, text, at) {
-  const marker = L.marker(at, {
-    draggable: true,
-    icon: L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11], html: `<div class="pin">${text}</div>` }),
-  }).addTo(map);
-  const field = () => fieldOf(key);
-  marker.on("dragstart", () => { dragging = true; });
-  marker.on("drag", (e) => {
-    const el = field();
-    if (el) el.value = latLonText(e.latlng);
-    if (path) path.setLatLngs([pins.start.getLatLng(), pins.end.getLatLng()]);   // 線は 2 点そろってから
-  });
-  marker.on("dragend", () => {
-    dragging = false;
-    const value = latLonText(marker.getLatLng());
-    const el = field();
-    if (el) el.value = value;
-    pending[key] = value;
-    if (timer) clearTimeout(timer);
-    flush();
-  });
-  return marker;
-}
-
-// ホバーの位置を測る線の両端＝1 回線はピン・作業面は選んだ件の両端（無ければ null）
+// ホバーの位置を測る線の両端＝選んだ件の両端（無ければ null）
 function hoverEnds() {
-  if (workspace === "single") {
-    return pins.start && pins.end ? [pins.start.getLatLng(), pins.end.getLatLng()] : null;
-  }
   const it = selected === null ? null : sheetItems[selected];
   return it && it.tx && it.rx ? [L.latLng(it.tx), L.latLng(it.rx)] : null;
 }
@@ -498,15 +421,10 @@ let hoverFrac = null;
 const PAD = { l: 56, r: 16, t: 10, b: 34 };
 
 function showProfile(h) {
+  // 選んだ行の断面（`/api/profile` で版つきで取る）。版が進めば薄くする（内訳と同じ）
   const box = document.getElementById("profile");
-  if (workspace === "single") {
-    if (h.kind === "verdict" && h.profile) profile = h.profile;
-    box.dataset.stale = h.kind === "verdict" ? "" : "1";   // 古い断面は残して薄くする（内訳と同じ）
-  } else {
-    // 作業面＝選んだ行の断面（`/api/profile` で版つきで取る）。版が進めば薄くする
-    box.dataset.stale = h.kind === "sheet" && profileFor === `${h.version}:${selected}` ? "" : "1";
-    fetchRowProfile(h);
-  }
+  box.dataset.stale = h.kind === "sheet" && profileFor === `${h.version}:${selected}` ? "" : "1";
+  fetchRowProfile(h);
   drawProfile();
 }
 
@@ -563,9 +481,9 @@ function drawProfile() {
   if (!profile) {
     g.fillStyle = muted;
     g.textAlign = "center";
-    const pick = workspace !== "single" && selected === null;
+    const pick = selected === null;
     // 選んだ行が ERROR なら、断面の代わりにその 1 文（表では行の `title` にしか出ない）
-    const it = workspace !== "single" && selected !== null ? sheetItems[selected] : null;
+    const it = selected !== null ? sheetItems[selected] : null;
     const why = it && it.word === "ERROR" && it.message;
     g.fillText((why || (pick ? labels.pick_row : labels.profile_later)) || "", w / 2, h / 2);
     return;
@@ -677,8 +595,8 @@ hookProfile();
 
 // ---- 作業面（ステージ10c）＝切り替え・面の表・地図の全経路・行の断面図 ------------
 let spec = null;                           // サーバーの `sheet_spec()`
-let workspace = "single";
-let current = {};                          // 入力の集合（基準の行と区間の薄字）
+let workspace = "batch";
+let current = {};                          // 入力の集合（ベースの行と区間の薄字）
 let sheets = null;                         // 面の入力＝画面で直した写し（送る元）
 const dirty = new Set();                   // 送りかけの面
 let sheetTimer = null;
@@ -814,7 +732,6 @@ function setWorkspace(key) {
   const changed = key !== workspace;
   workspace = key;
   document.body.dataset.ws = key;
-  scopeForm();
   document.querySelectorAll("#tabs button").forEach((b) => {
     b.setAttribute("aria-selected", String(b.dataset.ws === key));
   });
@@ -825,17 +742,12 @@ function setWorkspace(key) {
   profileFor = null;
   hoverFrac = null;
   if (key !== sheetItemsWs) sheetItems = [];
-  document.getElementById("sheet").hidden = key === "single";
   document.getElementById("sheet-note").textContent = "";
-  [path, pins.start, pins.end].forEach((layer) => {
-    if (!layer || !map) return;
-    if (key === "single") layer.addTo(map); else map.removeLayer(layer);
-  });
-  if (key === "single") showInputs(current);
   renderSheet();
   drawSheetLines();
   drawProfile();
-  if (key === "single") { if (headline) showBreakdown(headline); } else showRowDistances();
+  showRowReadouts();
+  showBandExtras();
 }
 
 function renderSheet() {
@@ -843,13 +755,14 @@ function renderSheet() {
   const body = document.getElementById("sheet-body");
   tools.replaceChildren();
   body.replaceChildren();
-  if (workspace === "single" || !spec || !sheets) return;
+  if (!spec || !sheets) return;
   if (workspace === "batch") renderBatch(tools, body);
   else if (workspace === "scenario") renderScenario(tools, body);
   else renderMultihop(tools, body);
   tools.append(button(labels.save_csv, saveSheetCsv));   // 成果物の保存は道具の右端（10d）
-  // KML は複数経路だけ（旧画面も `summary.kml` だけ＝中継・条件探索には無い）
-  if (workspace === "batch") tools.append(button(labels.save_kml, saveSheetKml));
+  // KML は複数経路だけ＝全件の `summary.kml` と、選んだ行の詳しい `path.kml`（I-263＝1 回線の面で
+  // 保存できた形を残す）。中継・条件探索は旧画面にも無い
+  if (workspace === "batch") tools.append(button(labels.save_kml, saveSheetKml), button(labels.save_path_kml, saveRowKml));
   showSheetResults(headline);
 }
 
@@ -876,7 +789,7 @@ function renderBatch(tools, body) {
   rows.forEach((r, i) => {
     tbody.append(itemRow(i, cols.map((c) => {
       const cls = c.key === "start" || c.key === "end" ? "coord" : c.key === "note" || c.key === "id" ? "text" : "num";
-      return td(cellInput(r, c.key, cls));
+      return td(cellInput(r, c.key, cls, c.hint));
     })));
   });
   body.append(table);
@@ -899,8 +812,26 @@ document.getElementById("csv-file").addEventListener("change", (ev) => {
   if (f) importCsv(f);
 });
 
-// 条件探索＝比較（行＝条件・先頭の基準は読むだけ）と掃引（軸・開始・終了・点数）
+// 条件探索の「ベース」行の端点と空中線高＝入力の集合の鍵へ書く（I-263＝左の列から移した）。
+// 左の列の欄と同じ道＝打ったら待って 1 回送る（面の入力ではない）
+function baseCell(c) {
+  const key = c.key;
+  const i = el("input", {
+    value: key in pending ? pending[key] : current[key] || "",
+    className: key === "start" || key === "end" ? "coord" : "num", spellcheck: false, autocomplete: "off",
+  });
+  i.dataset.base = key;
+  if (c.hint) i.placeholder = c.hint;
+  i.addEventListener("input", onEdit);
+  return td(i);
+}
+
+// 条件探索＝比較（行＝条件・先頭のベースは端点と空中線高を打ち、ほかは左の列の値を読むだけ）と
+// 掃引（軸・開始・終了・点数＋ベース行の端点と空中線高）
 function renderScenario(tools, body) {
+  const ends = spec.base_ends;
+  const endOf = (key) => ends.find((c) => c.key === key);
+  const coords = ends.filter((c) => c.key === "start" || c.key === "end");
   const sc = sheets.scenario;
   const mode = (m, text) => {
     const b = button(text, () => { sc.mode = m; renderSheet(); markDirty(0); });
@@ -921,13 +852,15 @@ function renderScenario(tools, body) {
       }, !sc.compare.length),
     );
     const cols = spec.compare;
-    const [table, tbody] = gridTable(withResults([""].concat(cols.map((c) => c.label))));
+    const [table, tbody] = gridTable(withResults([""].concat(coords.map((c) => c.label), cols.map((c) => c.label))));
     const choice = (c, v) => ((c.options || []).find(([k]) => k === v) || [v, v])[1];
-    const base = itemRow(0, [td(labels.base, "name")].concat(cols.map((c) => td(choice(c, current[c.input] || ""), "num"))));
+    // ベース＝送信・受信座標と空中線高は打つ欄（条件は空中線高だけ上書きでき、座標は全条件で同じ）
+    const base = itemRow(0, [td(labels.base, "name")].concat(coords.map(baseCell), cols.map((c) => (
+      endOf(c.input) ? baseCell(endOf(c.input)) : td(choice(c, current[c.input] || ""), "num")))));
     base.className = "base";
     tbody.append(base);
     sc.compare.forEach((cond, i) => {
-      tbody.append(itemRow(i + 1, [td(fmt(labels.cond_n || "", { n: i + 1 }), "name")].concat(cols.map((c) => td(
+      tbody.append(itemRow(i + 1, [td(fmt(labels.cond_n || "", { n: i + 1 }), "name")].concat(coords.map(() => td()), cols.map((c) => td(
         c.options ? cellSelect(cond, c.key, c.options, true) : cellInput(cond, c.key, "num", current[c.input] || ""),
       )))));
     });
@@ -942,17 +875,21 @@ function renderScenario(tools, body) {
     );
     tools.querySelectorAll("input").forEach((i) => { i.style.width = "64px"; });
     const axis = (spec.sweep_axes.find(([k]) => k === sw.axis) || ["", ""])[1];
-    const [table, tbody] = gridTable(withResults([axis]));
-    tbody.id = "sweep-rows";
+    // 先頭の tbody＝ベース行（端点と空中線高を打つ・件ではない＝結果の列は空）。掃引の行は次の tbody
+    const [table, tbody] = gridTable(withResults([axis]).concat(ends.map((c) => c.label)));
+    const base = el("tr", { className: "base" }, [td(labels.base, "name")].concat(resultHeads().map(() => td()), ends.map(baseCell)));
+    tbody.append(base);
+    table.append(el("tbody", { id: "sweep-rows" }));
     body.append(table);
   }
 }
 
-// 掃引の行は結果の件から作る（入力は軸・範囲・点数だけ）
+// 掃引の行は結果の件から作る（入力は軸・範囲・点数とベース行だけ）
 function fillSweepRows() {
   const tbody = document.getElementById("sweep-rows");
   if (!tbody || tbody.children.length === sheetItems.length) return;
-  tbody.replaceChildren(...sheetItems.map((it, i) => itemRow(i, [td(it.label, "num")])));
+  const blanks = () => spec.base_ends.map(() => td());
+  tbody.replaceChildren(...sheetItems.map((it, i) => itemRow(i, [td(it.label, "num")].concat(blanks()))));
 }
 
 // 区間の表の行数を点の数 − 1 にそろえる（足りなければ空欄＝共通設定の行を足す）
@@ -1001,7 +938,6 @@ function renderMultihop(tools, body) {
 
 // 見出しの結果を表の結果の列へ（件の番号で差す）。今の面の今の版でなければ薄くする
 function showSheetResults(h) {
-  if (workspace === "single") return;
   const fresh = h.kind === "sheet" && h.workspace === workspace;
   if (fresh) {
     sheetItems = h.items || [];
@@ -1029,7 +965,7 @@ function verdictColor(word) {
 }
 
 // 面の入力から立てるピン＝計算の結果を待たずに置いた所が見え、ドラッグで動かせる
-// 複数経路＝選んだ行の T・R／中継＝各地点の番号／条件探索＝左の列の T・R
+// 複数経路＝選んだ行の T・R／中継＝各地点の番号／条件探索＝ベース行の T・R
 // 各ピンは [位置, 字, 書き手]。書き手 `write(LatLng, 離したか)` は動かしている間は欄だけを替え、離したら送る
 function draftPins() {
   const out = [];
@@ -1047,10 +983,10 @@ function draftPins() {
     renderSheet();
     markDirty(0);
   };
-  // 左の列＝欄の字を替え、離したら 1 回だけ送る（1 回線のピンと同じ）
+  // ベース行（入力の集合）＝欄の字を替え、離したら 1 回だけ送る
   const field = (key) => (ll, done) => {
     if (done) return placeEnd(key, ll);
-    const input = fieldOf(key);
+    const input = baseOf(key);
     if (input) input.value = latLonText(ll);
   };
   if (workspace === "batch" && sheets && selected !== null && sheets.batch[selected]) {
@@ -1060,8 +996,8 @@ function draftPins() {
   } else if (workspace === "multihop" && sheets) {
     sheets.multihop.waypoints.forEach((p, i) => add(p.coord, String(i + 1), cell(p, "coord")));
   } else if (workspace === "scenario") {
-    add(fieldOf("start") && fieldOf("start").value, "T", field("start"));
-    add(fieldOf("end") && fieldOf("end").value, "R", field("end"));
+    add(baseText("start"), "T", field("start"));
+    add(baseText("end"), "R", field("end"));
   }
   return out;
 }
@@ -1071,7 +1007,7 @@ function makeDraftPin([at, text, write]) {
     draggable: true, keyboard: false,
     icon: L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11], html: `<div class="pin draft">${text}</div>` }),
   }).addTo(sheetLayer);
-  // 1 回線のピンと同じ＝動かしている間は欄と線が一緒に動き、離したときに 1 回だけ送る。
+  // 動かしている間は欄と線が一緒に動き、離したときに 1 回だけ送る（地形の取得は端点が決まったときだけ）。
   // 線は結果の線のうち、つかんだ所を端に持つもの（複数経路は選んだ行・条件探索は 1 本・中継は前後の区間）
   let ends = [];
   marker.on("dragstart", () => {
@@ -1104,7 +1040,6 @@ function makeDraftPin([at, text, write]) {
 function drawSheetLines(complete) {
   if (!sheetLayer || dragging) return;
   sheetLayer.clearLayers();
-  if (workspace === "single") return;
   draftPins().forEach(makeDraftPin);
   const stale = document.getElementById("sheet").dataset.stale === "1";
   const bounds = [];
@@ -1144,7 +1079,7 @@ function selectRow(i) {
   });
   drawSheetLines();
   showProfile(headline);
-  showRowDistances();
+  showRowReadouts();
   showBandExtras();
 }
 
@@ -1197,7 +1132,7 @@ async function flush() {
 }
 
 function onEdit(ev) {
-  pending[ev.target.dataset.key] = ev.target.value;
+  pending[ev.target.dataset.key || ev.target.dataset.base] = ev.target.value;   // 左の列かベース行
   if (timer) clearTimeout(timer);
   // 選択式は打ち間違いの途中が無い＝待たずに送る
   timer = setTimeout(flush, ev.target.tagName === "SELECT" ? 0 : DEBOUNCE_MS);
@@ -1266,10 +1201,10 @@ const CSV_TYPES = [{ description: "CSV", accept: { "text/csv": [".csv"] } }];
 const KML_TYPES = [{ description: "KML", accept: { "application/vnd.google-earth.kml+xml": [".kml"] } }];
 
 // 作業面の成果物を 1 つ保存する（CSV・KML 共通）＝中身はサーバーが作る
-async function saveSheetFile(url, types, mime) {
+async function saveSheetFile(url, types, mime, body) {
   projNote("");
   await flushAll();
-  const r = await fetch(url, { method: "POST", headers: HEAD, body: "{}" });
+  const r = await fetch(url, { method: "POST", headers: HEAD, body: JSON.stringify(body || {}) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { projNote(d.message || d.error || String(r.status), true); return; }
   const name = await saveTextFile(d.text, d.name, types, mime);
@@ -1279,6 +1214,11 @@ async function saveSheetFile(url, types, mime) {
 function saveSheetCsv() { return saveSheetFile("/api/sheet/csv", CSV_TYPES, "text/csv"); }
 function saveSheetKml() {
   return saveSheetFile("/api/sheet/kml", KML_TYPES, "application/vnd.google-earth.kml+xml");
+}
+// 選んだ行の詳しい KML（`path.kml`＝地形・見通し・フレネル・遮蔽区間・I-263）。選ぶ前は 1 文だけ
+function saveRowKml() {
+  if (selected === null) { projNote(labels.no_path_kml || "", true); return Promise.resolve(); }
+  return saveSheetFile("/api/sheet/kml", KML_TYPES, "application/vnd.google-earth.kml+xml", { item: selected });
 }
 
 // ---- 画面の画像（10d）＝地図と断面図を別々に（2026-11-08 経営者） --------------------
@@ -1297,12 +1237,8 @@ async function saveMapPng() {
   if (name !== null) projNote(labels.file_saved.replace("{path}", name));
 }
 
-// 断面図の上の 1 行＝(左の字＝[名前]・語・余裕度, 語の色)。1 回線は判定の帯・作業面は選んだ行
+// 断面図の上の 1 行＝(左の字＝[名前]・語・余裕度, 語の色)＝選んだ行
 function profileCaption() {
-  if (workspace === "single") {
-    if (headline.kind !== "verdict") return null;
-    return [`${headline.word}  ${labels.margin || ""} ${dB(headline.margin)} dB`, headline.word];
-  }
   // 今の版・今の面の結果で、断面図もその行の今の版のものだけ（計算中の古い断面を結果の画像にしない・B-386）
   const fresh = headline.kind === "sheet" && headline.workspace === workspace
     && profileFor === `${headline.version}:${selected}`
@@ -1393,13 +1329,10 @@ document.getElementById("proj-file").addEventListener("change", async (ev) => {
 });
 
 function buildProjTools() {
-  // 1 回線の結果の CSV・KML（10f＝旧画面の保存の `path.kml` を落とさない）＝作業面では表の道具が持つ
-  const single = (b) => { b.classList.add("single-only"); return b; };
+  // 結果の CSV・KML は表の道具が持つ（選んだ行の `path.kml` も＝I-263）
   document.getElementById("proj-tools").replaceChildren(
     button(labels.open_project, openProject),
     button(labels.save_project, saveProject),
-    single(button(labels.save_csv, saveSheetCsv)),
-    single(button(labels.save_kml, saveSheetKml)),
     button(labels.save_map_png, saveMapPng),
     button(labels.save_profile_png, saveProfilePng),
   );
@@ -1423,18 +1356,19 @@ function applyTheme(choice) {
 darkQuery.addEventListener("change", () => applyTheme());
 
 // 1 項目を替えるたびに保存する＝枠のボタンは閉じるだけ。言語は字の表を読み直す。
-// 座標の表記を替えたら端点の欄を新しい表記で書き直して送る（旧画面の `coords.reformat` と同じ＝
-// 読めない字はそのまま）。作業面の表の座標は書き換えない（旧画面も 1 回線の欄だけ）。
+// 座標の表記を替えたら、入力の集合の端点（条件探索のベース行）を新しい表記で書き直して送る（旧画面の
+// `coords.reformat` と同じ＝読めない字はそのまま）。複数経路・中継の表の座標は書き換えない（旧画面も
+// 1 回線の欄だけ＝I-263 で欄がベース行へ移った）。
 function reformatCoords() {
   const changes = {};
   ["start", "end"].forEach((key) => {
-    const field = fieldOf(key);
-    if (!field) return;
-    const ll = parseLatLon(field.value);
+    const was = baseText(key);
+    const ll = parseLatLon(was);
     if (!ll) return;
     const text = coordText(ll[0], ll[1]);
-    if (text !== field.value) {
-      field.value = text;
+    if (text !== was) {
+      const cell = baseOf(key);
+      if (cell) cell.value = text;
       changes[key] = text;
     }
   });
@@ -1728,7 +1662,7 @@ async function poll() {
       revision = s.revision;
       showNotices(s.notices);
       receiveSheets(s.sheets);
-      if (!wsPending) setWorkspace(s.workspace || "single");
+      if (!wsPending) setWorkspace(s.workspace || "batch");
       showInputs(s.inputs);
       calcProfile = s.calc_profile || null;
       showHeadline(s.headline);

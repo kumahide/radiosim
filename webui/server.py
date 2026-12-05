@@ -35,7 +35,9 @@ webui/server.py
     POST /api/project/open       … `{"text"}`＝`.rsproj` の本文で入力と面を差し替える（読めなければ 422）
     POST /api/sheet/csv          … 今の版の作業面の結果を出力契約の CSV で返す `{"text", "name"}`
                                    （全件そろっていなければ 409＋画面の 1 文 `message`）
-    POST /api/sheet/kml          … 同じく KML（`summary.kml`＝複数経路だけ・ほかの面は 409）
+    POST /api/sheet/kml          … 同じく KML（複数経路だけ・ほかの面は 409）。`{"item": 番号}` を
+                                   送れば選んだ行の `path.kml`（その行が計算できていなければ 409）・
+                                   送らなければ全件の `summary.kml`（I-263）
     POST /api/image/map          … 今の版の地図の PNG `{"png"（base64）, "name"}`（帳票と同じ絵＝
                                    判定が出る前は 409・背景が取れなければ 503＋画面の 1 文）
     GET  /tile/<src>/<z>/<x>/<y>.png … `dem.basemap_tile_png`
@@ -90,13 +92,9 @@ _TILE_RE = re.compile(r"^/tile/([a-z0-9_]+)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.png$"
 #: 入力の列（Link 1.0 ステージ9a）＝(群の見出しの鍵, 「詳細」に畳むか, 欄の並び)。
 #: 欄＝(入力の鍵, 欄の語の鍵, 吹き出しの鍵)。選択式の欄は `_choices` が選択肢を返す。
 #: 🔑 `k_factor` は出さない（ステージ6 の決定④）＝入力の集合には残る（`state.AppState`）。
+#: 🔑 端点と空中線高は出さない＝行（点）が持つ（Link 1.0 ステージ11j・I-263＝1 回線の面をなくし、
+#: 左の列はどの面でも無線機と環境だけ）。条件探索のベースの端点は表の「ベース」行（`sheet_spec`）。
 _FORM = (
-    ("grp_site_info", False, (
-        ("start", "lbl_start", "tip_start"),
-        ("end", "lbl_end", "tip_end"),
-        ("h_tx", "lbl_h_tx", "tip_h_tx"),
-        ("h_rx", "lbl_h_rx", "tip_h_rx"),
-    )),
     ("grp_radio_settings", False, (
         ("freq", "lbl_freq", "tip_freq"),
         ("p_tx", "lbl_p_tx", "tip_p_tx"),
@@ -116,10 +114,8 @@ _FORM = (
     )),
 )
 
-#: 文字で打つ欄のうち、数を打つもの以外（座標）。
-_TEXT_KEYS = frozenset({"start", "end"})
-
-#: 空にしたとき欄に薄字で出す書式の例（I-237＝2026-11-08 経営者の選択「座標の 2 欄だけ」）。
+#: 空にしたとき座標の欄に薄字で出す書式の例（I-237＝2026-11-08 経営者の選択「座標の 2 欄だけ」）。
+#: 左の列から座標の欄が無くなった（I-263）＝表の送信・受信座標の列（`sheet_spec` の `hint`）へ。
 #: 数の欄は単位が語に・範囲が吹き出しにある＝付けない（⑧ 二度言わない）。
 _HINTS = {"start": "webui_hint_start", "end": "webui_hint_end"}
 
@@ -177,12 +173,10 @@ def form() -> "list[dict[str, Any]]":
             field: dict[str, Any] = {"key": key, "label": i18n.t(label)}
             if tip is not None:
                 field["tip"] = i18n.t(tip)
-            if key in _HINTS:
-                field["hint"] = i18n.t(_HINTS[key])
             if options is not None:
                 field["options"] = options
             else:
-                field["mode"] = "text" if key in _TEXT_KEYS else "decimal"
+                field["mode"] = "decimal"
             fields.append(field)
         groups.append({"title": i18n.t(title).strip(), "advanced": advanced,
                        "fields": fields})
@@ -219,7 +213,6 @@ def labels() -> "dict[str, str]":
         # 判定の帯（語の横の数・前提を振った幅）
         "margin": i18n.t("pl_act_margin"),
         "p_rx": i18n.t("pl_rx_level"),
-        "margin_range": i18n.t("webui_margin_range"),
         "row_range": i18n.t("webui_row_range"),          # 作業面の選んだ行（B-384）
         "calc_profile": i18n.t("webui_calc_profile"),    # 計算方式を常に名乗る（B-383）
         "calc_profile_v1": i18n.t("webui_calc_profile_v1"),
@@ -231,7 +224,7 @@ def labels() -> "dict[str, str]":
         "legend_fresnel": i18n.t("legend_fresnel"),
         "dist_axis": i18n.t("graph_dist_axis"),
         "alt_axis": i18n.t("graph_alt_axis"),
-        # 地図から地点を置くメニュー（4 つの面とも）＝TX／RX は旧画面の右クリックのメニューと同じ語
+        # 地図から地点を置くメニュー（3 つの面とも）＝TX／RX は旧画面の右クリックのメニューと同じ語
         "place_tx": i18n.t("map_menu_place_tx"),
         "place_rx": i18n.t("map_menu_place_rx"),
         "map_new_row": i18n.t("webui_map_new_row"),
@@ -251,6 +244,8 @@ def labels() -> "dict[str, str]":
         # 作業面の成果物の保存（ステージ10d）
         "save_csv": i18n.t("webui_save_csv"),
         "save_kml": i18n.t("webui_save_kml"),
+        "save_path_kml": i18n.t("webui_save_path_kml"),  # 選んだ行の `path.kml`（I-263）
+        "no_path_kml": i18n.t("webui_no_path_kml"),
         "save_map_png": i18n.t("webui_save_map_png"),
         "save_profile_png": i18n.t("webui_save_profile_png"),
         "no_profile": i18n.t("webui_no_profile"),
@@ -278,7 +273,6 @@ def labels() -> "dict[str, str]":
 
 #: 作業面の切り替え（上の並び）＝(面, 語の鍵)。並びは `sheets.WORKSPACES` と同じ（試験が縛る）。
 _WORKSPACE_LABELS = (
-    ("single", "webui_ws_single"),
     ("batch", "batch_window_title"),
     ("scenario", "scn_mode"),
     ("multihop", "mh_window_title"),
@@ -312,9 +306,17 @@ def sheet_spec() -> "dict[str, Any]":
         if key in _OVERRIDE_CHOICES:
             col["options"] = _choices(_OVERRIDE_CHOICES[key])
         compare.append(col)
+    def hinted(columns: "list[dict[str, str]]") -> "list[dict[str, str]]":
+        for c in columns:                                # 座標の列に書式の例（I-237）
+            if c["key"] in _HINTS:
+                c["hint"] = i18n.t(_HINTS[c["key"]])
+        return columns
+
     return {
         "workspaces": [{"key": k, "label": i18n.t(lab)} for k, lab in _WORKSPACE_LABELS],
-        "batch": cols(tuple((k, f"col_{k}") for k in _BATCH_SHOWN)),
+        "batch": hinted(cols(tuple((k, f"col_{k}") for k in _BATCH_SHOWN))),
+        # 条件探索の「ベース」行の端点と空中線高（I-263）＝入力の集合の鍵へ書く（列の語は複数経路と同じ）
+        "base_ends": hinted(cols(tuple((k, f"col_{k}") for k in sheets_mod.ENDPOINT_KEYS))),
         "compare": compare,
         "sweep_axes": [[k, i18n.t(f"scn_axis_{k}")] for k in scn.SWEEP_AXES],
         "waypoints": cols(_WAYPOINT_COLS),
@@ -381,9 +383,9 @@ class WebServer:
 
     def map_image(self) -> "tuple[int, dict[str, Any]]":
         """今の版の地図の PNG（`/api/image/map` の `(状態, 本文)`）。"""
-        version, inputs = self.worker.state.snapshot()
+        version = self.worker.state.version
         head = self.worker.state.headline()
-        lines = exports.map_lines(head, inputs) if head.get("version") == version else None
+        lines = exports.map_lines(head) if head.get("version") == version else None
         if lines is None:
             return 409, {"message": i18n.t("webui_no_result")}
         png = self._map_png(lines, self.basemap)
@@ -669,13 +671,18 @@ def _make_handler(app: WebServer) -> type:
                 name, text = exports.sheet_csv(*got)
                 return self._json(200, {"text": text, "name": name})
             if parts.path == "/api/sheet/kml":
-                self._body()                             # 読み捨てる（CSV と同じ）
+                body = self._body()
+                item = (body or {}).get("item")          # 選んだ行の `path.kml`（I-263）
+                if body is None or not (item is None or (type(item) is int and item >= 0)):
+                    return self._json(400, {"error": "bad body"})
                 got = app.worker.sheet_run()
                 if got is None:
                     return self._json(409, {"message": i18n.t("webui_no_result")})
-                made = exports.sheet_kml(*got)
-                if made is None:                         # 中継・条件探索＝旧画面にも無い
+                if got[0] not in exports.KML_WORKSPACES:  # 中継・条件探索＝旧画面にも無い
                     return self._json(409, {"message": i18n.t("webui_no_kml")})
+                made = exports.sheet_kml(*got, item=item)
+                if made is None:                         # 選んだ行が計算できていない
+                    return self._json(409, {"message": i18n.t("webui_no_path_kml")})
                 return self._json(200, {"text": made[1], "name": made[0]})
             if parts.path == "/api/image/map":
                 self._body()                             # 読み捨てる（CSV と同じ）

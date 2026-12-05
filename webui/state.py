@@ -4,9 +4,10 @@ webui/state.py
 新しい画面の**入力の集合と見出し**。
 
 - 入力＝`config.SIM_KEYS` の鍵だけ（知らない鍵は受けない）。値が変わったときだけ**版**を上げる。
-- 見出し＝判定の帯に出すもの。種類は 6 つ:
-  `verdict`（判定）・`sheet`（作業面の結果＝1 件ごとに載せ直す・ステージ10b）・
+- 見出し＝判定の帯に出すもの。種類は 5 つ:
+  `sheet`（作業面の結果＝1 件ごとに載せ直す・ステージ10b）・
   `input`（入力待ち＋1 文）・`terrain`（地形なし＋1 文）・`error`・`computing`。
+  1 回線の判定（`verdict`）は 1 回線の面と一緒になくした（Link 1.0 ステージ11j・I-263）。
   `computing` 以外は「どの版の入力で出したか」を持つ。
 
 🔒 **古い版の結果を今の判定に見せない**＝`headline()` は、結果の版が今の版と同じときだけ
@@ -17,7 +18,7 @@ webui/state.py
 
 作業面（ステージ10a）＝今の面（`sheets.WORKSPACES`）と面ごとの入力（`sheets.SHEETS`）も
 同じ錠で持つ。入力の集合・面・面の入力のどれが変わっても版は 1 つ上がる（1 回の `update`
-で何を変えても 1 つ）＝結果の版の比べ方は 1 回線と同じ。
+で何を変えても 1 つ）＝結果の版の比べ方はどの面も同じ。
 
 計算方式（`calc_profile`・ステージ10d）＝画面の欄ではなく**開いたファイルの属性**（旧画面の
 `ProjectDoc.calc_profile` と同じ）。新規と v2 のファイルは既定（v2）・3.x の `.rsproj`（v1）は
@@ -37,7 +38,7 @@ from core import coords
 from webui import sheets as sheets_mod
 
 #: 見出しの種類（JS もこの字で分ける）。
-KINDS = ("verdict", "sheet", "input", "terrain", "error", "computing")
+KINDS = ("sheet", "input", "terrain", "error", "computing")
 
 #: 知らせの種類（`info`＝更新の知らせなど・`warn`＝定義の却下など）。
 NOTICE_KINDS = ("info", "warn")
@@ -62,7 +63,7 @@ class AppState:
                 base[k] = v
         self._inputs: dict[str, str] = base
         self._workspace: str = sheets_mod.WORKSPACES[0]
-        self._sheets: dict[str, Any] = sheets_mod.empty()
+        self._sheets: dict[str, Any] = sheets_mod.empty(base)   # 複数経路に既定の 1 行（I-263）
         self._profile: str = calc_profile.DEFAULT_PROFILE
         self._version = 1
         self._revision = 1

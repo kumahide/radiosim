@@ -40,27 +40,35 @@ _WAYPOINTS = [{"name": "", "coord": "34.40, 132.45", "h": "10"},
 # ============================================================
 # 入れ物（state）
 # ============================================================
-def test_the_workspace_starts_on_the_single_link_with_empty_sheets():
-    st = AppState()
+def test_the_workspace_starts_on_the_batch_with_one_default_row():
+    # I-263＝1 回線の面は無い。起動したら複数経路の面に、入力の集合の端点と空中線高の 1 行
+    from core import config
+    st = AppState({"h_tx": "42.0"})
     version, ws, sh = st.workspace_snapshot()
-    assert ws == "single" == sheets.WORKSPACES[0]
-    assert sh == sheets.empty()
-    assert set(sh) == set(sheets.SHEETS)
+    assert ws == "batch" == sheets.WORKSPACES[0]
+    assert "single" not in sheets.WORKSPACES
+    assert set(sh) == set(sheets.SHEETS) == set(sheets.WORKSPACES)
+    (row,) = sh["batch"]
+    assert set(row) == set(CSV_COLUMNS) and row["id"] == sheets.DEFAULT_ROW_ID
+    assert [row[k] for k in sheets.ENDPOINT_KEYS] == [
+        config.DEFAULT_CONFIG["start"], config.DEFAULT_CONFIG["end"], "42.0", config.DEFAULT_CONFIG["h_rx"]]
+    assert row["freq"] == ""                                     # 空欄＝左の列の値を踏襲
+    assert sh["scenario"]["compare"] == [] and sh["multihop"]["waypoints"] == []
 
 
 def test_switching_the_workspace_bumps_the_version_once():
     st = AppState()
-    v = st.update({}, workspace="batch")
-    assert v == 2 and st.workspace_snapshot()[1] == "batch"
-    assert st.update({}, workspace="batch") == 2                 # 同じ面＝版は動かない
+    v = st.update({}, workspace="scenario")
+    assert v == 2 and st.workspace_snapshot()[1] == "scenario"
+    assert st.update({}, workspace="scenario") == 2              # 同じ面＝版は動かない
 
 
 def test_one_update_bumps_once_whatever_it_changes():
     st = AppState()
-    v = st.update({"h_tx": "35.0"}, workspace="batch", sheets={"batch": [_ROW]})
+    v = st.update({"h_tx": "35.0"}, workspace="multihop", sheets={"batch": [_ROW]})
     assert v == 2
     _, ws, sh = st.workspace_snapshot()
-    assert ws == "batch"
+    assert ws == "multihop"
     assert sh["batch"][0]["id"] == "A1"
     assert set(sh["batch"][0]) == set(CSV_COLUMNS)                # 欠けた列は空でそろう
     assert sh["batch"][0]["freq"] == ""
@@ -75,6 +83,7 @@ def test_the_same_sheet_does_not_bump_the_version():
 @pytest.mark.parametrize("kwargs", [
     {"workspace": "map"},
     {"sheets": {"single": {}}},
+    {"workspace": "single"},                                     # 1 回線の面は無い（I-263）
     {"sheets": {"batch": [{"id": 1}]}},
     {"sheets": {"batch": [{"lat": "1"}]}},
     {"sheets": {"batch": {"id": "A"}}},
@@ -100,7 +109,7 @@ def test_an_unknown_input_key_rejects_the_sheets_too():
     st = AppState()
     with pytest.raises(UnknownKeyError):
         st.update({"proxy_url": "x"}, sheets={"batch": [_ROW]})
-    assert st.workspace_snapshot()[2]["batch"] == []
+    assert st.workspace_snapshot()[2]["batch"] == sheets.empty()["batch"]
 
 
 def test_the_snapshot_is_a_copy():

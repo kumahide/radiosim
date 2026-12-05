@@ -16,7 +16,8 @@ webui/worker.py
 - `DemUnreachableError` は `terrain` の見出し（地形なし＋1 文）。
 - 計算の関数は差し替えられる（試験はネットワークを使わない）。
 
-作業面（ステージ10b）＝今の面が `single` でなければ `_step_sheet`:
+作業面（ステージ10b）＝どの手順も `_step_sheet`（1 回線の面は Link 1.0 ステージ11j でなくした＝
+1 回線は複数経路の 1 行・I-263）:
 
 - 複数経路・中継＝`engine.run_paths` で 1 件ずつ取得して計算し、1 件ごとに `sheet` の見出しを
   載せ直す（最初の 1 件までは `computing` の取得の進み具合）。中継は区間を 1 件と数える
@@ -27,8 +28,10 @@ webui/worker.py
 - 入力の誤り（面の字・値域・空の表）は `input` の見出し＋1 文＝地形を取る前に弾く。
   ⚠️ 複数経路の行の誤りだけは例外＝その行を ERROR＋1 文にし、ほかの行は計算する
   （`sheets.batch_plan`・2026-11-08 経営者の決定）
-- 🔑 **作業面の実行中に版が進めば無条件に取り消す**（1 回線の「地形の鍵が違うときだけ」とは
-  別）＝表の 1 字を直しても、走っている全件は古い入力の結果
+- 🔑 **作業面の実行中に版が進めば無条件に取り消す**（条件探索の地形の取得の「地形の鍵が違う
+  ときだけ」とは別）＝表の 1 字を直しても、走っている全件は古い入力の結果
+- 各件は判定の帯と左の列に出す分（判定の事情・損失の内訳・距離・前提）を持つ＝画面は選んだ行の
+  値を出す（`_item_fields`）
 
 行ごとの断面図（ステージ10c）＝見出しに全件の断面は載せない（1 件 1200 点×数十件で重い）。
 直近の作業面の各件の (地形, 入力) を版つきで手元に持ち、画面が行を選んだときに
@@ -58,7 +61,7 @@ from webui.state import AppState
 logger = logging.getLogger("radiosim")
 
 
-#: 見出しに載せる数＝(見出しの名前, 結果の属性)。損失の内訳（`server.breakdown`）の値もここ
+#: 各件に載せる数＝(名前, 結果の属性)。損失の内訳（`server.breakdown`）の値もここ
 #: （距離の項目は `_distance_fields` が別に足す）。
 _RESULT_NUMBERS = (
     ("margin", "actual_margin"), ("p_rx", "p_rx"), ("eirp", "eirp"), ("fspl", "fspl"),
@@ -69,8 +72,8 @@ _RESULT_NUMBERS = (
 _PARAM_NUMBERS = (("gain_rx", "gain_rx"), ("sens", "sens"))
 
 #: 複数経路と中継の共通設定のうち検査する欄（旧画面 `views/batch_run._read_base_params` と同じ）。
-#: ⚠️ 端点と空中線高は検査しない＝各行が持つ（1 回線の面の飾り）。`validate_config` を通すと
-#: 「送受信が同一地点」で正当な実行が偽陽性で止まる（B-018）。
+#: ⚠️ 端点と空中線高は検査しない＝各行が持つ（入力の集合の同じ鍵は条件探索のベース行の値）。
+#: `validate_config` を通すと「送受信が同一地点」で正当な実行が偽陽性で止まる（B-018）。
 _SHEET_BASE_KEYS = ("freq", "p_tx", "gain_tx", "gain_rx", "sens", "veg_h", "k_factor",
                     "resolution", "rain_rate", "env_type", "diff_method")
 #: 共通設定から外す欄＝行が上書きする。形を通すため既定値で埋める（`_make_params` が差し替える）。
@@ -80,9 +83,12 @@ _ROW_OWNED_KEYS = ("start", "end", "h_tx", "h_rx")
 def _item_fields(label: str, result: Any = None, params: Any = None,
                  error: "Exception | None" = None,
                  overrides: "dict | None" = None) -> "dict[str, Any]":
-    """作業面の表の 1 行（名前・語・余裕度・受信電力・両端）。失敗は ERROR＋1 文。
+    """作業面の表の 1 行（名前・語・余裕度・受信電力・両端）と、選んだ行に出す分。失敗は ERROR＋1 文。
 
-    `overrides`＝条件探索の 1 条件の上書き（`params` はベース）＝前提の刻印に効く。
+    選んだ行に出す分＝判定の事情（幅・裏返る前提・0 m の点数＝B-384・B-385）・損失の内訳
+    （EIRP〜マージン＝I-263）・距離・前提の刻印（B-393）＝帯と左の列が選んだ行に追従する（哲学⑧）。
+    `overrides`＝条件探索の 1 条件の上書き（`params` はベース）＝前提の刻印と、内訳のうち入力から
+    取る行（受信利得・受信感度）に効く。
     """
     item: dict[str, Any] = {"label": label}
     if params is not None:
@@ -92,15 +98,17 @@ def _item_fields(label: str, result: Any = None, params: Any = None,
         item["word"] = vd.ERROR
         item["message"] = str(error) if error is not None else ""
         return item
-    fields = _verdict_fields(result)
-    item["word"] = fields["word"]
-    item["margin"], item["p_rx"] = fields["margin"], fields["p_rx"]
-    # 1 回線の帯と同じ判定の事情（幅・裏返る前提・0 m の点数）＝選んだ行を帯に出す（B-384・B-385）
-    item.update({k: fields[k] for k in ("worst", "best", "flipped", "dem_notes") if k in fields})
-    if params is not None:                               # 選んだ行の「距離」の項目と前提（B-393）
+    item.update(_verdict_fields(result))
+    if params is not None:
+        item.update(_param_numbers(scn._apply(params, overrides) if overrides else params))
         item.update(_distance_fields(result, params))
         item["scope"] = _scope_lines(result, params, overrides)
     return item
+
+
+def _param_numbers(params: Any) -> "dict[str, float]":
+    """損失の内訳のうち入力から取る行（受信利得・受信感度）。桁は `units.DB_DECIMALS`。"""
+    return {n: round(float(getattr(params, a)), units.DB_DECIMALS) for n, a in _PARAM_NUMBERS}
 
 
 def _distance_fields(result: Any, params: Any) -> "dict[str, str]":
@@ -130,18 +138,13 @@ class _InputProblem(Exception):
     """作業面の入力の誤り＝`input` の見出しの 1 文。"""
 
 
-def _verdict_fields(result: Any, params: Any = None) -> "dict[str, Any]":
-    """判定の帯と損失の内訳に出す分。"""
+def _verdict_fields(result: Any) -> "dict[str, Any]":
+    """1 件の結果から、判定の帯と損失の内訳に出す分（入力から取る行と距離は呼ぶ側が足す）。"""
     verdict = getattr(result, "verdict", None)
     word = verdict.word if verdict is not None else result.status
     fields: dict[str, Any] = {"word": word}
-    pairs = [(n, result, a) for n, a in _RESULT_NUMBERS]
-    if params is not None:
-        pairs += [(n, params, a) for n, a in _PARAM_NUMBERS]
-    for name, obj, attr in pairs:
-        fields[name] = round(float(getattr(obj, attr)), units.DB_DECIMALS)   # dB の桁は units
-    if params is not None:
-        fields.update(_distance_fields(result, params))
+    for name, attr in _RESULT_NUMBERS:
+        fields[name] = round(float(getattr(result, attr)), units.DB_DECIMALS)   # dB の桁は units
     # 前提を振った余裕度の幅（ERROR・v1 は無い）と、REVIEW を裏返す前提（帳票と同じ字）
     if verdict is not None and verdict.worst_margin is not None and verdict.best_margin is not None:
         fields["worst"] = round(float(verdict.worst_margin), units.DB_DECIMALS)
@@ -157,8 +160,6 @@ def _verdict_fields(result: Any, params: Any = None) -> "dict[str, Any]":
             ("html_verdict_invalid_pixel", verdict.dem_invalid_pixel)) if n]
         if notes:
             fields["dem_notes"] = notes
-    if params is not None:
-        fields["scope"] = _scope_lines(result, params)
     return fields
 
 
@@ -229,8 +230,7 @@ class Worker:
     def sheet_run(self) -> "tuple[str, Any] | None":
         """今の版の作業面の全件の結果＝`(面, 中身)`。そろっていなければ None（保存の元・10d）。
 
-        中身＝1 回線は `(地形, SimParams, LinkBudgetResult)`（10f＝`report/` を読まない形で持つ・
-        I-232）・複数経路は `batch.PathResult` の並び（表の順・誤りの行も ERROR の 1 件）・
+        中身＝複数経路は `batch.PathResult` の並び（表の順・誤りの行も ERROR の 1 件）・
         中継は `multihop.MultiHopRun`・条件探索は `scenario.ScenarioRun`＝旧画面の書き手がそのまま読む形。
         """
         with self._lock:
@@ -272,34 +272,7 @@ class Worker:
         if ws_version != version:                        # 2 つの写しの間に入力が進んだ
             self._wake.set()
             return
-        if workspace != "single":
-            self._step_sheet(version, inputs, workspace, sheets)
-            return
-        problems = self._validate(inputs)
-        if problems:
-            self.state.publish(version, "input", message=problems[0])
-            return
-        params = sim.SimParams(inputs)
-        key = self._key(params)
-        if key != self._terrain_key:
-            if not self._fetch_terrain(version, params, key):
-                return
-            if self.state.version != version:            # 取得の間に入力が進んだ
-                self._wake.set()
-                return
-        try:
-            result = self._calc(self._terrain, params)
-            fields = _verdict_fields(result, params)
-            shape = self._profile(self._terrain, params)   # 断面図（帳票と同じ線）
-        except Exception as e:
-            logger.exception("webui: 計算に失敗")
-            self.state.publish(version, "error", message=str(e))
-            return
-        if shape is not None:
-            fields["profile"] = shape
-        # 保存の元（10f＝1 回線の CSV・KML）＝見出しより先に置く（作業面と同じ）
-        self._keep_run(version, "single", (self._terrain, params, result))
-        self.state.publish(version, "verdict", **fields)
+        self._step_sheet(version, inputs, workspace, sheets)
 
     # ---- 作業面 ------------------------------------------------------------
     def _step_sheet(self, version: int, inputs: dict, workspace: str, sheets: dict) -> None:
@@ -330,7 +303,7 @@ class Worker:
         self.state.publish(version, "sheet", **fields)
 
     def _sheet_base(self, inputs: dict) -> Any:
-        """複数経路と中継の共通設定（端点と空中線高は行が持つ）。"""
+        """複数経路と中継の共通設定（端点と空中線高は行が持つ＝入力の集合の同じ鍵は使わない）。"""
         for key in _SHEET_BASE_KEYS:
             reason = config.validate_value(key, inputs[key])
             if reason is not None:

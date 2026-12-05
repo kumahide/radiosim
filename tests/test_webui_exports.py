@@ -5,7 +5,8 @@ tests/test_webui_exports.py
 全件の結果を持ち、`webui.exports.sheet_csv` が旧画面と同じ書き手で出力契約の CSV を作る。
 `/api/sheet/csv` は全件そろう前は 409。判断点 ②＝CSV の件数と語が画面の表と同じ。
 KML（`summary.kml`）は複数経路だけ＝旧画面と同じ。REVIEW は自分のフォルダ（紫）。
-1 回線の CSV・`path.kml`（10f）は本物の計算コアで `test_webui_review_contract.py` が縛る。
+選んだ行の `path.kml`（1 回線の面で保存できた形・I-263）は本物の計算コアで
+`test_webui_review_contract.py` が縛る。
 地図の画像は画面の地図と同じ線を帳票と同じ絵で焼く（`/api/image/map`＝判定の前は 409・背景が無ければ 503）。
 """
 
@@ -193,24 +194,23 @@ def test_the_relay_and_scenario_sheets_have_no_kml_as_in_the_old_screen():
 
 def test_the_map_lines_are_the_screen_lines_with_the_words():
     st, _ = _run("batch", [_ROW, {**_ROW, "id": "B2", "h_tx": "abc"}, {**_ROW, "id": "C3", "h_tx": "15"}])
-    _, inputs = st.snapshot()
-    lines = exports.map_lines(st.headline(), inputs)
+    lines = exports.map_lines(st.headline())
     # 座標の無い誤りの行は描かない（画面と同じ）・語と名前は表の行
     assert [(w, n) for _, _, w, n in lines] == [(vd.OK, "A1"), (vd.REVIEW, "C3")]
     assert lines[0][:2] == ((34.40, 132.45), (34.42, 132.50))
     st, _ = _run("scenario", {"compare": [{"h_tx": "15"}, {"h_tx": "40"}]}, h_tx="10")
     got = st.headline()
-    lines = exports.map_lines(got, st.snapshot()[1])
+    lines = exports.map_lines(got)
     assert len(lines) == 1 and lines[0][2] == got["overall"]    # 条件探索は 1 本を全体の語で
 
 
 def test_no_map_lines_before_the_sheet_is_complete_or_without_a_verdict():
-    assert exports.map_lines({"kind": "computing"}, {}) is None
+    assert exports.map_lines({"kind": "computing"}) is None
     got = {"kind": "sheet", "workspace": "batch", "done": 1, "total": 2,
            "items": [{"label": "A1", "word": vd.OK, "tx": [34.4, 132.45], "rx": [34.42, 132.5]}]}
-    assert exports.map_lines(got, {}) is None
+    assert exports.map_lines(got) is None
     got = {**got, "done": 1, "total": 1, "items": [{"label": "B2", "word": vd.ERROR}]}
-    assert exports.map_lines(got, {}) is None                    # 描ける線が無い
+    assert exports.map_lines(got) is None                        # 描ける線が無い
 
 
 def test_the_map_png_is_the_report_paths_map(monkeypatch):
@@ -243,9 +243,9 @@ def web():
     srv.httpd.server_close()
 
 
-def _post_csv(srv, path="/api/sheet/csv"):
+def _post_csv(srv, path="/api/sheet/csv", body=None):
     conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
-    conn.request("POST", path, body=b"{}", headers={
+    conn.request("POST", path, body=json.dumps(body or {}).encode("utf-8"), headers={
         "Host": f"127.0.0.1:{srv.port}", "X-Token": srv.token, "Content-Type": "application/json"})
     resp = conn.getresponse()
     out = (resp.status, json.loads(resp.read() or b"{}"))
@@ -276,6 +276,20 @@ def test_the_kml_api_answers_for_the_batch_sheet_only(web):
     code, body = _post_csv(web, "/api/sheet/kml")
     assert code == 200 and body["name"] == "summary.kml"
     assert _kml_folders(body["text"])["OK"] == [("A1", True)]
+
+
+def test_the_row_kml_api_takes_a_row_that_was_computed(web):
+    # I-263＝選んだ行の `path.kml`。番号の形が違えば 400・計算できなかった行は 409＋1 文
+    # （中身の線と地形は本物の計算コアで `test_webui_review_contract.py` が縛る）
+    from core import i18n
+    web.worker.submit({}, workspace="batch", sheets={"batch": [_ROW, {**_ROW, "id": "B2", "h_tx": "abc"}]})
+    web.worker.step()
+    for bad in ({"item": "0"}, {"item": -1}, {"item": True}, {"item": 0.5}):
+        assert _post_csv(web, "/api/sheet/kml", bad)[0] == 400, bad
+    for item in (1, 9):                                          # 誤りの行・表の外
+        code, body = _post_csv(web, "/api/sheet/kml", {"item": item})
+        assert code == 409 and body["message"] == i18n.t("webui_no_path_kml"), item
+    assert webserver.labels()["save_path_kml"] and webserver.labels()["no_path_kml"]
 
 
 def test_the_map_api_answers_409_before_a_result_503_without_tiles_then_the_png(web):

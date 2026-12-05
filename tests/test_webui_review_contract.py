@@ -1,8 +1,8 @@
 """
 tests/test_webui_review_contract.py
 ===================================
-判断点 ② の完了条件（Link 1.0 ステージ10e）＝**同じ回線は、1 回線・複数経路・条件探索・中継の
-どの面でも同じ REVIEW を表す**。面の語・件数・CSV の判定の列・地図の線・KML のフォルダ・色・
+判断点 ② の完了条件（Link 1.0 ステージ10e）＝**同じ回線は、複数経路・条件探索・中継の
+どの面でも同じ REVIEW を表す**（1 回線は複数経路の 1 行＝ステージ11j・I-263）。面の語・件数・CSV の判定の列・地図の線・KML のフォルダ・色・
 帯の件数の並び（凡例）を、本物の計算コアで 1 本の回線に通して縛る。
 
 地形はゴールデンの標高（`tests/data/golden_links.json`）を経路の標本へ写すだけ＝ネットワーク不要。
@@ -75,16 +75,22 @@ _SHEETS = {
 
 @pytest.fixture(scope="module")
 def single():
-    st, _ = _run("single", start=_TX, end=_RX, h_tx=_H_TX, h_rx=_H_RX)
+    """1 回線＝複数経路の 1 行（I-263）。以下はこの行と同じ語・余裕度を見る。"""
+    st, _ = _run("batch", _SHEETS["batch"][1])
     got = st.headline()
-    assert got["kind"] == "verdict", got
-    return got
+    assert got["kind"] == "sheet" and len(got["items"]) == 1, got
+    return got["items"][0]
 
 
 def test_the_single_link_is_review_with_the_flipping_assumption(single):
-    """前提＝1 回線の面でこの回線が REVIEW（裏返す前提を名乗る）。以下はこれと同じ語を見る。"""
+    """前提＝この回線が REVIEW（裏返す前提を名乗る）。左の列の損失の内訳も行が持つ（I-263）。"""
+    from webui import server as webserver
     assert single["word"] == vd.REVIEW
     assert single["flipped"] and single["worst"] < 0 <= single["margin"]
+    budget = {r["name"]: single[r["name"]] for r in webserver.breakdown()}
+    total = sum(budget[k] for k in ("fspl", "diff_loss", "veg_loss", "env_loss", "rain_loss", "gas_loss"))
+    assert budget["total_loss"] == pytest.approx(total, abs=0.1)        # 内訳の足し算が合う
+    assert budget["margin"] == single["margin"]
 
 
 @pytest.mark.parametrize("workspace", list(_SHEETS))
@@ -105,7 +111,7 @@ def test_every_sheet_shows_the_same_review_in_rows_counts_csv_and_map(single, wo
     rows = list(csv.DictReader(io.StringIO(text, newline="")))
     assert [r["status"] for r in rows] == [it["word"] for it in items]
     # 地図の線（画面と画像の保存が同じ線を引く）
-    lines = exports.map_lines(got, st.snapshot()[1])
+    lines = exports.map_lines(got)
     assert lines and {word for _, _, word, _ in lines} == {vd.REVIEW}
 
 
@@ -131,20 +137,25 @@ def _purple() -> str:
     return "#%02x%02x%02x" % map_graphics.STATUS_RGB[vd.REVIEW]
 
 
-def test_the_single_link_saves_the_same_review_in_its_csv_and_path_kml(single):
-    """1 回線の保存（10f＝2026-11-09 経営者）＝`summary.csv` の 1 行と `path.kml`。"""
-    _, w = _run("single", start=_TX, end=_RX, h_tx=_H_TX, h_rx=_H_RX)
+def test_the_selected_row_saves_the_same_review_in_its_csv_and_path_kml(single):
+    """1 回線の面で保存できた `summary.csv` の 1 行と `path.kml` を、複数経路の選んだ行で出す
+    （10f＝2026-11-09 経営者・I-263＝選んだ行の `path.kml` を残す）。誤りの行は KML を出さない。"""
+    bad = {"id": "X9", "start": _TX, "end": _RX, "h_tx": "abc", "h_rx": _H_RX}
+    _, w = _run("batch", [bad] + _SHEETS["batch"][1])
     got = w.sheet_run()
-    assert got is not None and got[0] == "single"
+    assert got is not None and got[0] == "batch"
     name, text = exports.sheet_csv(*got)
     rows = list(csv.DictReader(io.StringIO(text, newline="")))
-    assert name == "summary.csv" and len(rows) == 1
-    assert rows[0]["status"] == vd.REVIEW and rows[0]["id"] == exports.SINGLE_PATH_ID
-    assert float(rows[0]["margin_db"]) == pytest.approx(single["margin"], abs=0.05)
-    assert rows[0]["h_tx"] == f"{float(_H_TX):.1f}"
-    name, kml = exports.sheet_kml(*got)
-    assert name == "path.kml" and "<name>LoS (REVIEW)</name>" in kml
+    assert name == "summary.csv" and [r["status"] for r in rows] == [vd.ERROR, vd.REVIEW]
+    assert rows[1]["id"] == "P1"
+    assert float(rows[1]["margin_db"]) == pytest.approx(single["margin"], abs=0.05)
+    assert rows[1]["h_tx"] == f"{float(_H_TX):.1f}"
+    assert exports.sheet_kml(*got, item=0) is None                    # 誤りの行
+    assert exports.sheet_kml(*got, item=2) is None                    # 表の外
+    name, kml = exports.sheet_kml(*got, item=1)
+    assert name == "path.kml" and "<name>LoS (REVIEW)</name>" in kml and "P1" in kml
     assert f'<Style id="los"><LineStyle><color>{_kml_abgr(_purple())}</color>' in kml
+    assert exports.sheet_kml(*got)[0] == "summary.kml"                # 全件は今どおり
 
 
 def test_review_is_one_purple_on_the_screen_the_map_image_and_both_kml():

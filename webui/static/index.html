@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
-<body data-ws="single">
+<body data-ws="batch">
 <header id="band" data-kind="computing">
   <span id="band-word"></span>
   <span id="band-detail"></span>
@@ -48,8 +48,8 @@
     </div>
     <div id="map"></div>
     <div id="lower">
-      <!-- 作業面の表（1 回線の面では隠す）＝左。右は選んだ行の断面図 -->
-      <div id="sheet" hidden>
+      <!-- 作業面の表＝左。右は選んだ行の断面図 -->
+      <div id="sheet">
         <div id="sheet-tools"></div>
         <div id="sheet-note"></div>
         <div id="sheet-body"></div>

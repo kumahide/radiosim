@@ -56,20 +56,39 @@ def _no_profile(terrain, params):
     return None
 
 
+def _fake_worker(st, calc=None, fetch=None, **kw):
+    return Worker(st, fetch=fetch or (lambda p, cb, cancel: "terrain"), key=_endpoints_key,
+                  calc=calc or (lambda t, p: _Result()), profile=_no_profile, **kw)
+
+
+def _scenario_state():
+    """条件探索の面（ベース 1 件＝入力の集合の端点・地形は `key` で使い回す道）。"""
+    st = AppState()
+    st.update({}, workspace="scenario")
+    return st
+
+
+def _row(st):
+    """今の版の見出しの先頭の件（選んだ行に出す分）。見出しが作業面の結果でなければ落とす。"""
+    got = st.headline()
+    assert got["kind"] == "sheet", got
+    return got["items"][0]
+
+
 # ============================================================
 # 見出しの不変条件
 # ============================================================
 def test_headline_shows_the_result_of_the_current_version():
     st = AppState()
-    st.publish(st.version, "verdict", word="OK")
-    assert st.headline()["kind"] == "verdict"
+    st.publish(st.version, "sheet", overall="OK")
+    assert st.headline()["kind"] == "sheet"
 
 
 def test_headline_hides_a_result_from_an_older_version():
     st = AppState()
     v = st.version
     st.update({"h_tx": "31.0"})
-    st.publish(v, "verdict", word="OK")                 # 古い版の結果が後から届いた
+    st.publish(v, "sheet", overall="OK")                # 古い版の結果が後から届いた
     head = st.headline()
     assert head["kind"] == "computing"
     assert head["version"] == st.version
@@ -77,7 +96,7 @@ def test_headline_hides_a_result_from_an_older_version():
 
 def test_editing_after_a_verdict_turns_the_headline_to_computing():
     st = AppState()
-    st.publish(st.version, "verdict", word="OK")
+    st.publish(st.version, "sheet", overall="OK")
     st.update({"freq": "920.0"})
     assert st.headline()["kind"] == "computing"
 
@@ -109,6 +128,12 @@ def test_progress_wakes_the_page_only_when_the_shown_percent_moves():
 def test_computing_cannot_be_published():
     with pytest.raises(ValueError):
         AppState().publish(1, "computing")
+
+
+def test_there_is_no_single_link_verdict_any_more():
+    # I-263＝1 回線の面と一緒に 1 回線の判定（`verdict`）の見出しもなくした
+    with pytest.raises(ValueError):
+        AppState().publish(1, "verdict", word="OK")
 
 
 # ============================================================
@@ -146,21 +171,21 @@ def test_wait_returns_as_soon_as_something_changed():
 # 計算のスレッド
 # ============================================================
 def test_invalid_input_publishes_an_input_headline():
-    st = AppState({"h_tx": "abc"})
-    Worker(st, key=_endpoints_key, calc=lambda t, p: _Result(), profile=_no_profile).step()
-    head = st.headline()
-    assert head["kind"] == "input"
-    assert "h_tx" in head["message"]
+    st = AppState({"freq": "abc"})
+    _fake_worker(st).step()
+    got = st.headline()
+    assert got["kind"] == "input"
+    assert "freq" in got["message"]
 
 
-def test_a_valid_input_publishes_a_verdict():
+def test_a_valid_input_publishes_a_row():
+    # 起動したら複数経路の既定の 1 行を計算する（I-263）
     st = AppState()
-    w = Worker(st, fetch=lambda p, cb, cancel: "terrain", key=_endpoints_key,
-               calc=lambda t, p: _Result(), profile=_no_profile)
-    w.step()
-    head = st.headline()
-    assert head["kind"] == "verdict" and head["word"] == "OK"
-    assert head["margin"] == round(12.34, units.DB_DECIMALS)
+    _fake_worker(st).step()
+    got = st.headline()
+    assert got["workspace"] == "batch" and got["overall"] == "OK"
+    item = _row(st)
+    assert item["word"] == "OK" and item["margin"] == round(12.34, units.DB_DECIMALS)
 
 
 def test_a_review_carries_the_range_and_the_flipping_assumptions():
@@ -172,21 +197,18 @@ def test_a_review_carries_the_range_and_the_flipping_assumptions():
         verdict = Verdict(word="REVIEW", base_margin=1.2, worst_margin=-2.04,
                           best_margin=3.96, flipped_by=("veg_h", "diff_method"), reviewed=True)
 
-    st = AppState()
-    Worker(st, fetch=lambda p, cb, cancel: "terrain", key=_endpoints_key,
-           calc=lambda t, p: _Review(), profile=_no_profile).step()
-    head = st.headline()
-    assert head["word"] == "REVIEW"
-    assert (head["worst"], head["best"]) == (round(-2.04, units.DB_DECIMALS),
+    st = _scenario_state()
+    _fake_worker(st, calc=lambda t, p: _Review()).step()
+    item = _row(st)
+    assert item["word"] == "REVIEW"
+    assert (item["worst"], item["best"]) == (round(-2.04, units.DB_DECIMALS),
                                              round(3.96, units.DB_DECIMALS))
-    assert head["flipped"] == i18n.t("html_verdict_flipped").format(
+    assert item["flipped"] == i18n.t("html_verdict_flipped").format(
         list=disclosure.flipped_list_text({"veg_h", "diff_method"}))
-    lab = webserver.labels()
-    assert "{worst}" in lab["margin_range"] and "{best}" in lab["margin_range"]
 
 
 def test_a_sheet_row_carries_the_same_review_facts_as_the_band():
-    # B-384・B-385＝作業面の 1 行も、1 回線の帯と同じ口（`_verdict_fields`）の幅・前提・0 m の点数を持つ
+    # B-384・B-385＝作業面の 1 行は、帯に出す幅・前提・0 m の点数を持つ（`_verdict_fields`）
     # （複数経路・条件探索・中継の 3 面とも `_item_fields` を通る）
     from core import disclosure, i18n
     from core.verdict import Verdict
@@ -209,7 +231,7 @@ def test_a_sheet_row_carries_the_same_review_facts_as_the_band():
         assert k in lab["row_range"]
 
 
-def test_the_single_band_names_dem_samples_used_as_0m():
+def test_the_row_names_dem_samples_used_as_0m():
     # B-385＝`no_tile_is_sea_level` は DISCLOSED＝画面の帯でも帳票と同じ字で点数を名乗る
     from core import i18n
     from core.verdict import Verdict
@@ -219,9 +241,8 @@ def test_the_single_band_names_dem_samples_used_as_0m():
                           dem_no_tile=7, reviewed=True)
 
     st = AppState()
-    Worker(st, fetch=lambda p, cb, cancel: "terrain", key=_endpoints_key,
-           calc=lambda t, p: _Sea(), profile=_no_profile).step()
-    assert st.headline()["dem_notes"] == [i18n.t("html_verdict_no_tile").format(n=7)]
+    _fake_worker(st, calc=lambda t, p: _Sea()).step()
+    assert _row(st)["dem_notes"] == [i18n.t("html_verdict_no_tile").format(n=7)]
 
 
 def test_the_calc_profile_is_always_named():
@@ -234,10 +255,9 @@ def test_the_calc_profile_is_always_named():
 
 def test_ok_and_v1_carry_no_flipping_line():
     st = AppState()
-    Worker(st, fetch=lambda p, cb, cancel: "terrain", key=_endpoints_key,
-           calc=lambda t, p: _Result(), profile=_no_profile).step()
-    head = st.headline()
-    assert "flipped" not in head and "worst" not in head     # v1（verdict なし）は幅を出さない
+    _fake_worker(st).step()
+    item = _row(st)
+    assert "flipped" not in item and "worst" not in item     # v1（verdict なし）は幅を出さない
 
 
 def test_unreachable_dem_publishes_a_terrain_headline():
@@ -250,8 +270,9 @@ def test_unreachable_dem_publishes_a_terrain_headline():
 
 
 def test_terrain_is_fetched_once_while_only_the_link_budget_changes():
+    # 条件探索のベース（入力の集合の端点）の地形は、地形の鍵が同じなら使い回す
     calls = []
-    st = AppState()
+    st = _scenario_state()
     w = Worker(st, fetch=lambda p, cb, cancel: calls.append(1) or "terrain",
                key=_endpoints_key, calc=lambda t, p: _Result(), profile=_no_profile)
     w.step()
@@ -278,7 +299,7 @@ class _BlockingFetch:
 
 
 def _start_fetching():
-    st = AppState()
+    st = _scenario_state()                               # 地形の鍵で取り消すのは条件探索の取得
     fetch = _BlockingFetch()
     w = Worker(st, fetch=fetch, key=_endpoints_key, calc=lambda t, p: _Result(), profile=_no_profile)
     th = threading.Thread(target=w.step, daemon=True)
@@ -303,7 +324,7 @@ def test_changing_a_budget_field_keeps_the_running_fetch():
     th.join(5)
     assert st.headline()["kind"] == "computing"         # 古い版の計算は載せない
     w.step()                                            # 次の手順で最新の入力を計算する
-    assert st.headline()["kind"] == "verdict"
+    assert st.headline()["kind"] == "sheet"
 
 
 # ============================================================
@@ -314,12 +335,12 @@ def _form_keys(groups):
 
 
 def test_the_form_lists_the_fields_in_the_agreed_order():
-    # 回線 → 無線機 → 環境 → 「詳細」（DEM は選べるソースが 1 つなら出さない＝I-153）
+    # 無線機 → 環境 → 「詳細」（DEM は選べるソースが 1 つなら出さない＝I-153）。
+    # 端点と空中線高は左の列に出さない＝行が持つ（I-263＝1 回線の面をなくした）
     from core import dem_sources
     groups = webserver.form()
-    assert [g["advanced"] for g in groups] == [False, False, False, True]
-    expected = ["start", "end", "h_tx", "h_rx",
-                "freq", "p_tx", "gain_tx", "gain_rx", "sens",
+    assert [g["advanced"] for g in groups] == [False, False, True]
+    expected = ["freq", "p_tx", "gain_tx", "gain_rx", "sens",
                 "env_type", "veg_h", "rain_rate",
                 "diff_method", "resolution"]
     if len(dem_sources.all_sources()) > 1:
@@ -327,12 +348,16 @@ def test_the_form_lists_the_fields_in_the_agreed_order():
     assert _form_keys(groups) == expected
 
 
-def test_every_input_but_the_rice_k_is_on_the_form():
-    # ステージ6 の決定④＝ライス K の初期値（k_factor）は新しい画面に出さない。入力の集合には残る
+def test_every_input_but_the_rice_k_is_on_the_form_or_the_base_row():
+    # ステージ6 の決定④＝ライス K の初期値（k_factor）は新しい画面に出さない。入力の集合には残る。
+    # 端点と空中線高（入力の集合の鍵）は条件探索の表の「ベース」行の列（I-263）
     from core import config
+    from webui import sheets
     keys = _form_keys(webserver.form())
-    assert len(keys) == len(set(keys))
-    assert set(keys) | {"k_factor", "dem_source"} == set(config.SIM_KEYS)
+    base = [c["key"] for c in webserver.sheet_spec()["base_ends"]]
+    assert base == list(sheets.ENDPOINT_KEYS)
+    assert len(keys) == len(set(keys)) and not set(keys) & set(base)
+    assert set(keys) | set(base) | {"k_factor", "dem_source"} == set(config.SIM_KEYS)
     assert "k_factor" in AppState().snapshot()[1]
 
 
@@ -365,30 +390,58 @@ def test_every_choice_is_a_value_the_validator_accepts():
 
 @pytest.mark.parametrize("lang", ["ja", "en"])
 def test_only_the_coordinates_carry_a_hint_that_parses(lang):
-    # I-237＝薄字の例は座標の 2 欄だけ（2026-11-08 経営者の選択）。例は打ち込めば通る形であること
+    # I-237＝薄字の例は座標の 2 欄だけ（2026-11-08 経営者の選択）。例は打ち込めば通る形であること。
+    # 左の列から座標の欄が無くなった（I-263）＝表の送信・受信座標の列（複数経路とベース行）に付く
     from core import coords, i18n
     before = i18n.current_lang()
     i18n.set_lang(lang)
     try:
-        hints = {f["key"]: f["hint"] for g in webserver.form() for f in g["fields"]
-                 if "hint" in f}
+        assert not [f for g in webserver.form() for f in g["fields"] if "hint" in f]
+        spec = webserver.sheet_spec()
+        for table in ("batch", "base_ends"):
+            hints = {c["key"]: c["hint"] for c in spec[table] if "hint" in c}
+            assert set(hints) == {"start", "end"}, table
+            for text in hints.values():
+                lat, lon = coords.parse_pair(text.split(" ", 1)[1])
+                assert 20 < lat < 46 and 122 < lon < 154, text
     finally:
         i18n.set_lang(before)
-    assert set(hints) == {"start", "end"}
-    for text in hints.values():
-        lat, lon = coords.parse_pair(text.split(" ", 1)[1])
-        assert 20 < lat < 46 and 122 < lon < 154, text
 
 
-def test_every_breakdown_row_has_a_value_in_the_verdict():
+def test_every_breakdown_row_has_a_value_in_the_selected_row():
+    # I-263＝損失の内訳（左の列のリンクバジェット）は選んだ行の値＝どの面の行も全部の項を持つ
     st = AppState()
-    Worker(st, fetch=lambda p, cb, cancel: "terrain", key=_endpoints_key,
-           calc=lambda t, p: _Result(), profile=_no_profile).step()
-    head = st.headline()
+    _fake_worker(st).step()
+    item = _row(st)
     rows = webserver.breakdown()
-    assert [r["name"] for r in rows if r["name"] not in head] == []
-    assert head["sens"] == float(st.snapshot()[1]["sens"])     # 入力から取る行
+    assert [r["name"] for r in rows if r["name"] not in item] == []
+    assert item["sens"] == float(st.snapshot()[1]["sens"])     # 入力から取る行
     assert all(r["label"] and r["unit"] for r in rows)
+
+
+def test_a_scenario_row_shows_the_budget_of_its_own_condition():
+    # 条件の上書き（受信利得・受信感度）は、その行の内訳の「入力から取る行」に効く
+    st = _scenario_state()
+    st.update({}, sheets={"scenario": {"mode": "compare", "compare": [{"gain_rx": "7.5", "sens": "-80"}],
+                                       "sweep": {"axis": "freq_mhz", "from": "", "to": "", "points": ""}}})
+    _fake_worker(st).step()
+    base, cond = st.headline()["items"]
+    _, inputs = st.snapshot()
+    assert base["gain_rx"] == float(inputs["gain_rx"]) and base["sens"] == float(inputs["sens"])
+    assert (cond["gain_rx"], cond["sens"]) == (7.5, -80.0)
+
+
+def test_the_link_budget_is_never_hidden_and_follows_the_row():
+    # I-263＝1 回線の面だけで出していた内訳を、どの面でも選んだ行で出す（CSS が隠さない）
+    import re
+    root = pathlib.Path(webserver.STATIC_ROOT)
+    css = (root / "style.css").read_text(encoding="utf-8")
+    assert not re.search(r"#budget\s*\{[^}]*display:\s*none", css)
+    js = (root / "app.js").read_text(encoding="utf-8")
+    body = js[js.index("function showRowReadouts"):]
+    body = body[:body.index("\n}\n")]
+    assert 'fillReadout("breakdown", it' in body and 'fillReadout("distances", it' in body
+    assert "single" not in re.sub(r"//[^\n]*", "", js)
 
 
 def test_the_distances_sit_in_their_own_table_below_the_link_budget():
@@ -396,9 +449,8 @@ def test_the_distances_sit_in_their_own_table_below_the_link_budget():
     # 混ぜず、その下の別の表に出す（2026-11-10 経営者の指示）。字は桁区切りの m
     from core import models
     st = AppState()
-    Worker(st, fetch=lambda p, cb, cancel: "terrain", key=_endpoints_key,
-           calc=lambda t, p: _Result(), profile=_no_profile).step()
-    head = st.headline()
+    _fake_worker(st).step()
+    head = _row(st)                                     # 既定の 1 行＝入力の集合と同じ端点
     params = sim.SimParams(dict(st.snapshot()[1]))
     rows = webserver.distances()
     assert [r["name"] for r in rows] == ["slant", "horiz"]
@@ -455,14 +507,15 @@ def test_the_profile_draws_the_same_lines_as_the_report():
     assert p["veg_h"] == params.veg_h
 
 
-def test_a_verdict_carries_the_profile():
+def test_the_selected_row_has_a_small_profile():
     terrain, params = _real_terrain()
     st = AppState()
-    Worker(st, fetch=lambda p, cb, cancel: terrain, key=_endpoints_key,
-           calc=lambda t, p: _Result()).step()
-    head = st.headline()
-    assert head["kind"] == "verdict"
-    assert len(json.dumps(head["profile"])) < 100_000      # 見出しは毎回送る
+    w = Worker(st, fetch=lambda p, cb, cancel: terrain, key=_endpoints_key,
+               calc=lambda t, p: _Result())
+    w.step()
+    shape = w.profile_for(st.version, 0)                  # 選んだ行の断面（版つき）
+    assert shape is not None
+    assert len(json.dumps(shape)) < 100_000
 
 
 def test_the_profile_words_come_from_the_report():
@@ -616,7 +669,8 @@ def test_the_first_state_carries_the_labels(web):
     assert code == 200
     assert snap["labels"]["computing"]
     assert snap["form"] and snap["breakdown"] and snap["distances"]
-    assert snap["headline"]["kind"] in ("computing", "verdict")
+    assert snap["headline"]["kind"] in ("computing", "sheet")
+    assert snap["workspace"] == "batch" and len(snap["sheets"]["batch"]) == 1   # 起動は既定の 1 行
 
 
 def test_inputs_reject_unknown_keys(web):

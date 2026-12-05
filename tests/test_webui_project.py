@@ -86,7 +86,7 @@ def test_coordinates_are_written_in_decimal_degrees():
 
 
 def test_empty_sheets_write_no_batch_and_no_relay_section():
-    data = json.loads(project_io.dump(_inputs(), _checked({}))[0])
+    data = json.loads(project_io.dump(_inputs(), _checked({"batch": []}))[0])
     assert "batch" not in data and "multihop" not in data
 
 
@@ -109,13 +109,29 @@ def test_an_unreadable_relay_point_drops_only_the_relay_with_a_warning():
 
 
 def test_opening_resets_the_inputs_the_file_does_not_have():
-    data = json.loads(project_io.dump(_inputs(), _checked({}))[0])
+    data = json.loads(project_io.dump(_inputs(), _checked({"batch": []}))[0])
     data["params"] = {"freq": "433"}
     inputs, sheets, _, _ = project_io.load(json.dumps(data))
     assert inputs["freq"] == "433"
     assert inputs["h_tx"] == config.DEFAULT_CONFIG["h_tx"]
     assert set(inputs) == set(config.SIM_KEYS)
-    assert sheets == sheets_mod.empty()
+    assert sheets == sheets_mod.empty()                  # 表の無いファイル＝既定の端点の 1 行
+
+
+def test_a_single_link_project_opens_as_one_batch_row():
+    # I-263＝1 回線で保存した `.rsproj`（表の無いファイル）は、その端点と空中線高を複数経路の
+    # 1 行にして開く。同じ値は入力の集合にも残る（条件探索のベース行）
+    data = json.loads(project_io.dump(_inputs(), _checked({"batch": []}))[0])
+    data["params"] = {"start": "35.1, 136.2", "end": "35.2, 136.3", "h_tx": "25", "h_rx": "4",
+                      "freq": "920"}
+    inputs, sheets, _, _ = project_io.load(json.dumps(data))
+    (row,) = sheets["batch"]
+    assert [row[k] for k in ("id", "start", "end", "h_tx", "h_rx")] == [
+        sheets_mod.DEFAULT_ROW_ID, "35.1, 136.2", "35.2, 136.3", "25", "4"]
+    assert row["freq"] == ""                             # 周波数は左の列（入力の集合）が持つ
+    assert inputs["freq"] == "920" and inputs["start"] == "35.1, 136.2"
+    text, warnings = project_io.dump(inputs, sheets)     # 保存し直せば表の 1 行として書く
+    assert warnings == [] and len(json.loads(text)["batch"]["rows"]) == 1
 
 
 def test_numbers_come_back_without_a_trailing_zero():
