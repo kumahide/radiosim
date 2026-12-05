@@ -19,7 +19,7 @@ Automatically retrieves DEM (Digital Elevation Model) data from the Geospatial I
 5. [Installation &amp; Launch (from source)](#installation--launch-from-source)
 6. [The Settings panel](#the-settings-panel)
 7. [Map](#map)
-8. [Usage — Single Link](#usage--single-link)
+8. [The Shared Parts of the Screen (Left Column, Top Bar, Profile)](#the-shared-parts-of-the-screen-left-column-top-bar-profile)
 9. [Usage — Multiple Paths](#usage--multiple-paths)
 10. [Usage — Condition Explorer](#usage--condition-explorer-compare--sweep)
 11. [Usage — Relay Path](#usage--relay-path)
@@ -44,18 +44,17 @@ Enter the coordinates, antenna heights, and radio settings for the TX (transmitt
 
 ### Key Features
 
-#### Execution flows (four)
+#### Execution flows (three)
 
-Also **the unit of class review** — when fixing a defect, always ask whether it applies to all four plus the map (five faces).
+Also **the unit of class review** — when fixing a defect, always ask whether it applies to all three plus the map (four faces).
 
 | Flow | Implementation | Source of truth for input |
 | --- | --- | --- |
-| **Single Link** | `simulation.py` | The input fields in the left column |
-| **Multiple Paths** | `batch.py` | The table on the workspace (CSV I/O) |
+| **Multiple Paths** | `batch.py` | The table on the workspace (CSV I/O). At startup it holds one default path, so a single link is that one row (Link 1.0 stage 11j dropped the Single Link workspace) |
 | **Condition Explorer (compare / sweep)** | `scenario.py` | A pinned path plus a condition list. **One DEM fetch + N pure computations** (leaning on the pipeline being two-phase) |
 | **Relay Path** | `multihop.py` | The waypoint list; sections are derived. Regenerative relay model, so **the overall verdict is the min** (the tightest section), reported alongside the per-section breakdown |
 
-The screen is `webui/` (a local HTTP server opened in Edge's app mode). The four workspaces are switched at the top right, and `webui/worker.py` runs the calculations on a background thread.
+The screen is `webui/` (a local HTTP server opened in Edge's app mode). The three workspaces are switched at the top right, and `webui/worker.py` runs the calculations on a background thread.
 
 #### Map
 
@@ -73,7 +72,7 @@ The screen is `webui/` (a local HTTP server opened in Edge's app mode). The four
 #### Output (`report/` builds the content and the screen writes it where you choose — all headless)
 
 - The workspace's results CSV (`summary.csv`, `hops.csv`, `scenario.csv`). Columns follow the output contract (`core/output_contract.py`)
-- KML (`path.kml` for Single Link, `summary.kml` for Multiple Paths)
+- KML (`summary.kml` for every row of Multiple Paths, `path.kml` for the row selected in the table)
 - PNG images of the map and the profile
 - No results folder is created (each artifact is saved, one at a time, where you choose). Link has no A4 reports (a RadioSim Pro feature)
 
@@ -84,7 +83,7 @@ The screen is `webui/` (a local HTTP server opened in Edge's app mode). The four
 
 #### Interface
 
-- The verdict band (the verdict word, its details, and the range from varying the assumptions) and the breakdown (link budget) in the left column
+- The verdict band (the verdict word, its details, and the range from varying the assumptions) and the breakdown (link budget) in the left column, for the row selected in the table
 - The terrain profile (`webui/profile.py` builds what is drawn). Hovering over it is linked to the map
 - Switchable coordinate notation (DD / DMS; `coords.py` is pure)
 - Japanese / English UI (`i18n.py` is the single source) — plus **user-supplied languages** (`lang/<code>.json`). `t()` has always fallen back to English per key, so an external table takes effect **only as far as it overrides**. ⛔ No plugin mechanism (one JSON shape, nothing else). ⚠️ **Artifact keys (`html_*` / `pl_*`) are not opened** — that would make the output contract vary per user. **A key whose placeholders (`{n}` …) differ from English is not applied, and the app says so on screen at startup** (applying it would make `str.format` raise `KeyError` and take that screen down — nothing breaks silently)
@@ -265,7 +264,7 @@ radiosim/
 │   ├── state.py          # Input set and headline (never shows a result from an older input version)
 │   ├── sheets.py         # Workspace inputs (batch, scenario, relay held as screen strings; typed only to run or save)
 │   ├── project_io.py     # .rsproj save and open (screen inputs <-> ProjectDoc; the file format stays in report/project.py)
-│   ├── exports.py        # Workspace and single-link deliverable bodies (CSV, KML, map PNG; the screen writes the file)
+│   ├── exports.py        # Workspace deliverable bodies (CSV, KML, map PNG; the screen writes the file)
 │   ├── worker.py         # The single calculation thread (terrain fetch is cancellable; workspaces run item by item)
 │   ├── profile.py        # Terrain profile data (same lines as the report; thinned to 1200 points)
 │   ├── settings.py       # The Settings panel (language, theme, coordinate notation, proxy, update check at startup, background map)
@@ -495,23 +494,22 @@ http://proxy.example.com:8080
 
 <img src="images/shot_map.png" width="600" alt="Map with pins on the transmit and receive points and the path between them; dragging an end pin enters its coordinates">
 
-There is exactly one map, at the top right of the screen, shared by all four workspaces (`webui/static/app.js`, Leaflet). No separate window opens. The core simulation works without the map; the map is a convenience for entering input and looking at results.
+There is exactly one map, at the top right of the screen, shared by all three workspaces (`webui/static/app.js`, Leaflet). No separate window opens. The core simulation works without the map; the map is a convenience for entering input and looking at results.
 
-- **Single Link**: pins (T and R) mark the transmit and receive points, joined by a line. The first time both points are set, the map zooms to fit the whole path (not when they were placed by clicking the map). **Clicking the map enters coordinates** (`onMapClick` in `webui/static/app.js`): if the TX or RX field cannot be read, a left click fills them in that order; once both can be read, a left or right click opens a small "Place TX / RX here" menu (strings reuse the old screen's `map_menu_place_tx` / `map_menu_place_rx`). A pin is drawn for each readable endpoint; the line only once both are set. **Dragging a pin also enters its coordinates.** While you drag, only the coordinate field in the left column and the line move; **one computation is requested when you let go (and when you place by clicking)** (terrain is fetched only once an endpoint is settled). The coordinate field is the source of truth: editing it moves the pin there
-- **Multiple Paths, Condition Explorer and Relay Path**: each item in the workspace's table is drawn as a line from its transmit point to its receive point, colored by its verdict. The item selected in the table is drawn thicker, and clicking a line on the map selects that row in the table. Condition Explorer draws a single line, since every item shares the same path. Once every item is in and the set of coordinates has changed, the map zooms to fit them all (after a point was placed from the map, only when they no longer fit in view: `shouldFit`). Lines use `bubblingMouseEvents: false`, so clicking one only selects its row and does not reach the map click below. Pins built from the workspace input (`draftPins`, `makeDraftPin`) show placed points before the calculation finishes and can be dragged. They behave like the Single Link pins: while dragging, the cell text (table cells are found with `cellInputOf`) and the result lines ending at the grabbed point move (in Multiple Paths only the selected item's line, told apart by `line.item`); on release a table posts with `markDirty(0)` and the left column with `placeEnd`. During a drag `drawSheetLines` does not redraw and `sheetBusy` stops the poll from swapping in the workspace input, so the row or point being dragged never becomes a stale copy
-- **Placing points from the map** (`onMapClick` dispatches by workspace): Single Link and Condition Explorer write the left column (`placeOnForm`; the left column is Condition Explorer's base). Multiple Paths writes the selected row (`placeOnRow`); with no row selected it adds and selects a row, and when both ends are set the menu also offers "Add a row with TX here" (`webui_map_new_row`). Rows added from the map take the Single Link `h_tx` / `h_rx` (an empty height turns the row into ERROR at once and no line is drawn; rows added with the button stay empty). Relay Path (`placeWaypoint`) fills the first point with empty coordinates, otherwise appends one; an empty height becomes `h_tx` for the first point and `h_rx` for the others. At the limit (`MAX_WAYPOINTS`) it shows `webui_map_point_limit` in `#sheet-note`. Writes to a table post the whole workspace input, the same way as typing (`markDirty(0)`)
-- **Linked with the profile**: hovering over the profile marks that spot on the map. The other way round, hovering over a line on the map (the Single Link line, or the line of the item selected in the workspace) shows that spot on the profile
+- **Path lines and pins**: each item in the workspace's table is drawn as a line from its transmit point to its receive point, colored by its verdict. The item selected in the table is drawn thicker, and clicking a line on the map selects that row in the table. Condition Explorer draws a single line, since every item shares the same path. Once every item is in and the set of coordinates has changed, the map zooms to fit them all (after a point was placed from the map, only when they no longer fit in view: `shouldFit`). Lines use `bubblingMouseEvents: false`, so clicking one only selects its row and does not reach the map click below. Pins built from the workspace input (`draftPins`, `makeDraftPin`) show placed points before the calculation finishes and can be dragged. **One computation is requested when you let go** (terrain is fetched only once an endpoint is settled): while dragging, the cell text (table cells are found with `cellInputOf`) and the result lines ending at the grabbed point move (in Multiple Paths only the selected item's line, told apart by `line.item`); on release a table posts with `markDirty(0)` and the Condition Explorer's Base row (the input set) with `placeEnd`. During a drag `drawSheetLines` does not redraw and `sheetBusy` stops the poll from swapping in the workspace input, so the row or point being dragged never becomes a stale copy
+- **Placing points from the map** (`onMapClick` dispatches by workspace): Condition Explorer writes the table's Base row endpoints (`placeOnBase`, i.e. the input set's `start` / `end`). Multiple Paths writes the selected row (`placeOnRow`); with no row selected it adds and selects a row, and when both ends are set the menu also offers "Add a row with TX here" (`webui_map_new_row`). Rows added from the map take the `h_tx` / `h_rx` of the last row in the table (or of the input set when there is none) (an empty height turns the row into ERROR at once and no line is drawn; rows added with the button stay empty). Relay Path (`placeWaypoint`) fills the first point with empty coordinates, otherwise appends one; an empty height becomes the input set's `h_tx` for the first point and `h_rx` for the others. At the limit (`MAX_WAYPOINTS`) it shows `webui_map_point_limit` in `#sheet-note`. Writes to a table post the whole workspace input, the same way as typing (`markDirty(0)`)
+- **Linked with the profile**: hovering over the profile marks that spot on the map. The other way round, hovering over a line on the map (the line of the item selected in the table) shows that spot on the profile
 - **Basemap**: switched in the box at the top right (pale map, aerial photo, and any basemap added through a declaration file). The choice is saved in the `basemap_layer` setting, and the saved map PNG uses the same background. Tiles are fetched through the local server (`/tile/` in `webui/server.py`) and kept in the cache. Attribution that must be shown appears at the bottom right of the map
 
 Fetching the DEM tiles of an area ahead of time still lives in `core/dem_prefetch.py` (the new screen does not call it). Tiles already present and **readable** are not fetched again (out of consideration for the external servers). To delete the whole cache, use File (Delete All Cache...) in the Settings panel.
 
 ---
 
-## Usage — Single Link
+## The Shared Parts of the Screen (Left Column, Top Bar, Profile)
 
-<img src="images/shot_profile.png" width="720" alt="Single Link screen: the input fields and the link budget in the left column, the verdict and margin in the top bar, the map joining the transmit and receive points at upper right, and the terrain profile with the line of sight and the first Fresnel zone at lower right">
+<img src="images/shot_profile.png" width="720" alt="Multiple Paths screen: the radio and environment fields and the link budget of the row selected in the table in the left column, the verdict in the top bar, the map at upper right, and the terrain profile of the selected row at lower right">
 
-The Single Link workspace opens at startup. **There is no Run button.** When you change a field in the left column, the screen waits a moment (`DEBOUNCE_MS`) and sends only the changed field to the server (`/api/inputs`); the computation thread (`webui/worker.py`) then recomputes with that version of the input.
+The **Multiple Paths** workspace opens at startup, with one default path in its table (`empty` in `webui/sheets.py`: a row copying the input set's endpoints and antenna heights, `default_row`). Link 1.0 stage 11j dropped the Single Link workspace (a single link gives the same result as one row of Multiple Paths). A `.rsproj` saved from Single Link (a file without a table) is opened by `project_io.load` as one Multiple Paths row built from the file's endpoints. **There is no Run button.** When you change a field in the left column, the screen waits a moment (`DEBOUNCE_MS`) and sends only the changed field to the server (`/api/inputs`); an edit to a table sends the whole workspace input; the computation thread (`webui/worker.py`) then recomputes with that version of the input. This section covers the parts shared by the three workspaces.
 
 ### 1. The input fields in the left column
 
@@ -519,17 +517,16 @@ The order and wording of the fields have one source, `_FORM` in `webui/server.py
 
 | Group | Fields |
 | --- | --- |
-| Site Info | TX coords and RX coords (lat, lon), TX / RX antenna height (m) |
 | Radio Settings | Frequency (MHz), TX power (dBm), TX / RX antenna gain (dBi), sensitivity (dBm) |
 | Environment | Environment category (Urban / Suburban / Rural / LoS), vegetation height (m), rain rate (mm/h) |
 | Details (collapsed) | Diffraction model, terrain resolution, DEM source (shown only when two or more sources can be chosen) |
 
-- The two coordinate fields accept decimal degrees or degrees-minutes-seconds ([Coordinate Format (DD / DMS)](#coordinate-format-dd--dms)). A format example is shown in faint text only while a field is empty
+- The endpoints and antenna heights are not in the left column (not in `_FORM`): the table rows, the relay points and the Condition Explorer's Base row carry them. The Base row's four cells (`base_ends` in `sheet_spec`) write the input set's `start` / `end` / `h_tx` / `h_rx` (`baseCell`, the same path as a left-column field). Coordinate cells accept decimal degrees or degrees-minutes-seconds ([Coordinate Format (DD / DMS)](#coordinate-format-dd--dms)); the coordinate columns show a format example in faint text only while empty (the column's `hint` in `sheet_spec`)
 - Each field's tooltip gives its range. A value outside it does not go on to the computation; the top bar shows "Waiting for input" with a one-sentence reason (the check is `config.validate_config`; ranges are in [Input Parameters](#input-parameters))
 - There is no Rician K field. The value stays in the input set (`webui/state.py`) and is kept when a project file is read or written
 - **Terrain resolution** has three levels: High ~4 m px / Medium ~8 m px / Low 20 m spacing. ⚠️ **The level names the size of the pixel the samples are placed on**, not *which elevation data is read* (elevations always come from **the finest layer available**, whichever level you pick). The pixel is 3.3-4.4 m across depending on latitude, hence the "~". **You pick only the level; the app resolves the points.** "High" and "Medium" place a sample at **each edge of every DEM pixel the path crosses**, so the samples are **not evenly spaced** and the count follows from the path's length, bearing and latitude ("Low" alone keeps a 20 m even spacing and, as the *coarse but fast* level, skips pixels). On an extremely long path whose count hits the upper limit, "High" and "Medium" fall back to even spacing too. Default: Medium
 
-The **Link Budget** table under the fields lists the terms from EIRP through total loss, RX level and sensitivity to margin, in the order they are added and subtracted (rows are `_BREAKDOWN`; values are the numbers of the same name in the headline). While the verdict is stale the table is drawn faded, to show the values are not those of the current input.
+The **Link Budget** table under the fields lists, **for the row selected in the table**, the terms from EIRP through total loss, RX level and sensitivity to margin, in the order they are added and subtracted (rows are `_BREAKDOWN`; values are the numbers of the same name in each workspace item, `worker._item_fields`; a Condition Explorer item uses the RX gain and sensitivity with that condition's overrides applied). The Distance table is the selected row's too (`showRowReadouts` in `app.js`). Both are empty until a row is selected; while computing, the previous values are drawn faded, to show they are not those of the current input.
 
 ### 2. Fetching terrain and computing
 
@@ -544,11 +541,11 @@ When the elevation server cannot be reached, the top bar shows "No terrain" with
 
 ### 3. The verdict in the top bar
 
-The bar at the top of the screen shows the verdict word (OK / REVIEW / NG / ERROR), the margin and the RX level. When varying the assumptions gives a spread, it shows that spread; on REVIEW it lists the assumptions that would flip the verdict (the server writes the text). If any samples had no elevation data and were computed as 0 m (at sea or outside Japan), or fell on invalid DEM pixels, the bar also gives their count. The calculation profile in use (normally `v2`; `v1` when a 3.x file is open) is always shown on the right of the bar. In a workspace it shows the same facts for the selected row (`worker._item_fields` copies them from `_verdict_fields`). 🔑 **The verdict in the bar is only ever one computed from the input now on screen.** While computing, it shows "Updating the verdict…" with the fetch progress, and no old verdict is left standing.
+Once every item is in, the bar at the top of the screen shows the overall word (OK / REVIEW / NG / ERROR) and the count for each word (`verdict.aggregate`, `verdict.counts`). Select a row in the table and it shows that row's margin at the default assumptions, its spread across the assumptions and the assumptions that would flip a REVIEW (the server writes the text; `worker._item_fields` copies them from `_verdict_fields`). If any samples had no elevation data and were computed as 0 m (at sea or outside Japan), or fell on invalid DEM pixels, the bar also gives their count. The calculation profile in use (normally `v2`; `v1` when a 3.x file is open) is always shown on the right of the bar. 🔑 **The verdict in the bar is only ever one computed from the input now on screen.** While computing, it shows "Updating the verdict…" with the fetch progress, and no old verdict is left standing.
 
 ### 4. The profile
 
-The terrain profile is drawn on a canvas at the bottom right (`drawProfile` in `app.js`; the shapes come from the server's `webui/profile.py`, built from the same lines as the report).
+The terrain profile of the row selected in the table is drawn on a canvas at the bottom right (`drawProfile` in `app.js`; the shapes come from the server's `webui/profile.py`, built from the same lines as the report).
 
 | Element | Description |
 | --- | --- |
@@ -574,7 +571,7 @@ Choose **Multiple Paths** in the workspace switch at the top right and a table a
 
 ### Design: one set of common input, rows carry only the paths
 
-The radio and environment fields are one set shared by all four workspaces (the left column). In Multiple Paths the **endpoint and antenna height fields are hidden** (each row carries its own), and the remaining fields become the common settings for every row. A row whose frequency or gains are blank inherits the common settings. The table keeps the text exactly as typed (`webui/sheets.py`) and converts it to types only when running and saving.
+The radio and environment fields are one set shared by all three workspaces (the left column). The left column has no endpoint or antenna height fields (each row carries its own), and its fields are the common settings for every row. A row whose frequency or gains are blank inherits the common settings. The table keeps the text exactly as typed (`webui/sheets.py`) and converts it to types only when running and saving.
 
 ### Input Methods
 
@@ -610,7 +607,7 @@ The map draws a line from each row's transmit point to its receive point in the 
 
 ### Cancelling a run
 
-🔑 **When the input version moves on during a run, every running item is cancelled and the run starts again on the new version** (even a one-character edit to the table would leave every running item with a result from the old input). This is a different rule from Single Link's "cancel only when the terrain key differs".
+🔑 **When the input version moves on during a run, every running item is cancelled and the run starts again on the new version** (even a one-character edit to the table would leave every running item with a result from the old input). This is a different rule from the Condition Explorer terrain fetch's "cancel only when the terrain key differs".
 
 ---
 
@@ -618,11 +615,11 @@ The map draws a line from each row's transmit point to its receive point in the 
 
 <img src="images/shot_scenario.png" width="620" alt="Condition Explorer comparison view: one path under four conditions of differing frequency and gain, with the verdict and margin side by side and only the last condition NG">
 
-Choose **Condition Explorer** in the workspace switch at the top right. It is the workspace that **takes one fixed path and digs into it under different conditions**; the path is the left column's input (the same as Single Link), and the computation lives in `core/scenario.py`. For the step-by-step operation see [manual_en.md](manual_en.md) — what follows is the implementation side.
+Choose **Condition Explorer** in the workspace switch at the top right. It is the workspace that **takes one fixed path and digs into it under different conditions**; the path is the table's Base row endpoints and antenna heights (the input set's `start` / `end` / `h_tx` / `h_rx`, which `SimParams(inputs)` picks up as they are), and the computation lives in `core/scenario.py`. For the step-by-step operation see [manual_en.md](manual_en.md) — what follows is the implementation side.
 
-- **Terrain is shared with Single Link.** Condition Explorer runs `scenario.evaluate()` on the terrain of the left column's input. When the terrain key is the same nothing is fetched again, so re-running the conditions never re-downloads DEM (which is exactly how this workspace is used). Evaluation is pure computation, so every item is gathered and published in one go
+- **Terrain is fetched once.** Condition Explorer runs `scenario.evaluate()` on the terrain of the base endpoints. When the terrain key is the same nothing is fetched again, so re-running the conditions never re-downloads DEM (which is exactly how this workspace is used). Evaluation is pure computation, so every item is gathered and published in one go
 - **A condition is a delta.** `Condition` is an override dict on top of the base, and `scenario.OVERRIDABLE` is the single source of the fields that may be overridden. **Coordinates and terrain resolution are not in it** (comparing paths themselves is what Multiple Paths is for). Compare allows up to `MAX_COMPARE_CONDITIONS` items
-- **The base is the left column.** The "Base" row at the top of the compare table only mirrors the left column's values and cannot be typed into. A blank in a condition follows the base, and the blank shows the base value in faint text
+- **The base endpoints are the table's Base row**. On the "Base" row at the top of the compare table you type the TX / RX coordinates and the TX / RX antenna heights (written to the input set); its other cells only mirror the left column. The sweep table carries the same Base row at its top (not an item, so its result cells stay empty). A blank in a condition follows the base, and the blank shows the base value in faint text
 - **Compare and sweep share one computation path.** The switch above the table picks compare (base plus conditions) or sweep (one axis, N points). A sweep holds only the axis, start, end and point count; `conditions` in `webui/sheets.py` lowers it into a list of `Condition`s via `linspace_values()` → `sweep_conditions(axis, values)` and passes that to `evaluate()`. Axes are `SWEEP_AXES`; the point count is capped by `MAX_SWEEP_POINTS`. **Only the input construction branches**; evaluation and the result types (`ScenarioRun` / `ScenarioPoint`) are single
 - **Validation precedes the fetch.** `validate_base()` rejects bad base values before the fetch (failing after the fetch throws away the user's wait). Conditions validate themselves in `Condition`
 - **One line on the map.** Every item shares the same path, so the map draws a single line (in the selected item's word color, or the overall word's color when nothing is selected). Every profile shares the same terrain; only an antenna height override changes the lines
@@ -824,8 +821,9 @@ Link does not write to a results folder (`results/`). Each press of a save tool 
 | Tool | Where | File written (default name) | Built by |
 | --- | --- | --- | --- |
 | **Open Project...** / **Save Project As...** | Top of the right column (from any workspace) | `.rsproj` (the default name comes from the project name) | `webui/project_io.py` → [Project Files (.rsproj)](#project-files-rsproj) |
-| **Save Results CSV** | Single Link: top of the right column; workspaces: right end of the table's tools | Single Link and Multiple Paths: `summary.csv` (Single Link is one row with path ID `P1`); Relay Path: `hops.csv`; Condition Explorer: `scenario.csv` | `exports.sheet_csv` (the `*_csv_text` functions in `report/`; the columns are the output contract below) |
-| **Save KML** | Single Link: top of the right column; Multiple Paths: right end of the table's tools | Single Link: `path.kml` (terrain, line of sight, Fresnel zone, obstructed spans); Multiple Paths: `summary.kml`. Relay Path and Condition Explorer have no KML | `exports.sheet_kml` |
+| **Save Results CSV** | Right end of the table's tools | Multiple Paths: `summary.csv` (a single link is one row); Relay Path: `hops.csv`; Condition Explorer: `scenario.csv` (columns in the output contract below) |
+| **Save KML** | Right end of the Multiple Paths table's tools | `summary.kml` of every row. Relay Path and Condition Explorer have no KML |
+| **Save selected row KML** | Right end of the Multiple Paths table's tools | `path.kml` of the row selected in the table (terrain, line of sight, Fresnel zone, obstructed spans) via `/api/sheet/kml` with `{"item": n}` (`item` of `exports.sheet_kml`). A row that could not be computed, or a number outside the table, gives 409 + `webui_no_path_kml` |
 | **Save Map Image** | Top of the right column | `map.png` (north up, lines in the verdict's color) | `exports.map_png` (Leaflet's picture does not hold its tiles in a canvas and cannot become a PNG, so the server renders it; nothing is saved if the background tiles cannot be fetched) |
 | **Save Profile Image** | Top of the right column | `profile.png` (the on-screen profile plus a line with the word and the margin, and a legend; the hover line is not drawn) | `saveProfilePng` in `app.js` (from the on-screen canvas) |
 
@@ -1244,10 +1242,10 @@ therefore live in `qa_fixtures/` and are deployed after the build**.
 | `test_smoke.py`          | Import smoke for all modules, the three layers (`core/`, `report/`, `webui/`) pull no tkinter + network-block gate self-check + static guard on thread creation rules (no ThreadPoolExecutor, daemon=True) |
 | `test_webui.py`          | New screen (`webui/`): the headline shows only results of the current input version, unknown input keys are rejected, a terrain-affecting edit cancels the running fetch, HTTP refuses a foreign Host or a missing token, static files cannot escape their root |
 | `test_webui_docs.py`     | New screen documentation viewer: bundled images inside the root are inlined as data URIs, links between documents point at the pages written alongside or at bundled files, links that cannot open keep only their text, every reachable document is written, packaged builds open the manual and source runs the developer guide, without `markdown` the `.md` opens as is, a missing document says so |
-| `test_webui_workspace.py` | New screen workspace inputs: one update bumps the version once whatever it changes, a bad shape is refused without changing anything, typing follows the old windows with the same error words, importing does not load `report`; workspace runs: published item by item with the aggregate and counts once complete, input errors refused before any fetch, any newer version cancels unconditionally, the scenario reuses the single-link terrain |
+| `test_webui_workspace.py` | New screen workspace inputs: one update bumps the version once whatever it changes, a bad shape is refused without changing anything, typing follows the old windows with the same error words, importing does not load `report`; workspace runs: published item by item with the aggregate and counts once complete, input errors refused before any fetch, any newer version cancels unconditionally, the scenario reuses the terrain of its base endpoints |
 | `test_webui_project.py` | New screen `.rsproj` save and open: inputs and sheets survive the round trip, the same file the classic screen reads, coordinates in DD, an unreadable sheet is left out with a warning, a 3.x v1 file opens as v1 and saves as v1, the opened project name carries into the next save, an unreadable file is a 422 that changes nothing |
 | `test_webui_exports.py` | New screen workspace results CSV: batch, relay and scenario rows and words match the screen table, a bad row is one ERROR row, a newer version hides the old results, the same bytes as the classic writer, a 409 until every item is done; KML for the batch sheet only, with OK / REVIEW / NG / Error folders and no line for a row without coordinates; the map image draws the same lines as the screen, is a 409 before the verdict and a 503 without a background |
-| `test_webui_review_contract.py` | Decision point ② done condition: one link the real core judges REVIEW shows the same word, margin, counts, CSV status column and map line on the single link, batch, scenario and relay sheets, and lands in the REVIEW folder of the batch KML; the REVIEW purple is the same in the screen CSS and JS, the reports and both KML files; the single-link CSV and `path.kml` carry the same REVIEW and purple |
+| `test_webui_review_contract.py` | Decision point ② done condition: one link the real core judges REVIEW shows the same word, margin, counts, CSV status column and map line on the batch, scenario and relay sheets, and lands in the REVIEW folder of the batch KML; the REVIEW purple is the same in the screen CSS and JS, the reports and both KML files; the selected row's `summary.csv` row and `path.kml` carry the same REVIEW and purple (an error row gets no KML) |
 | `test_docs_consistency.py` | Docs vs code consistency (section-level module/test/dependency enumeration)     |
 | `test_env_consistency.py` | Runtime environment vs requirements.txt pins (all lines pinned, installed versions match) |
 | `test_experiments_probes.py` | Static gate keeping the probes under `experiments/` in step with the product. Calls into `core`/`report` collected via AST must `bind` against the current signature, and a probe printing characters the default console cannot encode must rebuild `sys.stdout`. The probes are never executed here (their argument, data, network and hardware prerequisites differ too much for CI) — they are only read. The number of calls actually checked is asserted too, so the gate cannot pass silently |

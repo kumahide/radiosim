@@ -19,7 +19,7 @@ Automatically retrieves DEM (Digital Elevation Model) data from the Geospatial I
 3. [Installation &amp; Launch](#installation--launch)
 4. [The Settings panel](#the-settings-panel)
 5. [Map](#map)
-6. [Usage — Single Link](#usage--single-link)
+6. [The Shared Parts of the Screen (Left Column, Top Bar, Profile)](#the-shared-parts-of-the-screen-left-column-top-bar-profile)
 7. [Usage — Multiple Paths](#usage--multiple-paths)
 8. [Usage — Condition Explorer](#usage--condition-explorer-compare--sweep)
 9. [Usage — Relay Path](#usage--relay-path)
@@ -42,14 +42,13 @@ Enter the coordinates, antenna heights, and radio settings for the TX (transmitt
 
 ### Key Features
 
-#### Workflows — four, by what you want to find out
+#### Workflows — three, by what you want to find out
 
 Switch between them with the tabs at the top of the right column.
 
 | Workflow | What it answers |
 | --- | --- |
-| **Single Link** | Does this one link close? Change an input and the verdict and the profile change on the spot |
-| **Multiple Paths** | Many links at once, with CSV in and out |
+| **Multiple Paths** | Do one or many links close? At startup the table already holds one default path, so a single link is checked on that row. Change an input and the verdict and the profile change on the spot. CSV in and out |
 | **Condition Explorer (compare / sweep)** | **Digs into one path.** Line up results under different conditions in a table (base + up to 5), or sweep one axis over N points and see in the table where the link starts to close. Terrain is fetched once |
 | **Relay Path** | Bridges a link that will not close directly. Up to 7 relay points, a link budget per section, and **the overall verdict decided by the tightest section** (regenerative relay — each relay receives and transmits again) |
 
@@ -68,7 +67,7 @@ Switch between them with the tabs at the top of the right column.
 
 #### Output
 
-- Results CSV of the workspaces (Multiple Paths, Condition Explorer, Relay Path) and KML (Single Link, Multiple Paths)
+- Results CSV of the workspaces (Multiple Paths, Condition Explorer, Relay Path) and KML (Multiple Paths: every row, and the row selected in the table)
 - Images of the map and the profile (PNG)
 - No results folder is created. Each artifact is saved, one at a time, where you choose (→ [Saving — where and what](#saving--where-and-what))
 - Link has no A4 reports (print-ready reports are a RadioSim Pro feature)
@@ -80,7 +79,7 @@ Switch between them with the tabs at the top of the right column.
 
 #### Interface
 
-- The verdict band (the verdict word, details and the range over varied assumptions) and the Link Budget table in the left column
+- The verdict band (the verdict word, details and the range over varied assumptions) and the Link Budget table in the left column (for the row selected in the table)
 - The profile. Hover over it to see that spot on the map
 - Switchable coordinate notation (Decimal Degrees / Degrees Minutes Seconds)
 - Japanese / English UI
@@ -302,42 +301,40 @@ If DEM tile retrieval requires an HTTP proxy (e.g. on a corporate network), ente
 
 ![Map with pins on the transmit and receive points and the path between them; dragging an end pin enters its coordinates](images/shot_map.png)
 
-There is exactly one map, at the top of the right column, shared by all four workspaces. No separate window opens. The calculation works without the map; the map is a convenience for entering input and looking at results.
+There is exactly one map, at the top of the right column, shared by all three workspaces. No separate window opens. The calculation works without the map; the map is a convenience for entering input and looking at results.
 
-- **Single Link**: pins (T and R) mark the transmit and receive points, joined by a line. The first time both points are set, the map zooms to fit the whole path (not when you placed them by clicking the map). **Clicking the map enters coordinates**: if the TX or RX coordinate field is empty, the click fills it (TX first, then RX); once both are set, a click (left or right) opens a small menu with "Place TX here" and "Place RX here". **Dragging a pin also enters its coordinates.** While you drag, only the coordinate field in the left column and the line move; **it computes once when you let go** (terrain is fetched again only once an endpoint is settled). Editing a coordinate field moves the pin there
-- **Multiple Paths, Condition Explorer and Relay Path**: each item in the workspace's table is drawn as a line from its transmit point to its receive point, colored by its verdict. The item selected in the table is drawn thicker, and clicking a line on the map selects that row in the table. Condition Explorer draws a single line, since every item shares the same path. Once every item is in and the set of coordinates has changed, the map zooms to fit them all (after you have placed points by clicking the map, only if they no longer fit in view). Points you enter show as pins before the calculation finishes (Multiple Paths: T and R of the selected row; Relay Path: the number of each point; Condition Explorer: T and R from the left column). **These pins can be dragged just like the Single Link pins.** While you drag, only the table cell (the left-column field in Condition Explorer) and the lines ending at that point (in Relay Path, the sections before and after it) move; it computes once when you let go. In Multiple Paths, select a row first to move its endpoints
-- **Placing points from the map (Multiple Paths, Condition Explorer and Relay Path)**: where a click goes depends on the workspace
-  - **Multiple Paths**: with no row selected, a click adds a row with its TX at that spot and selects it. If the selected row's TX or RX coordinate is empty, a left click fills it (TX first, then RX). Once both are set, a click (left or right) opens a menu with "Place TX here", "Place RX here" and "Add a row with TX here". Rows added from the map take the Single Link TX and RX antenna heights
-  - **Condition Explorer**: the left column is the base, so a click fills the TX / RX coordinates in the left column, as in Single Link
-  - **Relay Path**: a click fills the first point whose coordinates are empty, or adds a point at the end if none is empty. An empty antenna height takes the Single Link value (TX antenna height for the first point, RX antenna height for the others). When the point limit is reached, a notice appears above the table
-- **Linked with the profile**: hovering over the profile marks that spot on the map. The other way round, hovering over a line on the map (the Single Link line, or the line of the item selected in the workspace) shows that spot on the profile
+- **Path lines and pins**: each item in the workspace's table is drawn as a line from its transmit point to its receive point, colored by its verdict. The item selected in the table is drawn thicker, and clicking a line on the map selects that row in the table. Condition Explorer draws a single line, since every item shares the same path. Once every item is in and the set of coordinates has changed, the map zooms to fit them all (after you have placed points by clicking the map, not while everything is still in view). The points you enter appear as pins before the calculation is done (the selected row's T and R in Multiple Paths, each point's number in Relay Path, the Base row's T and R in Condition Explorer). **Dragging a pin also enters coordinates.** While you drag, only the table cell and the lines ending at that point (the sections before and after it in Relay Path) move, and **the calculation runs once, when you let go** (terrain is fetched again only once the endpoint is settled). To move another row's endpoint in Multiple Paths, select that row first
+- **Placing points from the map**: **clicking the map enters coordinates**, and where they go depends on the workspace
+  - **Multiple Paths**: with no row selected, a click adds a row with its TX at that spot and selects it. If the selected row's TX or RX coordinate is empty, a left click fills it (TX first, then RX). Once both are set, a click (left or right) opens a menu with "Place TX here", "Place RX here" and "Add a row with TX here". Rows added from the map take the TX and RX antenna heights of the last row in the table
+  - **Condition Explorer**: a click fills the TX / RX coordinates of the table's Base row. If one is empty, a left click fills it (TX first, then RX); once both are set, a click (left or right) opens the menu with "Place TX here" and "Place RX here"
+  - **Relay Path**: a click fills the first point whose coordinates are empty, or adds a point at the end if none is empty. An empty antenna height takes the antenna height of the Condition Explorer's Base row (TX antenna height for the first point, RX antenna height for the others). When the point limit is reached, a notice appears above the table
+- **Linked with the profile**: hovering over the profile marks that spot on the map. The other way round, hovering over a line on the map (the line of the item selected in the table) shows that spot on the profile
 - **Basemap**: switched in the box at the top right (pale map, aerial photo, and any basemap added through a declaration file). Your choice is used again at the next start, and the saved map image uses the same background. Attribution that must be shown appears at the bottom right of the map
 
 Fetching the terrain of an area ahead of time (cache management) is not part of Link's screen. Terrain is fetched as the calculation needs it and kept in the cache. To delete the whole cache, use [File](#file) (Delete All Cache...) in the Settings panel.
 
 ---
 
-## Usage — Single Link
+## The Shared Parts of the Screen (Left Column, Top Bar, Profile)
 
-![Single Link screen: the input fields and the link budget in the left column, the verdict and margin in the top bar, the map joining the transmit and receive points at upper right, and the terrain profile with the line of sight and the first Fresnel zone at lower right](images/shot_profile.png)
+![Multiple Paths screen: the radio and environment fields and the link budget of the row selected in the table in the left column, the verdict in the top bar, the map at upper right, and the terrain profile of the selected row at lower right](images/shot_profile.png)
 
-The Single Link workspace opens at startup. **There is no Run button.** When you change a field in the left column, the app waits a moment (about 0.3 s) and computes again; the verdict in the top bar, the Link Budget table in the left column and the profile change.
+The **Multiple Paths** workspace opens at startup, with one default path already in its table. To check a single link, edit that row's TX and RX coordinates and antenna heights (Link 1.0 dropped the Single Link workspace; a `.rsproj` saved from it opens as one row of Multiple Paths). **There is no Run button.** When you change a field or the table, the app waits a moment (about 0.3 s) and computes again; the verdict in the top bar, the Link Budget table in the left column and the profile change. This section covers the parts shared by the three workspaces.
 
 ### 1. The input fields in the left column
 
 | Group | Fields |
 | --- | --- |
-| Site Info | TX coords and RX coords (lat, lon, e.g. `34.5429, 132.4118`), TX / RX antenna height (m) |
 | Radio Settings | Frequency (MHz), TX power (dBm), TX / RX antenna gain (dBi), sensitivity (dBm, the minimum RX level) |
 | Environment | Environment category (Urban / Suburban / Rural / LoS), vegetation height (m), rain rate (mm/h) |
 | Details (collapsed) | Diffraction model, terrain resolution, DEM source (shown only when two or more sources can be chosen) |
 
-- The two coordinate fields accept decimal degrees or degrees-minutes-seconds ([Coordinate Format (DD / DMS)](#coordinate-format-dd--dms)). A format example is shown in faint text only while a field is empty
+- The TX / RX coordinates and the antenna heights are not in the left column: the table's rows carry them (the points in Relay Path, the Base row in Condition Explorer). The coordinate cells accept decimal degrees or degrees-minutes-seconds ([Coordinate Format (DD / DMS)](#coordinate-format-dd--dms)). A format example is shown in faint text only while a cell is empty
 - Each field's tooltip gives its range. A value outside it does not go on to the calculation; the top bar shows "Waiting for input" with a one-sentence reason (ranges are in [Input Parameters](#input-parameters))
 - **Vegetation height** is the **average canopy height** applied uniformly along the entire path. In urban areas you may enter a typical building height, but **individual building obstructions are not modeled** (see Known Limitations). It is purely an approximation as a uniform canopy
 - **Terrain resolution** has three levels: High ~4 m px / Medium ~8 m px / Low 20 m spacing. ⚠️ **The level names the size of the pixel the samples are placed on**, not *which elevation data is read* (elevations always come from **the finest layer available**, whichever level you pick). The pixel is 3.3-4.4 m across depending on latitude, hence the "~". **You pick only the level; the app resolves the points.** "High" and "Medium" place a sample at **each edge of every DEM pixel the path crosses**, so the samples are **not evenly spaced** and the count follows from the path's length, bearing and latitude ("Low" alone keeps a 20 m even spacing and, as the *coarse but fast* level, skips pixels). On an extremely long path whose count hits the upper limit, "High" and "Medium" fall back to even spacing too. Default: Medium
 
-The **Link Budget** table under the fields lists the terms from EIRP through total loss, RX level and sensitivity to margin, in the order they are added and subtracted. The **Distance** table below it shows the **slant distance** (between the two antennas, height difference included) and the **horizontal distance** (between the two sites projected onto the ground), in m. FSPL, environment loss, rain loss and gas loss are counted over the slant distance; the profile's horizontal axis uses the horizontal distance. While the verdict is stale both tables are drawn faded, to show the values are not those of the current input. On the Multiple Paths, Condition Explorer and Relay Path tabs the Link Budget table is hidden, and the Distance table shows the values of the row selected in the table (empty until a row is selected).
+The **Link Budget** table under the fields lists, **for the row selected in the table**, the terms from EIRP through total loss, RX level and sensitivity to margin, in the order they are added and subtracted (in all three workspaces; in Condition Explorer it uses the RX antenna gain and sensitivity as that condition overrides them). The **Distance** table below it shows the selected row's **slant distance** (between the two antennas, height difference included) and **horizontal distance** (between the two sites projected onto the ground), in m. FSPL, environment loss, rain loss and gas loss are counted over the slant distance; the profile's horizontal axis uses the horizontal distance. Both tables are empty until a row is selected. While computing, the previous values are drawn faded, to show they are not those of the current input.
 
 ### 2. Fetching terrain and computing
 
@@ -350,11 +347,11 @@ When the elevation server cannot be reached, the top bar shows "No terrain" with
 
 ### 3. The verdict in the top bar
 
-The bar at the top of the screen shows the verdict word (OK / REVIEW / NG / ERROR), the margin and the RX level. When varying the assumptions gives a spread, it shows that spread; on REVIEW it lists the assumptions that would flip the verdict. If any samples had no elevation data and were computed as 0 m (at sea or outside Japan), or fell on invalid DEM pixels, the bar also gives their count. The calculation profile in use (normally `v2`; `v1` when a 3.x file is open) is always shown on the right of the bar. 🔑 **The verdict in the bar is only ever one computed from the input now on screen.** While computing, it shows "Updating the verdict…" with the fetch progress, and no old verdict is left standing.
+Once every item is in, the bar at the top of the screen shows the overall word (OK / REVIEW / NG / ERROR) and the count for each word. Select a row in the table and it also shows that row's margin at the default assumptions and its spread across the assumptions; on REVIEW it lists the assumptions that would flip the verdict. If any samples had no elevation data and were computed as 0 m (at sea or outside Japan), or fell on invalid DEM pixels, the bar also gives their count. The calculation profile in use (normally `v2`; `v1` when a 3.x file is open) is always shown on the right of the bar. 🔑 **The verdict in the bar is only ever one computed from the input now on screen.** While computing, it shows "Updating the verdict…" with the fetch progress, and no old verdict is left standing.
 
 ### 4. The profile
 
-The terrain profile is drawn at the bottom right.
+The terrain profile of the row selected in the table is drawn at the bottom right (before a row is selected, a sentence asks you to select one).
 
 | Element | Description |
 | --- | --- |
@@ -378,11 +375,11 @@ The input is **not written back** to `radiosim_conf.json` (it is only read at st
 
 ![Multiple Paths screen: a table with one path per row, each returning its verdict (OK / REVIEW / NG), margin and RX level after the run; the selected row's line is drawn thicker on the map and its profile is shown below](images/shot_batch.png)
 
-Choose **Multiple Paths** in the workspace switch at the top of the right column, and a table appears below the map. **There is no Run button.** When you edit the table, the app waits a moment and computes every row again; results come back to the three columns right after the first column (path ID) — verdict, margin, RX level — as soon as that row is done. Once every row is in, the top bar shows the overall word and the count for each verdict word. Select a row and the top bar also shows that row's margin at the default assumptions, its range across the assumptions and the assumptions that flip it (the table's Margin is the value at the default assumptions).
+This workspace opens at startup (or choose **Multiple Paths** in the workspace switch at the top of the right column). A table appears below the map, with one default path in it. **There is no Run button.** When you edit the table, the app waits a moment and computes every row again; results come back to the three columns right after the first column (path ID) — verdict, margin, RX level — as soon as that row is done. Once every row is in, the top bar shows the overall word and the count for each verdict word. Select a row and the top bar also shows that row's margin at the default assumptions, its range across the assumptions and the assumptions that flip it, and the Link Budget and Distance tables in the left column show that row's values (the table's Margin is the value at the default assumptions).
 
 ### Design — one set of common inputs, the rows carry only the paths
 
-The radio and environment fields are shared by all four workspaces (the left column). In the Multiple Paths workspace the **endpoint and antenna height fields are hidden** (each row carries its own), and the remaining fields become the common settings for every row. When a row's frequency or gain is blank, the common setting is used.
+The radio and environment fields are shared by all three workspaces (the left column). The left column has no endpoint or antenna height fields (each row carries its own), and its fields are the common settings for every row. When a row's frequency or gain is blank, the common setting is used.
 
 ### Input Methods
 
@@ -429,7 +426,7 @@ The following also matter but have no CSV column — keep them as separate notes
 - The map draws each row as a line from its transmit point to its receive point, colored by its verdict; the selected row is drawn thicker. Clicking a line on the map selects that row in the table
 - The profile shows the terrain of the selected row
 - 🔑 Editing the table or the left column while it is computing cancels the whole run in progress and starts again with the new input (results from the old input are not kept)
-- Save the results with **Save Results CSV** (`summary.csv`) and **Save KML** (`summary.kml`) at the right end of the table, each to a place you choose (→ [Saving — where and what](#saving--where-and-what))
+- Save the results with **Save Results CSV** (`summary.csv`), **Save KML** (`summary.kml`, every row) and **Save selected row KML** (`path.kml` of the row selected in the table: terrain, line of sight, Fresnel zone and obstructed span in 3D) at the right end of the table, each to a place you choose (→ [Saving — where and what](#saving--where-and-what))
 
 ---
 
@@ -437,19 +434,19 @@ The following also matter but have no CSV column — keep them as separate notes
 
 ![Condition Explorer comparison view: one path under four conditions of differing frequency and gain, with the verdict and margin side by side and only the last condition NG](images/shot_scenario.png)
 
-Choose **Condition Explorer** in the workspace switch at the top of the right column. This workspace is for **taking one fixed path and digging into it under different conditions**. The path comes from the left column (as in Single Link), and **terrain is fetched only once** — changing the conditions does not fetch the DEM again.
+Choose **Condition Explorer** in the workspace switch at the top of the right column. This workspace is for **taking one fixed path and digging into it under different conditions**. The path is entered on the table's **Base** row (TX / RX coordinates and antenna heights), and **terrain is fetched only once** — changing the conditions does not fetch the DEM again.
 
 The toggle above the table switches between **Compare (base + N)** and **Sweep (1 axis, N points)**.
 
 ### Compare (base + N conditions)
 
-- Each row of the table is a condition. The **Base** row at the top only mirrors the left column and cannot be typed into
+- Each row of the table is a condition. On the **Base** row at the top you type the TX / RX coordinates and the TX / RX antenna heights (clicking the map and dragging the pins enter the coordinates too). Its other cells only mirror the left column. The coordinate cells of the condition rows stay empty (every condition shares the same path)
 - **+ Condition** adds rows, up to 5; **− Condition** removes one. Change only the fields you care about. A blank cell uses the base value, shown in faint text
 - You can vary frequency, TX power, TX/RX antenna gain, RX sensitivity, TX/RX antenna height, vegetation height, rain rate, environment and diffraction model. **Coordinates and terrain resolution cannot be varied** (comparing different paths is what Multiple Paths is for)
 
 ### Sweep (one axis, N points)
 
-- Set the **Axis** (frequency, TX power, TX/RX antenna gain, RX sensitivity, TX/RX antenna height, vegetation height, rain rate), **From**, **To** and **Points** (2-41)
+- Set the **Axis** (frequency, TX power, TX/RX antenna gain, RX sensitivity, TX/RX antenna height, vegetation height, rain rate), **From**, **To** and **Points** (2-41). The path is the table's **Base** row at the top (TX / RX coordinates and antenna heights; when the axis is an antenna height, the swept points override it)
 - Each row of the table is one point. Where the color of the verdict column changes is the answer to "how high must the antenna be?"
 
 ### Results
@@ -748,8 +745,9 @@ Link does not write to a results folder (`results/`). Each time you press a save
 | Tool | Where it is | What it writes (default name) |
 | --- | --- | --- |
 | **Open Project...** / **Save Project As...** | Top of the right column (from any workspace) | `.rsproj` (default name made from the project name) → [Project Files (.rsproj)](#project-files-rsproj) |
-| **Save Results CSV** | Single Link: top of the right column; other workspaces: right end of the table tools | Single Link and Multiple Paths: `summary.csv` (Single Link writes one row with path ID `P1`); Relay Path: `hops.csv`; Condition Explorer: `scenario.csv` (columns in the output contract below) |
-| **Save KML** | Single Link: top of the right column; Multiple Paths: right end of the table tools | Single Link: `path.kml` (terrain, line of sight, Fresnel zone and obstructed span in 3D); Multiple Paths: `summary.kml` (colored by verdict). Relay Path and Condition Explorer have no KML |
+| **Save Results CSV** | Right end of the table tools | Multiple Paths: `summary.csv` (a single link is one row); Relay Path: `hops.csv`; Condition Explorer: `scenario.csv` (columns in the output contract below) |
+| **Save KML** | Right end of the Multiple Paths table tools | `summary.kml` of every row (colored by verdict). Relay Path and Condition Explorer have no KML |
+| **Save selected row KML** | Right end of the Multiple Paths table tools | `path.kml` of the row selected in the table (terrain, line of sight, Fresnel zone and obstructed span in 3D). Not for a row that could not be computed (ERROR) or before a row is selected; a sentence says so |
 | **Save Map Image** | Top of the right column | `map.png` (north up, lines in verdict colors; not saved when the background tiles cannot be fetched) |
 | **Save Profile Image** | Top of the right column | `profile.png` (the on-screen profile, with the verdict word, a one-line margin summary and a legend added) |
 

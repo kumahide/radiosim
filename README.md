@@ -14,7 +14,7 @@
 
 *A desktop propagation simulator for land mobile radio links: terrain profiles, diffraction loss, Fresnel zone clearance and link budgets, computed from **GSI DEM** (Geospatial Information Authority of Japan) elevation tiles fetched automatically. The only built-in elevation source and background map are GSI, but you can add external DEM and background map sources via declaration files to work outside Japan; the saved map image follows the background map selected at the top right of the map, so it works outside Japan too once you add an external source. English documentation: [docs/manual_en.md](docs/manual_en.md) (users) and [docs/developer_en.md](docs/developer_en.md) (developers).*
 
-<img src="docs/images/shot_profile.png" width="720" alt="1 回線の画面。左の列に入力欄とリンクバジェット、上の帯に判定とマージン、右の上に送信点と受信点を結ぶ地図、右の下に見通し線とフレネル第 1 ゾーンを地形に重ねた断面図が出ている">
+<img src="docs/images/shot_profile.png" width="720" alt="複数経路の画面。左の列に無線機と環境の欄と、表で選んだ行のリンクバジェット、上の帯に判定、右の上に地図、右の下に選んだ行の断面図が出ている">
 
 ---
 
@@ -40,7 +40,7 @@
 - **見通し（LOS）判定とフレネル第1ゾーン遮蔽率** — どこがどれだけ塞がっているかを数値と図で表示
 - **リンクバジェット** — 送信電力・利得・各種損失から受信レベルとマージンを算出
 - **判定の帯** — 判定の語と、前提を振った幅を画面の上に出す。前提しだいで判定が裏返る回線は `REVIEW` にして、裏返す前提を示す
-- **4 つの実行フロー** — 1 回線 / 複数経路（CSV で入出力）/ 条件探索（比較・スイープ）/ 中継経路
+- **3 つの作業面** — 複数経路（CSV で入出力・1 本の回線は表の 1 行）/ 条件探索（比較・スイープ）/ 中継経路
 - **地図** — 端点のピンをドラッグして座標を入れる・背景地図を切り替える・断面図にマウスを載せると、その地点が地図に出る
 - **プロジェクトファイル（`.rsproj`）** — 座標・パラメータ・複数経路の行・条件探索の条件・中継経路をまとめて保存し、続きから再開
 - **日本語 / 英語 UI**・ダークモード対応
@@ -69,8 +69,8 @@
 
 | 形式 | 内容 |
 | --- | --- |
-| **CSV** | 結果の数値。1 回線と複数経路は `summary.csv`・中継経路は `hops.csv`・条件探索は `scenario.csv` |
-| **KML** | 1 回線は地形・見通し線・フレネルゾーン・遮蔽区間の 3D 表示、複数経路は判定で色分けした経路。**Google Earth** でそのまま開けます |
+| **CSV** | 結果の数値。複数経路は `summary.csv`・中継経路は `hops.csv`・条件探索は `scenario.csv` |
+| **KML** | 複数経路の全件は判定で色分けした経路（`summary.kml`）、表で選んだ行は地形・見通し線・フレネルゾーン・遮蔽区間の 3D 表示（`path.kml`）。**Google Earth** でそのまま開けます |
 | **PNG** | 地図の画像と断面図の画像 |
 
 > A4 の帳票（印刷用の HTML レポート）は Link にはありません。
