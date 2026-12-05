@@ -327,7 +327,7 @@ The **Multiple Paths** workspace opens at startup, with one default path already
 | --- | --- |
 | Radio Settings | Frequency (MHz), TX power (dBm), TX / RX antenna gain (dBi), sensitivity (dBm, the minimum RX level) |
 | Environment | Environment category (Urban / Suburban / Rural / LoS), vegetation height (m), rain rate (mm/h) |
-| Details (collapsed) | Diffraction model, terrain resolution, DEM source (shown only when two or more sources can be chosen) |
+| Details | Diffraction model, terrain resolution, DEM source (shown only when two or more sources can be chosen) |
 
 - The TX / RX coordinates and the antenna heights are not in the left column: the table's rows carry them (the points in Relay Path, the Base row in Condition Explorer). The coordinate cells accept decimal degrees or degrees-minutes-seconds ([Coordinate Format (DD / DMS)](#coordinate-format-dd--dms)). A format example is shown in faint text only while a cell is empty
 - Each field's tooltip gives its range. A value outside it does not go on to the calculation; the top bar shows "Waiting for input" with a one-sentence reason (ranges are in [Input Parameters](#input-parameters))
@@ -710,7 +710,7 @@ terms_url = "https://github.com/tilezen/joerd/blob/master/docs/attribution.md"
 - `url_template`: must start with `https://` and contain `{z}`, `{x}` and `{y}` (also `{layer}` if you declare more than one layer).
 - `layers`: an array of `[layer_id, zoom]` pairs, listed from highest to lowest priority.
 
-After saving the file, restart Link and the **DEM Source** field itself appears under Details (collapsed) in the left column, with the new source selectable (if there is no declaration file, or only the built-in GSI source could be loaded, this field is not shown at all). **Only one source is used per calculation** (a source never changes partway through a path). If part of a declaration is broken, only that entry is dropped and the app still starts (the error appears in the [notices at startup](#notices-at-startup)).
+After saving the file, restart Link and the **DEM Source** field itself appears in the Details group in the left column, with the new source selectable (if there is no declaration file, or only the built-in GSI source could be loaded, this field is not shown at all). **Only one source is used per calculation** (a source never changes partway through a path). If part of a declaration is broken, only that entry is dropped and the app still starts (the error appears in the [notices at startup](#notices-at-startup)).
 
 ⚠️ **The vertical datum can differ between sources** — do not directly compare numbers from the same path computed with GSI and with an external source. ⚠️ Checking the terms of use is your own responsibility (see the `terms_url` for each source).
 

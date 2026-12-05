@@ -60,19 +60,12 @@ function buildField(f) {
 function buildForm(groups) {
   const root = document.getElementById("form");
   root.replaceChildren();
+  // どの群も同じ見出しつきの枠（畳まない＝I-265）
   groups.forEach((g) => {
-    let box;
-    if (g.advanced) {
-      box = document.createElement("details");
-      const s = document.createElement("summary");
-      s.textContent = g.title;
-      box.appendChild(s);
-    } else {
-      box = document.createElement("fieldset");
-      const legend = document.createElement("legend");
-      legend.textContent = g.title;
-      box.appendChild(legend);
-    }
+    const box = document.createElement("fieldset");
+    const legend = document.createElement("legend");
+    legend.textContent = g.title;
+    box.appendChild(legend);
     box.className = "group";
     g.fields.forEach((f) => box.appendChild(buildField(f)));
     root.appendChild(box);
@@ -131,9 +124,15 @@ function showHeadline(h) {
   if (h.kind === "sheet") {
     // 作業面＝全件そろえば全体の語と語ごとの件数（0 件も言う）・途中は進み具合
     word.textContent = h.overall || fmt(labels.sheet_progress || "", { done: h.done, total: h.total });
-    detail.textContent = h.counts
-      ? Object.keys(h.counts).map((k) => `${k} ${h.counts[k]}`).join(" · ")
-      : "";
+    // 語ごとの件数の札（I-264）＝1 件以上は判定の色・0 件は枠だけ。4 語とも必ず出す
+    detail.replaceChildren(...Object.keys(h.counts || {}).map((k) => {
+      const chip = document.createElement("span");
+      chip.className = "chip";
+      chip.dataset.word = k;
+      if (!h.counts[k]) chip.dataset.zero = "1";
+      chip.textContent = `${k} ${h.counts[k]}`;
+      return chip;
+    }));
   } else if (h.kind === "computing") {
     word.textContent = labels.computing || "";
     detail.textContent = h.total

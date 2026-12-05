@@ -171,8 +171,8 @@ def test_review_is_one_purple_on_the_screen_the_map_image_and_both_kml():
     with open(os.path.join(_STATIC, "app.js"), encoding="utf-8") as f:
         js = f.read()
     assert re.search(r"--review:\s*" + purple + ";", css)
-    assert '.grid td.word[data-word="REVIEW"] { color: var(--review); }' in css   # 表の行
-    assert '#band[data-word="REVIEW"] #band-word { color: var(--review); }' in css  # 帯
+    assert '.grid td.word[data-word="REVIEW"] { background: var(--review); }' in css   # 表の行
+    assert '#band[data-word="REVIEW"] #band-word { background: var(--review); }' in css  # 帯
     assert 'REVIEW: "--review"' in js                                              # 地図の線
     kml = report_summary.summary_kml_text([])
     assert f'<Style id="rev"><LineStyle><color>{_kml_abgr(purple)}</color>' in kml

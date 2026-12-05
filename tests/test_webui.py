@@ -339,7 +339,7 @@ def test_the_form_lists_the_fields_in_the_agreed_order():
     # 端点と空中線高は左の列に出さない＝行が持つ（I-263＝1 回線の面をなくした）
     from core import dem_sources
     groups = webserver.form()
-    assert [g["advanced"] for g in groups] == [False, False, True]
+    assert all("advanced" not in g for g in groups)      # どの群も畳まない（I-265）
     expected = ["freq", "p_tx", "gain_tx", "gain_rx", "sens",
                 "env_type", "veg_h", "rain_rate",
                 "diff_method", "resolution"]
@@ -551,7 +551,10 @@ def test_the_verdict_colors_are_the_map_colors():
     for word, name in names.items():
         assert light_vars[name] == "#%02x%02x%02x" % map_graphics.STATUS_RGB[word], word
         assert name in dark_vars, word
-        assert f'[data-word="{word}"] #band-word {{ color: var(--{name}); }}' in css, word
+        # 帯・表・件数の札は判定の色で塗る（I-264）＝字は地の色
+        assert f'[data-word="{word}"] #band-word {{ background: var(--{name}); }}' in css, word
+        assert f'.grid td.word[data-word="{word}"] {{ background: var(--{name}); }}' in css, word
+        assert f'.chip[data-word="{word}"]:not([data-zero]) {{ background: var(--{name});' in css, word
     assert set(names) == set(map_graphics.STATUS_RGB)
     assert len({dark_vars[n] for n in names.values()}) == len(names), "ダークで 2 語が同じ色"
 

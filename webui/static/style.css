@@ -36,28 +36,38 @@ body {
   display: flex;
   flex-direction: column;
 }
+/* 入力の列の幅＝帯の判定はこの幅だけ右から始める（I-264） */
+:root { --inputs-w: 300px; }
+/* 🔑 判定は地図の列の頭に、判定の色で塗った札で出す（I-264＝2026-12-06 経営者の選択
+   「地図の真上に色の札で」）。以前は画面の左上の隅（入力の列の真上）に地の無い色文字で、
+   入力の列の見出しに見えて目に入らなかった。帯に判定を置く決定（ステージ5 の①）は変えない */
 #band {
   display: flex;
   gap: 16px;
-  align-items: baseline;
-  padding: 10px 16px;
+  align-items: center;
+  padding: 8px 16px 8px calc(var(--inputs-w) + 16px);
   border-bottom: 1px solid var(--line);
-  border-left: 6px solid var(--wait);
 }
-/* 作業面（`sheet`）は全体の語を `data-word` に入れる＝1 回線と同じ規則（ステージ10c） */
-#band[data-word="OK"] { border-left-color: var(--ok); }
-#band[data-word="NG"] { border-left-color: var(--ng); }
-#band[data-word="REVIEW"] { border-left-color: var(--review); }
-#band[data-word="ERROR"],
-#band[data-kind="terrain"], #band[data-kind="error"] { border-left-color: var(--err); }
-#band-word { font-size: 20px; font-weight: 600; }
-/* 語も判定の色で書く＝色は語に添えるだけ（色だけに頼らない・語は必ず出る） */
-#band[data-word="OK"] #band-word { color: var(--ok); }
-#band[data-word="NG"] #band-word { color: var(--ng); }
-#band[data-word="REVIEW"] #band-word { color: var(--review); }
-#band[data-word="ERROR"] #band-word { color: var(--err); }
-#band { flex-wrap: wrap; row-gap: 2px; }
-#band-detail { color: var(--fg); font-variant-numeric: tabular-nums; }
+/* 作業面（`sheet`）は全体の語を `data-word` に入れる（ステージ10c） */
+#band-word { font-size: 20px; font-weight: 600; padding: 2px 16px; border-radius: 4px;
+  color: var(--bg); background: var(--wait); }
+#band-word:empty { display: none; }
+/* 札の地を判定の色に＝字は地の色（明暗とも 5.1:1 以上＝色の対は字の色と同じ）。色は語に添えるだけ
+   （色だけに頼らない・語は必ず出る） */
+#band[data-word="OK"] #band-word { background: var(--ok); }
+#band[data-word="NG"] #band-word { background: var(--ng); }
+#band[data-word="REVIEW"] #band-word { background: var(--review); }
+#band[data-word="ERROR"] #band-word { background: var(--err); }
+#band[data-kind="terrain"] #band-word, #band[data-kind="error"] #band-word { background: var(--err); }
+#band { flex-wrap: wrap; row-gap: 4px; }
+#band-detail { color: var(--fg); font-variant-numeric: tabular-nums; display: flex; gap: 6px; }
+/* 語ごとの件数の札＝1 件以上は判定の色で塗る・0 件は枠だけ（4 語とも必ず出す） */
+.chip { padding: 1px 10px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); }
+.chip:not([data-zero]) { color: var(--bg); font-weight: 600; }
+.chip[data-word="OK"]:not([data-zero]) { background: var(--ok); border-color: var(--ok); }
+.chip[data-word="NG"]:not([data-zero]) { background: var(--ng); border-color: var(--ng); }
+.chip[data-word="REVIEW"]:not([data-zero]) { background: var(--review); border-color: var(--review); }
+.chip[data-word="ERROR"]:not([data-zero]) { background: var(--err); border-color: var(--err); }
 #band-range { color: var(--muted); font-variant-numeric: tabular-nums; }
 #band-flipped { color: var(--muted); flex-basis: 100%; padding-left: 0; }
 /* 計算方式（B-383）＝常に名乗る・0 m の点数（B-385）＝前提の行の下に全幅 */
@@ -126,7 +136,7 @@ main { flex: 1; display: flex; min-height: 0; }
 /* 入力の列は使える高さ約 990px の 1 画面に収める（ステージ5＝スクロールなし）。
    座標の欄だけ語の下に全幅・ほかは語の右に欄を置いて 1 行。 */
 #inputs {
-  width: 300px;
+  width: var(--inputs-w);
   padding: 10px 16px;
   border-right: 1px solid var(--line);
   display: flex;
@@ -144,9 +154,7 @@ main { flex: 1; display: flex; min-height: 0; }
   flex-direction: column;
   gap: 5px;
 }
-#inputs legend, #inputs summary { color: var(--fg); font-weight: 600; padding: 0 4px; }
-#inputs summary { cursor: pointer; }
-#inputs details:not([open]) { padding-bottom: 4px; }
+#inputs legend { color: var(--fg); font-weight: 600; padding: 0 4px; }
 #inputs label { display: flex; color: var(--muted); }
 #inputs label.row { align-items: center; justify-content: space-between; gap: 8px; }
 #inputs input, #inputs select {
@@ -271,7 +279,9 @@ main { flex: 1; display: flex; min-height: 0; }
 .grid td { padding: 1px 2px; border-bottom: 1px solid var(--line); }
 .grid td.name { padding: 1px 6px; color: var(--muted); }
 .grid td.num { text-align: right; padding: 1px 6px; }
-.grid td.word { font-weight: 600; padding: 1px 6px; }
+/* 表の判定の列も帯と同じ札＝判定の色で塗り、字は地の色（I-264） */
+.grid td.word { font-weight: 600; padding: 1px 6px; text-align: center; }
+.grid td.word:not([data-word=""]) { color: var(--bg); }
 .grid input, .grid select { width: 64px; padding: 1px 4px; }
 .grid input.coord { width: 150px; }
 .grid input.text { width: 110px; }
@@ -280,10 +290,10 @@ main { flex: 1; display: flex; min-height: 0; }
 .grid tbody tr[aria-selected="true"] td { background: color-mix(in srgb, var(--fg) 10%, transparent); }
 .grid tr.base td { color: var(--muted); }
 #sheet[data-stale="1"] .grid td.result { opacity: 0.45; }
-.grid td.word[data-word="OK"] { color: var(--ok); }
-.grid td.word[data-word="NG"] { color: var(--ng); }
-.grid td.word[data-word="REVIEW"] { color: var(--review); }
-.grid td.word[data-word="ERROR"] { color: var(--err); }
+.grid td.word[data-word="OK"] { background: var(--ok); }
+.grid td.word[data-word="NG"] { background: var(--ng); }
+.grid td.word[data-word="REVIEW"] { background: var(--review); }
+.grid td.word[data-word="ERROR"] { background: var(--err); }
 /* 断面図＝帳票（`report/report_path.py`）と同じ色。JS は canvas の色をここから読む。 */
 #profile {
   --pf-terrain: rgba(139, 69, 19, 0.4);

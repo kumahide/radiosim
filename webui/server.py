@@ -89,25 +89,26 @@ _LEAVE_GRACE_S = 2.0
 _TILE_RE = re.compile(r"^/tile/([a-z0-9_]+)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.png$")
 
 
-#: 入力の列（Link 1.0 ステージ9a）＝(群の見出しの鍵, 「詳細」に畳むか, 欄の並び)。
+#: 入力の列（Link 1.0 ステージ9a）＝(群の見出しの鍵, 欄の並び)。
+#: 🔑 どの群も畳まない（I-265＝2026-12-06 経営者「たかが2項目を▶▼で隠す必要性を感じない」）。
 #: 欄＝(入力の鍵, 欄の語の鍵, 吹き出しの鍵)。選択式の欄は `_choices` が選択肢を返す。
 #: 🔑 `k_factor` は出さない（ステージ6 の決定④）＝入力の集合には残る（`state.AppState`）。
 #: 🔑 端点と空中線高は出さない＝行（点）が持つ（Link 1.0 ステージ11j・I-263＝1 回線の面をなくし、
 #: 左の列はどの面でも無線機と環境だけ）。条件探索のベースの端点は表の「ベース」行（`sheet_spec`）。
 _FORM = (
-    ("grp_radio_settings", False, (
+    ("grp_radio_settings", (
         ("freq", "lbl_freq", "tip_freq"),
         ("p_tx", "lbl_p_tx", "tip_p_tx"),
         ("gain_tx", "lbl_gain_tx", "tip_gain_tx"),
         ("gain_rx", "lbl_gain_rx", "tip_gain_rx"),
         ("sens", "lbl_sens", "tip_sens"),
     )),
-    ("grp_environment", False, (
+    ("grp_environment", (
         ("env_type", "lbl_env_type", None),
         ("veg_h", "lbl_veg_h", "tip_veg_h"),
         ("rain_rate", "lbl_rain", "tip_rain_rate"),
     )),
-    ("webui_grp_advanced", True, (
+    ("webui_grp_advanced", (
         ("diff_method", "lbl_diff_method", "tip_diff_method"),
         ("resolution", "lbl_resolution", "tip_resolution"),
         ("dem_source", "lbl_dem_source", None),
@@ -164,7 +165,7 @@ def form() -> "list[dict[str, Any]]":
     - 吹き出しの鍵が無い欄は吹き出しを付けない。
     """
     groups = []
-    for title, advanced, rows in _FORM:
+    for title, rows in _FORM:
         fields = []
         for key, label, tip in rows:
             options = _choices(key)
@@ -178,8 +179,7 @@ def form() -> "list[dict[str, Any]]":
             else:
                 field["mode"] = "decimal"
             fields.append(field)
-        groups.append({"title": i18n.t(title).strip(), "advanced": advanced,
-                       "fields": fields})
+        groups.append({"title": i18n.t(title).strip(), "fields": fields})
     return groups
 
 
