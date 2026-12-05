@@ -36,16 +36,16 @@ body {
   display: flex;
   flex-direction: column;
 }
-/* 入力の列の幅＝帯の判定はこの幅だけ右から始める（I-264） */
-:root { --inputs-w: 300px; }
 /* 🔑 判定は地図の列の頭に、判定の色で塗った札で出す（I-264＝2026-12-06 経営者の選択
    「地図の真上に色の札で」）。以前は画面の左上の隅（入力の列の真上）に地の無い色文字で、
-   入力の列の見出しに見えて目に入らなかった。帯に判定を置く決定（ステージ5 の①）は変えない */
+   入力の列の見出しに見えて目に入らなかった。帯に判定を置く決定（ステージ5 の①）は変えない。
+   帯は右の列（`#view`）の頭に置き、入力の列は画面の上端から始める（I-266＝帯の左を入力の列の
+   幅だけ空けていた空白をなくす・帯の高さが変わっても入力の列は動かない） */
 #band {
   display: flex;
   gap: 16px;
   align-items: center;
-  padding: 8px 16px 8px calc(var(--inputs-w) + 16px);
+  padding: 8px 16px;
   border-bottom: 1px solid var(--line);
 }
 /* 作業面（`sheet`）は全体の語を `data-word` に入れる（ステージ10c） */
@@ -136,7 +136,8 @@ main { flex: 1; display: flex; min-height: 0; }
 /* 入力の列は使える高さ約 990px の 1 画面に収める（ステージ5＝スクロールなし）。
    座標の欄だけ語の下に全幅・ほかは語の右に欄を置いて 1 行。 */
 #inputs {
-  width: var(--inputs-w);
+  width: 300px;
+  flex: none;
   padding: 10px 16px;
   border-right: 1px solid var(--line);
   display: flex;

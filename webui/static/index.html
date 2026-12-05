@@ -8,23 +8,10 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-ws="batch">
-<header id="band" data-kind="computing">
-  <span id="band-word"></span>
-  <span id="band-detail"></span>
-  <span id="band-range"></span>
-  <span id="band-profile"></span>
-  <img id="brand" src="brand.svg" alt="RadioSim Link">
-  <button id="settings-btn" type="button">&#x2699;</button>
-  <span id="band-flipped"></span>
-  <span id="band-notes"></span>
-  <!-- この結果の前提（B-393）＝畳んで件数だけ・開くと帳票と同じ字を 1 行ずつ -->
-  <details id="band-scope" hidden><summary></summary><ul></ul></details>
-</header>
-<!-- 起動時の知らせ（I-256）＝外部の訳・地形と背景の定義の却下・更新の知らせ -->
-<div id="notices" role="status"></div>
 <!-- 「設定」の枠（I-257）＝中身はサーバーの `settings` から組む -->
 <dialog id="settings"></dialog>
 <main>
+  <!-- 入力の列は画面の上端から下端まで（I-266）＝帯は右の列の頭だけにかかる -->
   <aside id="inputs">
     <div id="form"></div>
     <section id="budget">
@@ -37,6 +24,20 @@
     </section>
   </aside>
   <section id="view">
+    <header id="band" data-kind="computing">
+      <span id="band-word"></span>
+      <span id="band-detail"></span>
+      <span id="band-range"></span>
+      <span id="band-profile"></span>
+      <img id="brand" src="brand.svg" alt="RadioSim Link">
+      <button id="settings-btn" type="button">&#x2699;</button>
+      <span id="band-flipped"></span>
+      <span id="band-notes"></span>
+      <!-- この結果の前提（B-393）＝畳んで件数だけ・開くと帳票と同じ字を 1 行ずつ -->
+      <details id="band-scope" hidden><summary></summary><ul></ul></details>
+    </header>
+    <!-- 起動時の知らせ（I-256）＝外部の訳・地形と背景の定義の却下・更新の知らせ -->
+    <div id="notices" role="status"></div>
     <div id="topbar">
       <nav id="tabs" role="tablist"></nav>
       <!-- `.rsproj` の開く・保存（どの面からでも）＝字は保存の警告と開けない理由 -->
