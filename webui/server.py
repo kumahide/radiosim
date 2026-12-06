@@ -243,6 +243,7 @@ def labels() -> "dict[str, str]":
         "col_verdict": i18n.t("webui_col_verdict"),
         "add_row": i18n.t("btn_add_row"),
         "del_row": i18n.t("menu_del"),
+        "del_target": i18n.t("webui_del_target"),  # 削除のボタンが消す対象を名乗る（B-389）
         "import_csv": i18n.t("btn_import_csv"),
         # `.rsproj` の開く・保存（ステージ10d）＝旧画面のメニューと同じ語
         "open_project": i18n.t("menu_open_project"),

@@ -625,6 +625,23 @@ function button(text, onClick, disabled) {
   return b;
 }
 
+// 削除のボタンは消す対象を名乗る（B-389）＝`target()` が `{at, name}` か null（消せる物が無い＝押せない）。
+// 選び直し・地点の欄へ入る・欄を打つたびに `refreshDelete()` で名乗り直す
+let refreshDelete = () => {};
+function deleteButton(label, target, remove) {
+  const b = button(label, () => {
+    const t = target();
+    if (t) remove(t.at);
+  });
+  refreshDelete = () => {
+    const t = target();
+    b.textContent = t ? fmt(labels.del_target || "{label} ({name})", { label: label || "", name: t.name }) : label || "";
+    b.disabled = !t;
+  };
+  refreshDelete();
+  return b;
+}
+
 // 表の欄＝打ったら面の入力を丸ごと送る（300ms 待つ）
 function cellInput(obj, key, cls, placeholder) {
   const i = el("input", { value: obj[key] || "", className: cls || "", spellcheck: false, autocomplete: "off" });
@@ -674,6 +691,7 @@ function itemRow(item, cells) {
 }
 
 function markDirty(delay) {
+  refreshDelete();                         // 名前や ID の欄を打ったら、削除のボタンの名乗りも替える
   dirty.add(workspace);
   if (sheetTimer) clearTimeout(sheetTimer);
   sheetTimer = setTimeout(flushSheet, delay);
@@ -754,6 +772,7 @@ function renderSheet() {
   const body = document.getElementById("sheet-body");
   tools.replaceChildren();
   body.replaceChildren();
+  refreshDelete = () => {};
   if (!spec || !sheets) return;
   if (workspace === "batch") renderBatch(tools, body);
   else if (workspace === "scenario") renderScenario(tools, body);
@@ -774,12 +793,16 @@ function renderBatch(tools, body) {
       renderSheet();
       markDirty(0);
     }),
-    button(labels.del_row, () => {
-      rows.splice(selected !== null && selected < rows.length ? selected : rows.length - 1, 1);
+    deleteButton(labels.del_row, () => {
+      if (!rows.length) return null;
+      const at = selected !== null && selected < rows.length ? selected : rows.length - 1;
+      return { at, name: String(rows[at].id || "").trim() || String(at + 1) };
+    }, (at) => {
+      rows.splice(at, 1);
       selected = null;
       renderSheet();
       markDirty(0);
-    }, !rows.length),
+    }),
     el("span", { className: "sep" }),
     button(labels.import_csv, () => document.getElementById("csv-file").click()),
   );
@@ -842,13 +865,17 @@ function renderScenario(tools, body) {
     tools.append(
       button(labels.add_cond, () => { sc.compare.push({}); renderSheet(); markDirty(0); },
         sc.compare.length >= spec.limits.compare),
-      button(labels.del_cond, () => {
+      // ベース（件 0）は消さない＝選んだのがベースなら末尾の条件
+      deleteButton(labels.del_cond, () => {
+        if (!sc.compare.length) return null;
         const at = selected !== null && selected >= 1 && selected <= sc.compare.length ? selected - 1 : sc.compare.length - 1;
+        return { at, name: fmt(labels.cond_n || "{n}", { n: at + 1 }) };
+      }, (at) => {
         sc.compare.splice(at, 1);
         selected = null;
         renderSheet();
         markDirty(0);
-      }, !sc.compare.length),
+      }),
     );
     const cols = spec.compare;
     const [table, tbody] = gridTable(withResults([""].concat(coords.map((c) => c.label), cols.map((c) => c.label))));
@@ -903,29 +930,34 @@ function renderMultihop(tools, body) {
   const mh = sheets.multihop;
   const pts = mh.waypoints;
   let focusPoint = null;
+  const name = (i) => (pts[i] && pts[i].name.trim()) || `P${i + 1}`;
   tools.append(
     el("label", {}, [labels.route_id || "", cellInput(mh, "path_id", "text")]),
     el("label", {}, [labels.note || "", cellInput(mh, "note", "text")]),
     el("span", { className: "sep" }),
     button(labels.add_point, () => { pts.push({ name: "", coord: "", h: "" }); syncHops(mh); renderSheet(); markDirty(0); },
       pts.length >= spec.limits.waypoints),
-    button(labels.del_point, () => {
-      const at = focusPoint !== null ? focusPoint : pts.length - 1;
+    // 消すのは中継点だけ（B-389）＝先頭（送信点）と末尾（受信点）は消さない。地点の欄に入っていればその中継点、
+    // 無ければ（または端点の欄なら）末尾の中継点。端点を替えるときは欄を書き換える
+    deleteButton(labels.del_point, () => {
+      if (pts.length < 3) return null;
+      const at = focusPoint !== null && focusPoint >= 1 && focusPoint <= pts.length - 2 ? focusPoint : pts.length - 2;
+      return { at, name: name(at) };
+    }, (at) => {
       pts.splice(at, 1);
       mh.hop_rf.splice(Math.max(0, Math.min(at - 1, mh.hop_rf.length - 1)), 1);
       syncHops(mh);
       selected = null;
       renderSheet();
       markDirty(0);
-    }, !pts.length),
+    }),
   );
   const [ptable, pbody] = gridTable(spec.waypoints.map((c) => c.label));
   pts.forEach((p, i) => {
     const tr = el("tr", {}, spec.waypoints.map((c) => td(cellInput(p, c.key, c.key === "coord" ? "coord" : c.key === "h" ? "num" : "text"))));
-    tr.addEventListener("focusin", () => { focusPoint = i; });
+    tr.addEventListener("focusin", () => { focusPoint = i; refreshDelete(); });
     pbody.append(tr);
   });
-  const name = (i) => (pts[i] && pts[i].name.trim()) || `P${i + 1}`;
   const [htable, hbody] = gridTable(withResults([labels.section].concat(spec.hops.map((c) => c.label))));
   mh.hop_rf.forEach((hop, i) => {
     hbody.append(itemRow(i, [td(`${name(i)} → ${name(i + 1)}`, "name")].concat(
@@ -1080,6 +1112,7 @@ function selectRow(i) {
   showProfile(headline);
   showRowReadouts();
   showBandExtras();
+  refreshDelete();
 }
 
 // 選んだ行の断面図＝その件が今の版で済んでいれば 1 回だけ取る（版が変われば取り直す）

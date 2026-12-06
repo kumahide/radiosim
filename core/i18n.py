@@ -734,6 +734,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_cache_failed":   "The download stopped: {error}",
         "webui_map_new_row":    "Add a row with TX here",
         "webui_map_point_limit": "Up to {n} points. Remove a relay before adding one from the map.",
+        "webui_del_target":     "{label} ({name})",
 
         # ===== Validation (batch) =====
         "verr_empty":           "Path list is empty.",
@@ -1438,6 +1439,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_cache_failed":   "取得が止まりました: {error}",
         "webui_map_new_row":    "ここを TX に行を追加",
         "webui_map_point_limit": "地点は {n} 個までです。地図から足す前に、中継点を削除してください。",
+        "webui_del_target":     "{label}（{name}）",
 
         # ===== Validation (batch) =====
         "verr_empty":           "経路リストが空です。",
