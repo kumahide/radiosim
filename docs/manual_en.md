@@ -360,9 +360,11 @@ Terrain is fetched as the calculation needs it and kept in the disk cache. Where
 
 ![Multiple Paths screen: the radio and environment fields and the link budget of the row selected in the table in the left column, the verdict in the top bar, the map at upper right, and the terrain profile of the selected row at lower right](images/shot_profile.png)
 
-The **Multiple Paths** workspace opens at startup, with one default path already in its table. To check a single link, edit that row's TX and RX coordinates and antenna heights (Link 1.0 dropped the Single Link workspace; a `.rsproj` saved from it opens as one row of Multiple Paths). **There is no Run button.** When you change a field or the table, the app waits a moment (about 0.3 s) and computes again; the verdict in the top bar, the Link Budget table in the left column and the profile change. This section covers the parts shared by the three workspaces.
+The **Multiple Paths** workspace opens at startup, with one default path already in its table. To check a single link, edit that row's TX and RX coordinates and antenna heights (Link 1.0 dropped the Single Link workspace; a `.rsproj` saved from it opens as one row of Multiple Paths). **There is no Run button.** When you change a field or the table, the app waits a moment (about 0.3 s) and computes again; the verdict in the top bar, the Link Budget table in the left column and the profile change (until a row is selected, the profile's place also says "Results update as you type (there is no Run button)."). This section covers the parts shared by the three workspaces.
 
 ### 1. The input fields in the left column
+
+The left column is titled **Common settings**, to the right of ☰. Its values are the ones the table's blank cells take over (a row's frequency and gains in Multiple Paths, the conditions in Condition Explorer, the sections in Relay Path). A blank cell shows the value it is taking over in faint text, and follows when you change the left column. A cell you have filled in on a row (an override) does not change when you change the left column.
 
 | Group | Fields |
 | --- | --- |
@@ -371,11 +373,12 @@ The **Multiple Paths** workspace opens at startup, with one default path already
 | Details | Diffraction model, terrain resolution, DEM source (shown only when two or more sources can be chosen) |
 
 - The TX / RX coordinates and the antenna heights are not in the left column: the table's rows carry them (the points in Relay Path, the Base row in Condition Explorer). The coordinate cells accept decimal degrees or degrees-minutes-seconds ([Coordinate Format (DD / DMS)](#coordinate-format-dd--dms)). A format example is shown in faint text only while a cell is empty
+- The **environment category** is **your assumption** about the surroundings (it changes the environment loss). "LoS" means open ground; it is not a line-of-sight check computed over the terrain (the field's tooltip says so too)
 - Each field's tooltip gives its range. A value outside it does not go on to the calculation; the top bar shows "Waiting for input" with a one-sentence reason (ranges are in [Input Parameters](#input-parameters))
 - **Vegetation height** is the **average canopy height** applied uniformly along the entire path. In urban areas you may enter a typical building height, but **individual building obstructions are not modeled** (see Known Limitations). It is purely an approximation as a uniform canopy
 - **Terrain resolution** has three levels: High ~4 m px / Medium ~8 m px / Low 20 m spacing. ⚠️ **The level names the size of the pixel the samples are placed on**, not *which elevation data is read* (elevations always come from **the finest layer available**, whichever level you pick). The pixel is 3.3-4.4 m across depending on latitude, hence the "~". **You pick only the level; the app resolves the points.** "High" and "Medium" place a sample at **each edge of every DEM pixel the path crosses**, so the samples are **not evenly spaced** and the count follows from the path's length, bearing and latitude ("Low" alone keeps a 20 m even spacing and, as the *coarse but fast* level, skips pixels). On an extremely long path whose count hits the upper limit, "High" and "Medium" fall back to even spacing too. Default: Medium
 
-The **Link Budget** table under the fields lists, **for the row selected in the table**, the terms from EIRP through total loss, RX level and sensitivity to margin, in the order they are added and subtracted (in all three workspaces; in Condition Explorer it uses the RX antenna gain and sensitivity as that condition overrides them). The **Distance** table below it shows the selected row's **slant distance** (between the two antennas, height difference included) and **horizontal distance** (between the two sites projected onto the ground), in m. FSPL, environment loss, rain loss and gas loss are counted over the slant distance; the profile's horizontal axis uses the horizontal distance. Both tables are empty until a row is selected. While computing, the previous values are drawn faded, to show they are not those of the current input.
+The **Link Budget** table under the fields lists, **for the row selected in the table**, the terms from EIRP through total loss, RX level and sensitivity to margin, in the order they are added and subtracted (in all three workspaces; in Condition Explorer it uses the RX antenna gain and sensitivity as that condition overrides them). The **Distance** table below it shows the selected row's **slant distance** (between the two antennas, height difference included) and **horizontal distance** (between the two sites projected onto the ground), in m. FSPL, environment loss, rain loss and gas loss are counted over the slant distance; the profile's horizontal axis uses the horizontal distance. Both tables are empty until a row is selected. While computing, the previous values are drawn faded, to show they are not those of the current input. Pointing at the EIRP, free-space path loss (FSPL) and margin rows of the Link Budget shows a short explanation.
 
 ### 2. Fetching terrain and computing
 
@@ -388,11 +391,11 @@ When the elevation server cannot be reached, the top bar shows "No terrain" with
 
 ### 3. The verdict in the top bar
 
-Once every item is in, the bar at the top of the right column (just above the map) shows the overall word (OK / REVIEW / NG / ERROR) and the count for each word. Select a row in the table and it also shows that row's margin at the default assumptions and its spread across the assumptions; on REVIEW it lists the assumptions that would flip the verdict. If any samples had no elevation data and were computed as 0 m (at sea or outside Japan), or fell on invalid DEM pixels, the bar also gives their count. The calculation profile in use (normally `v2`; `v1` when a 3.x file is open) is always shown on the right of the bar. 🔑 **The verdict in the bar is only ever one computed from the input now on screen.** While computing, it shows "Updating the verdict…" with the fetch progress, and no old verdict is left standing.
+The bar at the top of the right column (just above the map) is **the summary of every item in the workspace** (its words are headed "All routes", or "All conditions" in Condition Explorer and "All sections" in Relay Path). Once every item is in, it shows the overall word (OK / REVIEW / NG / ERROR) and the count for each word. Select a row in the table and it also shows that row's margin at the default assumptions and its spread across the assumptions; on REVIEW it lists the assumptions that would flip the verdict. If any samples had no elevation data and were computed as 0 m (at sea or outside Japan), or fell on invalid DEM pixels, the bar also gives their count. The calculation profile in use (normally `v2`; `v1` when a 3.x file is open) is always shown on the right of the bar. 🔑 **The verdict in the bar is only ever one computed from the input now on screen.** While computing, it shows "Updating the verdict…" with the fetch progress, and no old verdict is left standing.
 
 ### 4. The profile
 
-The terrain profile of the row selected in the table is drawn at the bottom right (before a row is selected, a sentence asks you to select one).
+The terrain profile of the row selected in the table is drawn at the bottom right. The left of its heading shows "Selected: (the row's name)" and that row's verdict — it can differ from the word in the top bar (the summary of every item), so look here when comparing. Before a row is selected, it says that results update as you type and asks you to select a row.
 
 | Element | Description |
 | --- | --- |
@@ -406,7 +409,15 @@ Hovering over it shows the distance and ground elevation at that spot, and marks
 
 With "High" and "Medium", terrain samples sit on DEM pixel edges (see "Terrain resolution" above), but the profile (and the KML profile) **collapses the samples belonging to the same pixel to its centre** before joining them, so the outline is smooth. ⚠️ **This is a visual adjustment only** — diffraction loss and the other calculations use the uncollapsed samples, so no values change. "Low" is evenly spaced at 20 m and smooth to begin with, at the price of skipping fine relief.
 
-### 5. Carrying your input
+### 5. Screen size and keyboard
+
+- **Dividers**: there is a divider between the map and the lower part (the table and the profile), and one between the table and the profile. Drag one, or Tab to it and use the arrow keys, to change the sizes (a minimum width is kept on both sides).
+- **Fixed columns**: in the tables that carry results (Multiple Paths, Compare and Sweep in Condition Explorer, the sections of Relay Path), the first four columns (name, verdict, margin, RX level) stay fixed. When you scroll the table sideways, the name and the results stay in view.
+- **Selecting rows**: Tab into a table (it stops on the selected row, or the first row) and use ↑↓ to select the next row. While you are in a cell, the keys move to the same column's cell in the next row. Just entering a cell selects its row, and the profile follows.
+- **Screen readers**: the table's cells are read as "row name, column name", and the profile as the selected row's name, verdict and distance. The bar's word is read out only when the verdict is settled (the progress counts while computing are not read).
+- Column headings carry their units (for example "Act Margin(dB)", "RX Level(dBm)", "h_tx(m)"). In Condition Explorer the From and To columns are given in the unit of the axis being swept.
+
+### 6. Carrying your input
 
 The input is **not written back** to `radiosim_conf.json` (it is only read at startup, so you start from the last input of 3.x). To keep your work, use **Save Project As...** under ☰ ▸ File ([Project Files (.rsproj)](#project-files-rsproj)); to take only the conditions from another settings file, use **Load Parameters...** in the same [File](#file) menu. For saving results, see [Saving — where and what](#saving--where-and-what).
 
