@@ -112,7 +112,7 @@ _FORM = (
         ("sens", "lbl_sens", "tip_sens"),
     )),
     ("grp_environment", (
-        ("env_type", "lbl_env_type", None),
+        ("env_type", "lbl_env_type", "tip_env_type"),     # 利用者の仮定と名乗る（I-261）
         ("veg_h", "lbl_veg_h", "tip_veg_h"),
         ("rain_rate", "lbl_rain", "tip_rain_rate"),
     )),
@@ -143,6 +143,10 @@ _BREAKDOWN = (
     ("sens", "pl_threshold", "dBm"),
     ("margin", "pl_act_margin", "dB"),
 )
+
+#: 内訳の主な数値の短い説明（I-261＝初めての人向け・指したときだけ出す）＝見出し → 字の鍵。
+#: 🔑 説明を足しすぎない（⑧）＝式で言える 3 つだけ。損失の項は名前が意味を言う。
+_BREAKDOWN_TIPS = {"eirp": "tip_pl_eirp", "fspl": "tip_pl_fspl", "margin": "tip_pl_margin"}
 
 #: 距離の項目（リンクバジェットの下の別の表）＝(見出しの鍵, 字の鍵, 単位)。
 #: リンクバジェットの足し引きの項ではないので、同じ表に混ぜない（2026-11-10 経営者の指示）。
@@ -193,8 +197,12 @@ def form() -> "list[dict[str, Any]]":
 
 def breakdown() -> "list[dict[str, Any]]":
     """損失の内訳の行の表（値は見出しの同じ名前の欄・桁は `units.DB_DECIMALS`）。"""
-    return [{"name": n, "label": i18n.t(k), "unit": u, "digits": units.DB_DECIMALS}
+    rows = [{"name": n, "label": i18n.t(k), "unit": u, "digits": units.DB_DECIMALS}
             for n, k, u in _BREAKDOWN]
+    for r in rows:
+        if r["name"] in _BREAKDOWN_TIPS:
+            r["tip"] = i18n.t(_BREAKDOWN_TIPS[r["name"]])
+    return rows
 
 
 def distances() -> "list[dict[str, Any]]":
@@ -224,6 +232,7 @@ def labels() -> "dict[str, str]":
         "link_unsent": i18n.t("webui_link_unsent"),
         "link_rejected": i18n.t("webui_link_rejected"),
         "profile_later": i18n.t("webui_profile_later"),
+        "auto_calc": i18n.t("webui_auto_calc"),          # 実行ボタンは無い（I-261）＝行を選ぶ前の断面図に
         # 判定の帯（語の横の数・前提を振った幅）
         "margin": i18n.t("pl_act_margin"),
         "p_rx": i18n.t("pl_rx_level"),

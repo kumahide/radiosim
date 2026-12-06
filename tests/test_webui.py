@@ -419,6 +419,24 @@ def test_every_breakdown_row_has_a_value_in_the_selected_row():
     assert all(r["label"] and r["unit"] for r in rows)
 
 
+@pytest.mark.parametrize("lang", ["ja", "en"])
+def test_the_first_time_guide_names_auto_calc_the_env_assumption_and_the_key_numbers(lang):
+    # I-261＝実行ボタンが無いこと・環境区分は利用者の仮定・EIRP／FSPL／マージンの意味を画面の中で短く
+    from core import i18n
+    before = i18n.current_lang()
+    i18n.set_lang(lang)
+    try:
+        tips = {r["name"]: r.get("tip") for r in webserver.breakdown()}
+        assert {n for n, t in tips.items() if t} == {"eirp", "fspl", "margin"}
+        env = next(f for g in webserver.form() for f in g["fields"] if f["key"] == "env_type")
+        assert i18n.t("env_los") in env["tip"]
+        assert webserver.labels()["auto_calc"]
+    finally:
+        i18n.set_lang(before)
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    assert "labels.auto_calc, labels.pick_row" in js and "tr.title = r.tip" in js
+
+
 def test_a_scenario_row_shows_the_budget_of_its_own_condition():
     # 条件の上書き（受信利得・受信感度）は、その行の内訳の「入力から取る行」に効く
     st = _scenario_state()

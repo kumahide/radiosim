@@ -92,6 +92,7 @@ function buildReadout(id, rows) {
     unit.className = "unit";
     unit.textContent = r.unit;
     tr.append(th, td, unit);
+    if (r.tip) tr.title = r.tip;                       // 主な数値の短い説明（I-261）
     table.appendChild(tr);
   });
 }
@@ -586,9 +587,11 @@ function drawProfile() {
     // 選んだ行が ERROR なら、断面の代わりにその 1 文（表では行の `title` にしか出ない）
     const it = selected !== null ? sheetItems[selected] : null;
     const why = it && it.word === "ERROR" && it.message;
-    const say = (why || (pick ? labels.pick_row : labels.profile_later)) || "";
-    g.fillText(say, w / 2, h / 2);
-    canvas.setAttribute("aria-label", say);           // 絵の代わりの 1 文＝描いた字と同じ（I-260）
+    // 行を選ぶ前は「入力すると自動で計算」を先に（I-261＝初めての人が実行ボタンを探さない）
+    const lines = why ? [why] : pick ? [labels.auto_calc, labels.pick_row] : [labels.profile_later];
+    const said = lines.filter(Boolean);
+    said.forEach((t, i) => g.fillText(t, w / 2, h / 2 + (i - (said.length - 1) / 2) * 20));
+    canvas.setAttribute("aria-label", said.join(" "));  // 絵の代わりの 1 文＝描いた字と同じ（I-260）
     return;
   }
   const p = profile;
