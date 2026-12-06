@@ -362,7 +362,7 @@ class WebServer:
     def __init__(self, worker: Worker, *, basemap: str = "pale",
                  on_quit: "Callable[[], None] | None" = None,
                  tile: "Callable[..., tuple[str, bytes | None]]" = dem.basemap_tile_png,
-                 map_png: "Callable[[list, str], bytes | None]" = exports.map_png,
+                 map_png: "Callable[[list, str, str], bytes | None]" = exports.map_png,
                  listener: "Listener | None" = None,
                  app_cfg: "dict[str, str] | None" = None,
                  opener: "Callable[[str], None] | None" = None) -> None:
@@ -392,14 +392,19 @@ class WebServer:
         self.httpd.daemon_threads = True
         self.port = lis.address[1]
 
-    def map_image(self) -> "tuple[int, dict[str, Any]]":
-        """今の版の地図の PNG（`/api/image/map` の `(状態, 本文)`）。"""
-        version = self.worker.state.version
+    def map_image(self, selected: "int | None" = None) -> "tuple[int, dict[str, Any]]":
+        """今の版の地図の PNG（`/api/image/map` の `(状態, 本文)`）。
+
+        `selected`＝画面で選んだ件（条件探索の 1 本の語と名前を画面に合わせる・B-391）。
+        絵の上の帯に計算方式を書く（B-394＝画面の帯と同じ語）。
+        """
+        version, inputs = self.worker.state.snapshot()
         head = self.worker.state.headline()
-        lines = exports.map_lines(head) if head.get("version") == version else None
+        lines = exports.map_lines(head, selected) if head.get("version") == version else None
         if lines is None:
             return 409, {"message": i18n.t("webui_no_result")}
-        png = self._map_png(lines, self.basemap)
+        caption = i18n.t("webui_calc_profile").format(id=inputs.get("calc_profile", ""))
+        png = self._map_png(lines, self.basemap, caption)
         if png is None:
             return 503, {"message": i18n.t("html_map_unavailable")}
         return 200, {"png": base64.b64encode(png).decode("ascii"), "name": "map.png"}
@@ -711,8 +716,11 @@ def _make_handler(app: WebServer) -> type:
                     return self._json(409, {"message": i18n.t("webui_no_path_kml")})
                 return self._json(200, {"text": made[1], "name": made[0]})
             if parts.path == "/api/image/map":
-                self._body()                             # 読み捨てる（CSV と同じ）
-                return self._json(*app.map_image())
+                body = self._body()
+                item = (body or {}).get("item")          # 画面で選んだ件（B-391）
+                if body is None or not (item is None or (type(item) is int and item >= 0)):
+                    return self._json(400, {"error": "bad body"})
+                return self._json(*app.map_image(item))
             if parts.path == "/api/settings":
                 body = self._body()
                 if body is None or "key" not in body or "value" not in body:

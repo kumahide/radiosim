@@ -1261,7 +1261,9 @@ const ZIP_TYPES = [{ description: "ZIP", accept: { "application/zip": [".zip"] }
 async function saveMapPng() {
   projNote("");
   await flushAll();
-  const r = await fetch("/api/image/map", { method: "POST", headers: HEAD, body: "{}" });
+  // 選んだ件を渡す＝条件探索の 1 本を画面と同じ語で描く（B-391）
+  const r = await fetch("/api/image/map", { method: "POST", headers: HEAD,
+    body: JSON.stringify(selected !== null ? { item: selected } : {}) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { projNote(d.message || d.error || String(r.status), true); return; }
   const bytes = Uint8Array.from(atob(d.png), (c) => c.charCodeAt(0));
@@ -1278,7 +1280,9 @@ function profileCaption() {
   const it = selected === null || !fresh ? null : sheetItems[selected];
   if (!it) return null;
   const m = "margin" in it ? `  ${labels.margin || ""} ${dB(it.margin)} dB` : "";
-  return [`${it.label}  ${it.word}${m}`, it.word];
+  // 計算方式を名乗る（B-394＝画像だけを渡されても v1 の OK と v2 の OK を見分けられる）
+  const p = calcProfile ? `  ${fmt(labels.calc_profile || "", { id: calcProfile })}` : "";
+  return [`${it.label}  ${it.word}${m}${p}`, it.word];
 }
 
 // 断面図＝画面の canvas に、上の 1 行（語と余裕度＋凡例）を足して PNG に（ホバーの線は描かない）

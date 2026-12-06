@@ -202,6 +202,10 @@ def test_the_map_lines_are_the_screen_lines_with_the_words():
     got = st.headline()
     lines = exports.map_lines(got)
     assert len(lines) == 1 and lines[0][2] == got["overall"]    # 条件探索は 1 本を全体の語で
+    # B-391＝画面で件を選んでいれば、その件の語と名前（画面の地図の線と同じ）。表の外の番号は全体の語
+    it = got["items"][2]
+    assert exports.map_lines(got, 2) == [(tuple(it["tx"]), tuple(it["rx"]), it["word"], it["label"])]
+    assert exports.map_lines(got, 9) == lines
 
 
 def test_no_map_lines_before_the_sheet_is_complete_or_without_a_verdict():
@@ -227,6 +231,11 @@ def test_the_map_png_is_the_report_paths_map(monkeypatch):
     assert png.startswith(b"\x89PNG") and got["basemap"] == "std"
     assert got["specs"] == [report_map.PathSpec(tx=(34.4, 132.45), rx=(34.42, 132.5),
                                                 status=vd.REVIEW, label="A1")]
+    # 見出しの帯（B-394）＝絵の上に白い帯を足す（絵は帯の下にそのまま）
+    import io
+    with Image.open(io.BytesIO(exports.map_png([((34.4, 132.45), (34.42, 132.5), vd.OK, "")], "std",
+                                               "計算プロファイル：v1"))) as im:
+        assert im.size == (4, 2 + exports._CAPTION_PX)
     monkeypatch.setattr(report_map, "render_paths_map", lambda specs, basemap_source_id: None)
     assert exports.map_png([((0.0, 0.0), (0.0, 0.1), vd.OK, "")], "pale") is None
 
@@ -235,7 +244,7 @@ def test_the_map_png_is_the_report_paths_map(monkeypatch):
 def web():
     st = AppState()
     srv = webserver.WebServer(_worker(st), tile=lambda s, z, x, y: ("absent", None),
-                              map_png=lambda lines, basemap: b"PNG:" + repr(lines).encode())
+                              map_png=lambda lines, basemap, caption: b"PNG:" + repr((lines, caption)).encode())
     th = threading.Thread(target=srv.httpd.serve_forever, daemon=True)
     th.start()
     yield srv
@@ -301,7 +310,13 @@ def test_the_map_api_answers_409_before_a_result_503_without_tiles_then_the_png(
     assert code == 200 and body["name"] == "map.png"
     png = base64.b64decode(body["png"])
     assert png.startswith(b"PNG:") and b"'A1'" in png
-    web._map_png = lambda lines, basemap: None                   # 背景のタイルが取れない
+    # B-394＝絵の上に計算方式（画面の帯と同じ語）
+    from core import i18n
+    assert repr(i18n.t("webui_calc_profile").format(id="v2")).encode() in png
+    for bad in ({"item": "0"}, {"item": -1}, {"item": True}):
+        assert _post_csv(web, "/api/image/map", bad)[0] == 400, bad
+    assert _post_csv(web, "/api/image/map", {"item": 0})[0] == 200
+    web._map_png = lambda lines, basemap, caption: None          # 背景のタイルが取れない
     code, body = _post_csv(web, "/api/image/map")
     assert code == 503 and body["message"]
 
