@@ -626,3 +626,13 @@ def test_the_sheet_spec_follows_the_workspaces_and_the_typed_side():
     assert {c["key"] for c in spec["hops"]} <= set(config.SIM_KEYS)   # 区間の薄字＝共通設定
     assert spec["limits"] == {"compare": scn.MAX_COMPARE_CONDITIONS,
                               "waypoints": sheets.MAX_WAYPOINTS}
+
+
+def test_every_sweep_axis_names_its_unit_for_the_headings():
+    """掃引の軸はどれも単位を持つ（I-259＝列見出しと開始・終了に出す）。単位の表は上書きの鍵だけ。
+
+    変異：`_AXIS_UNITS` から `rain_rate` を抜く→ 1 本目が落ちる。
+    """
+    units = webserver.sheet_spec()["units"]
+    assert all(units.get(k) for k in scn.SWEEP_AXES)
+    assert set(units) <= set(scn.OVERRIDABLE)

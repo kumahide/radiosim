@@ -247,6 +247,12 @@ def labels() -> "dict[str, str]":
         "sheet_progress": i18n.t("webui_sheet_progress"),
         "pick_row": i18n.t("webui_pick_row"),
         "col_verdict": i18n.t("webui_col_verdict"),
+        # 表の読み取り（I-259）＝左の列は共通設定・帯は全体の集計・断面図は選んだ行と名乗る
+        "common_settings": i18n.t("webui_common_settings"),
+        "band_all_batch": i18n.t("webui_band_all_batch"),
+        "band_all_scenario": i18n.t("webui_band_all_scenario"),
+        "band_all_multihop": i18n.t("webui_band_all_multihop"),
+        "profile_selected": i18n.t("webui_profile_selected"),
         "add_row": i18n.t("btn_add_row"),
         "del_row": i18n.t("menu_del"),
         "del_target": i18n.t("webui_del_target"),  # 削除のボタンが消す対象を名乗る（B-389）
@@ -300,6 +306,13 @@ _BATCH_SHOWN = ("id", "start", "end", "h_tx", "h_rx", "freq", "gain_tx", "gain_r
 _WAYPOINT_COLS = (("name", "mh_col_name"), ("coord", "mh_col_coord"), ("h", "mh_col_height"))
 _HOP_COLS = (("freq", "col_freq"), ("gain_tx", "col_gain_tx"), ("gain_rx", "col_gain_rx"))
 
+#: 条件探索の上書きと掃引の軸の単位（I-259＝列見出しと開始・終了に付ける）。字の鍵 `scn_axis_*` は
+#: 帳票にも出る語なので替えず、画面が後ろに単位を足す。単位の無い軸（選択式・ライス K）は載せない。
+_AXIS_UNITS = {
+    "freq_mhz": "MHz", "p_tx": "dBm", "gain_tx": "dBi", "gain_rx": "dBi", "sens": "dBm",
+    "h_tx": "m", "h_rx": "m", "veg_h": "m", "rain_rate": "mm/h",
+}
+
 #: 条件探索の上書きの鍵 → 選択式の欄（入力の列と同じ選択肢）。
 _OVERRIDE_CHOICES = {"env_type": "env_type", "diff_method": "diff_method"}
 #: 条件探索の上書きの鍵のうち、入力の集合と名前が違うもの（`scenario._apply` の読み替えと同じ）。
@@ -334,6 +347,7 @@ def sheet_spec() -> "dict[str, Any]":
         "base_ends": hinted(cols(tuple((k, f"col_{k}") for k in sheets_mod.ENDPOINT_KEYS))),
         "compare": compare,
         "sweep_axes": [[k, i18n.t(f"scn_axis_{k}")] for k in scn.SWEEP_AXES],
+        "units": dict(_AXIS_UNITS),
         "waypoints": cols(_WAYPOINT_COLS),
         "hops": cols(_HOP_COLS),
         # 足すボタンを止める数（越えた本文はサーバーが 400 で断る＝画面は手前で止める）

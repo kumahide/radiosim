@@ -109,6 +109,17 @@ function showRowReadouts() {
   for (const id of ["budget", "distance"]) document.getElementById(id).dataset.stale = fresh ? "" : "1";
   fillReadout("breakdown", it || {});
   fillReadout("distances", it || {});
+  showProfileTitle(it);
+}
+
+// 断面図の頭＝選んだ行の名前と判定（I-259＝帯の全体の集計と取り違えない）。選ぶ前は空
+function showProfileTitle(it) {
+  const title = document.getElementById("profile-title");
+  if (!it) { title.replaceChildren(); return; }
+  const name = el("span", { textContent: fmt(labels.profile_selected || "{name}", { name: it.label || "" }) });
+  const chip = el("span", { className: "chip", textContent: it.word || "" });
+  chip.dataset.word = it.word || "";
+  title.replaceChildren(name, chip);
 }
 
 // ---- 見出し ---------------------------------------------------------------
@@ -121,6 +132,9 @@ function showHeadline(h) {
   const detail = document.getElementById("band-detail");
   band.dataset.kind = h.kind;
   band.dataset.word = h.kind === "sheet" ? h.overall || "" : h.word || "";
+  // 作業面の語と件数は全体の集計＝その面の名乗りを前に（I-259）。計算中も同じ面の集計
+  const all = h.kind === "sheet" || h.kind === "computing" ? labels[`band_all_${h.workspace || workspace}`] : "";
+  document.getElementById("band-all").textContent = all || "";
   if (h.kind === "sheet") {
     // 作業面＝全件そろえば全体の語と語ごとの件数（0 件も言う）・途中は進み具合
     word.textContent = h.overall || fmt(labels.sheet_progress || "", { done: h.done, total: h.total });
@@ -177,7 +191,7 @@ function showLink() {
   band.dataset.word = "";
   document.getElementById("band-word").textContent = labels.link_word || "";
   document.getElementById("band-detail").textContent = why;
-  for (const id of ["band-range", "band-flipped", "band-notes"]) document.getElementById(id).textContent = "";
+  for (const id of ["band-all", "band-range", "band-flipped", "band-notes"]) document.getElementById(id).textContent = "";
   showBandScope([]);
   for (const id of ["sheet", "profile", "budget", "distance"]) document.getElementById(id).dataset.stale = "1";
   drawSheetLines();
@@ -298,6 +312,16 @@ function showInputs(inputs) {
   document.querySelectorAll(FIELD).forEach((el) => {
     const key = el.dataset.key || el.dataset.base;
     if (document.activeElement !== el && !(key in pending)) el.value = inputs[key] || "";
+  });
+  showInherited();
+}
+
+// 表の空欄の薄字と条件探索のベース行の読むだけの値＝共通設定の今の値（I-259）。`data-inherit` は入力の集合の鍵
+function showInherited() {
+  document.querySelectorAll("#sheet-body [data-inherit]").forEach((e) => {
+    const v = current[e.dataset.inherit] || "";
+    if (e.tagName === "INPUT") e.placeholder = v;
+    else e.textContent = e.choice ? e.choice(v) : v;
   });
 }
 
@@ -722,6 +746,13 @@ function deleteButton(label, target, remove) {
   return b;
 }
 
+// 共通設定を引き継ぐ欄＝空欄の薄字は共通設定の今の値（`showInherited` が追う・I-259）
+function inheritInput(obj, key, inputKey) {
+  const i = cellInput(obj, key, "num", current[inputKey] || "");
+  i.dataset.inherit = inputKey;
+  return i;
+}
+
 // 表の欄＝打ったら面の入力を丸ごと送る（300ms 待つ）
 function cellInput(obj, key, cls, placeholder) {
   const i = el("input", { value: obj[key] || "", className: cls || "", spellcheck: false, autocomplete: "off" });
@@ -757,8 +788,12 @@ function gridTable(heads) {
   return [table, body];
 }
 
+// 列見出しの単位（I-259）＝語の後ろに括弧で（列の字 `col_freq` の「周波数(MHz)」と同じ形）
+const withUnit = (label, unit) => (unit ? `${label || ""}(${unit})` : label || "");
+const axisUnit = (key) => (spec && spec.units && spec.units[key]) || "";
+
 // 結果の 3 列（判定・マージン・受信レベル）は名前の列のすぐ右＝入力の列が多くても横に送らずに見える
-const resultHeads = () => [labels.col_verdict, labels.margin, labels.p_rx];
+const resultHeads = () => [labels.col_verdict, withUnit(labels.margin, "dB"), withUnit(labels.p_rx, "dBm")];
 const withResults = (heads) => heads.slice(0, 1).concat(resultHeads(), heads.slice(1));
 
 // 結果の 3 列を持つ行（先頭の欄＝名前の後ろに差す）＝件の番号で結果を差す
@@ -870,6 +905,9 @@ function renderSheet() {
   showSheetResults(headline);
 }
 
+// 複数経路の空欄が共通設定を引き継ぐ列（`batch._parse_csv_row` の `_opt_float`＝空なら共通設定）
+const BATCH_INHERIT = ["freq", "gain_tx", "gain_rx"];
+
 // 複数経路＝行の追加・削除（選んだ行・無ければ末尾）・CSV の読み込み
 function renderBatch(tools, body) {
   const rows = sheets.batch;
@@ -896,11 +934,12 @@ function renderBatch(tools, body) {
   const [table, tbody] = gridTable(withResults(cols.map((c) => c.label)));
   rows.forEach((r, i) => {
     tbody.append(itemRow(i, cols.map((c) => {
+      if (BATCH_INHERIT.includes(c.key)) return td(inheritInput(r, c.key, c.key));
       const cls = c.key === "start" || c.key === "end" ? "coord" : c.key === "note" || c.key === "id" ? "text" : "num";
       return td(cellInput(r, c.key, cls, c.hint));
     })));
   });
-  body.append(table);
+  body.append(el("div", { className: "hint", textContent: labels.hint_inherit || "" }), table);
 }
 
 async function importCsv(file) {
@@ -964,31 +1003,43 @@ function renderScenario(tools, body) {
       }),
     );
     const cols = spec.compare;
-    const [table, tbody] = gridTable(withResults([""].concat(coords.map((c) => c.label), cols.map((c) => c.label))));
+    const [table, tbody] = gridTable(withResults([""].concat(coords.map((c) => c.label),
+      cols.map((c) => withUnit(c.label, axisUnit(c.key))))));
     const choice = (c, v) => ((c.options || []).find(([k]) => k === v) || [v, v])[1];
+    // ベースの読むだけの値＝共通設定の今の値（左の列を替えたら追う）
+    const readOnly = (c) => {
+      const cell = td(choice(c, current[c.input] || ""), "num");
+      cell.dataset.inherit = c.input;
+      cell.choice = (v) => choice(c, v);
+      return cell;
+    };
     // ベース＝送信・受信座標と空中線高は打つ欄（条件は空中線高だけ上書きでき、座標は全条件で同じ）
     const base = itemRow(0, [td(labels.base, "name")].concat(coords.map(baseCell), cols.map((c) => (
-      endOf(c.input) ? baseCell(endOf(c.input)) : td(choice(c, current[c.input] || ""), "num")))));
+      endOf(c.input) ? baseCell(endOf(c.input)) : readOnly(c)))));
     base.className = "base";
     tbody.append(base);
     sc.compare.forEach((cond, i) => {
       tbody.append(itemRow(i + 1, [td(fmt(labels.cond_n || "", { n: i + 1 }), "name")].concat(coords.map(() => td()), cols.map((c) => td(
-        c.options ? cellSelect(cond, c.key, c.options, true) : cellInput(cond, c.key, "num", current[c.input] || ""),
+        c.options ? cellSelect(cond, c.key, c.options, true) : inheritInput(cond, c.key, c.input),
       )))));
     });
     body.append(table);
   } else {
     const sw = sc.sweep;
+    const unit = axisUnit(sw.axis);       // 開始・終了は振る軸の単位（I-259）
+    // 軸を替えたら描き直す＝表の見出しと開始・終了の単位を新しい軸に（送るのは `cellSelect` の口）
+    const axisPick = cellSelect(sw, "axis", spec.sweep_axes, false);
+    axisPick.addEventListener("change", renderSheet);
     tools.append(
-      el("label", {}, [labels.axis || "", cellSelect(sw, "axis", spec.sweep_axes, false)]),
-      el("label", {}, [labels.from || "", cellInput(sw, "from", "num")]),
-      el("label", {}, [labels.to || "", cellInput(sw, "to", "num")]),
+      el("label", {}, [labels.axis || "", axisPick]),
+      el("label", {}, [withUnit(labels.from, unit), cellInput(sw, "from", "num")]),
+      el("label", {}, [withUnit(labels.to, unit), cellInput(sw, "to", "num")]),
       el("label", {}, [labels.points || "", cellInput(sw, "points", "num")]),
     );
     tools.querySelectorAll("input").forEach((i) => { i.style.width = "64px"; });
     const axis = (spec.sweep_axes.find(([k]) => k === sw.axis) || ["", ""])[1];
     // 先頭の tbody＝ベース行（端点と空中線高を打つ・件ではない＝結果の列は空）。掃引の行は次の tbody
-    const [table, tbody] = gridTable(withResults([axis]).concat(ends.map((c) => c.label)));
+    const [table, tbody] = gridTable(withResults([withUnit(axis, unit)]).concat(ends.map((c) => c.label)));
     const base = el("tr", { className: "base" }, [td(labels.base, "name")].concat(resultHeads().map(() => td()), ends.map(baseCell)));
     tbody.append(base);
     table.append(el("tbody", { id: "sweep-rows" }));
@@ -1047,7 +1098,7 @@ function renderMultihop(tools, body) {
   const [htable, hbody] = gridTable(withResults([labels.section].concat(spec.hops.map((c) => c.label))));
   mh.hop_rf.forEach((hop, i) => {
     hbody.append(itemRow(i, [td(`${name(i)} → ${name(i + 1)}`, "name")].concat(
-      spec.hops.map((c) => td(cellInput(hop, c.key, "num", current[c.key] || ""))))));
+      spec.hops.map((c) => td(inheritInput(hop, c.key, c.key))))));
   });
   body.append(el("h3", { textContent: labels.waypoints || "" }), ptable,
     el("h3", { textContent: labels.hops || "" }), el("div", { id: "hint", className: "hint", textContent: labels.hint_inherit || "" }), htable);

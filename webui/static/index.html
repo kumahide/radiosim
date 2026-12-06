@@ -18,6 +18,8 @@
     <div id="menubar">
       <button id="menu-btn" type="button" aria-haspopup="menu" aria-expanded="false">&#x2630;</button>
       <div id="menu" class="menu-list" role="menu" hidden></div>
+      <!-- 左の列は表の空欄が引き継ぐ値（I-259）＝☰ と同じ行で名乗る（990px の高さを食わない） -->
+      <h2 id="form-title" data-label="common_settings"></h2>
     </div>
     <div id="form"></div>
     <section id="budget">
@@ -31,6 +33,8 @@
   </aside>
   <section id="view">
     <header id="band" data-kind="computing">
+      <!-- 作業面の語と件数が全体の集計だと名乗る（I-259） -->
+      <span id="band-all"></span>
       <span id="band-word"></span>
       <span id="band-detail"></span>
       <span id="band-range"></span>
@@ -61,12 +65,16 @@
         <input id="csv-file" type="file" accept=".csv,text/csv" hidden>
       </div>
       <div id="profile">
+        <!-- 断面図は選んだ行の名前と判定を名乗る（I-259＝帯の全体の集計と取り違えない）＝凡例と同じ行 -->
+        <div id="profile-head">
+        <span id="profile-title"></span>
         <ul id="legend">
           <li class="terrain" data-label="legend_terrain"></li>
           <li class="vegetation" data-label="legend_vegetation"></li>
           <li class="los" data-label="legend_los"></li>
           <li class="fresnel" data-label="legend_fresnel"></li>
         </ul>
+        </div>
         <canvas id="profile-canvas"></canvas>
       </div>
     </div>

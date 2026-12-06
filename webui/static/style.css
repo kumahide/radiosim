@@ -71,6 +71,9 @@ body {
 .chip[data-word="REVIEW"]:not([data-zero]) { background: var(--review); border-color: var(--review); }
 .chip[data-word="ERROR"]:not([data-zero]) { background: var(--err); border-color: var(--err); }
 #band-range { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* 帯の語の前の名乗り（I-259）＝作業面の語と件数は全体の集計（選んだ行ではない） */
+#band-all { color: var(--muted); }
+#band-all:empty { display: none; }
 #band-flipped { color: var(--muted); flex-basis: 100%; padding-left: 0; }
 /* 計算方式（B-383）＝常に名乗る・0 m の点数（B-385）＝前提の行の下に全幅 */
 #band-profile { color: var(--muted); }
@@ -85,6 +88,7 @@ body {
 /* 左上の ☰ メニュー（I-268）＝入力の列の頭。☰ の字だけ＝語は title と aria-label に。
    開いた一覧と子の一覧は画面に固定で置く（入力の列は巻く箱＝列の幅で切られない・位置は `app.js`） */
 #menubar { display: flex; align-items: center; margin: -4px 0 -2px -6px; }
+#form-title { font-size: 14px; margin: 0 0 0 6px; }
 #menu-btn { font-size: 18px; line-height: 1; padding: 3px 7px; background: none; border: 1px solid transparent;
   border-radius: 4px; color: var(--fg); cursor: pointer; }
 #menu-btn:hover, #menu-btn[aria-expanded="true"] { border-color: var(--line);
@@ -343,12 +347,17 @@ main { flex: 1; display: flex; min-height: 0; }
   --pf-vegetation: rgba(0, 128, 0, 0.55);
   --pf-fresnel-edge: rgba(0, 220, 240, 0.85);
 }
+/* 断面図の頭の行＝左に選んだ行の名前と判定（I-259）・右に凡例 */
+#profile-head { display: flex; align-items: center; gap: 14px; padding: 4px 16px 0; min-width: 0; }
+#profile-title { flex: 1; min-width: 0; color: var(--fg); font-weight: 600; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+#profile-title .chip { font-size: 12px; padding: 0 8px; }
 #legend {
   display: flex;
   justify-content: flex-end;
   gap: 14px;
   margin: 0;
-  padding: 4px 16px 0;
+  padding: 0;
   list-style: none;
   font-size: 12px;
 }
