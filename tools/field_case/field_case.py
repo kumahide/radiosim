@@ -99,6 +99,7 @@ HOLE_LED_D = 3.2
 HOLE_USB = (12.8, 7.6)
 HOLE_USB_R = 1.0                     # 角の丸み（四隅の下穴の半径）
 USB_CORNER_D = 2 * HOLE_USB_R        # 四隅の下穴＝縁が長方形の 2 辺に接する（間を切ってやすりで仕上げる）
+USB_CHAIN_WEB = 0.5                  # ⑥ の周りをつなぐ下穴どうしに残す肉の下限（刃が隣の穴へ落ちて逃げない）
 
 MIN_WEB = 1.5                        # 穴どうしの肉
 MIN_EDGE = 0.0                       # 窓の縁と穴の縁（窓の中に収まれば良い）
@@ -136,6 +137,25 @@ def usb_corners(h) -> list[tuple[float, float]]:
     _, _, _, _, s, t, d = h
     ds, dt = d[0] / 2 - USB_CORNER_D / 2, d[1] / 2 - USB_CORNER_D / 2
     return [(s + a * ds, t + b * dt) for b in (1, -1) for a in (-1, 1)]
+
+
+def usb_chain_steps(h) -> tuple[list[float], list[float]]:
+    """⑥ の周りをつなぐ下穴の s の並びと t の並び（四隅を両端に含む）。
+    隣どうしの肉が USB_CHAIN_WEB 以上残る範囲で、いちばん多く並べる＝等間隔。"""
+    _, _, _, _, s, t, d = h
+    out = []
+    for c, half in ((s, d[0] / 2 - USB_CORNER_D / 2), (t, d[1] / 2 - USB_CORNER_D / 2)):
+        n = max(1, math.floor(2 * half / (USB_CORNER_D + USB_CHAIN_WEB)))   # 間の数
+        out.append([c - half + 2 * half * i / n for i in range(n + 1)])
+    return out[0], out[1]
+
+
+def usb_chain(h) -> list[tuple[float, float]]:
+    """⑥ の周りの下穴の中心 (s, t)＝上の段（左から）・間の段（左右）・下の段（左から）。四隅を含む。"""
+    ss, ts = usb_chain_steps(h)
+    top, bot = ts[-1], ts[0]
+    mid = [(ss[0], t) for t in reversed(ts[1:-1])] + [(ss[-1], t) for t in reversed(ts[1:-1])]
+    return [(s, top) for s in ss] + sorted(mid, key=lambda p: (-p[1], p[0])) + [(s, bot) for s in ss]
 
 
 def extent(h) -> tuple[float, float, float, float]:
@@ -212,6 +232,18 @@ def check() -> tuple[list[str], dict]:
     inside = all(abs(s - usb[4]) + USB_CORNER_D / 2 <= HOLE_USB[0] / 2 + 1e-9 and abs(t - usb[5]) + USB_CORNER_D / 2 <= HOLE_USB[1] / 2 + 1e-9 for s, t in cs)
     web = HOLE_USB[1] - 2 * USB_CORNER_D
     item(inside and web > 0, "⑥ の四隅の下穴が長方形の中・縦の間に切る所が残る", f"Φ{USB_CORNER_D:g}・間 {web:.2f}")
+    chain = usb_chain(usb)
+    ss, ts = usb_chain_steps(usb)
+    ps, pt = ss[1] - ss[0], ts[1] - ts[0]
+    info["usb_chain"] = (len(chain), ps, pt)
+    c_in = all(abs(s - usb[4]) + USB_CORNER_D / 2 <= HOLE_USB[0] / 2 + 1e-9 and abs(t - usb[5]) + USB_CORNER_D / 2 <= HOLE_USB[1] / 2 + 1e-9 for s, t in chain)
+    c_set = set((round(s, 6), round(t, 6)) for s, t in chain)
+    has_corners = all((round(s, 6), round(t, 6)) in c_set for s, t in cs)
+    webs = (ps - USB_CORNER_D, pt - USB_CORNER_D)
+    item(c_in and has_corners and len(c_set) == len(chain), "⑥ の周りの下穴がみな長方形の中・四隅を含む・重ならない",
+         f"Φ{USB_CORNER_D:g} ×{len(chain)}")
+    item(USB_CHAIN_WEB - 1e-9 <= min(webs) and max(webs) <= USB_CORNER_D, "⑥ の周りの下穴どうしの肉（刃が逃げない・切って抜ける）",
+         f"横 {webs[0]:.2f}・縦 {webs[1]:.2f}・{USB_CHAIN_WEB:g} 以上 {USB_CORNER_D:g} 以下")
     depth = Y_PANEL_IN_FRONT + INNER_L + PANEL_T - USB_PLUG_TIP_Y
     info["usb_depth"] = depth
     item(depth >= 1.0, "USB-C の胴がパネルの穴に入る長さ", f"{depth:.2f}・1.0 以上＝こじる力をパネルで受ける")
@@ -334,13 +366,16 @@ def draw_panel(sh: Sheet, cx: float, cy: float, k: float, side: str, title: str,
         if shape == "circle":
             sh.circle(x, y, d / 2 * k, "hole")
         else:
-            sh.rect(x - d[0] / 2 * k, y - d[1] / 2 * k, d[0] * k, d[1] * k, "hole", HOLE_USB_R * k)
-            for cs, ct in usb_corners(h):   # 四隅の下穴とポンチの十字
+            # 型紙では外形を細くして下穴の円を埋もれさせない
+            sh.rect(x - d[0] / 2 * k, y - d[1] / 2 * k, d[0] * k, d[1] * k, "corner" if template else "hole", HOLE_USB_R * k)
+            for cs, ct in usb_chain(h):   # 周りの下穴（四隅を含む）とポンチの十字＝隣の十字と重ならない長さ
                 px, py = P(cs, ct)
                 sh.circle(px, py, USB_CORNER_D / 2 * k, "corner")
-                a = USB_CORNER_D / 2 * k + 1.2
+                a = USB_CORNER_D / 2 * k + 0.3
                 sh.line(px - a, py, px + a, py, "thin")
                 sh.line(px, py - a, px, py + a, "thin")
+        if template and shape == "rect":
+            continue   # 型紙の ⑥ は真ん中に十字を描かない＝ポンチは周りの下穴だけに打つ
         arm = (max(d) if shape == "rect" else d) / 2 * k + 1.5
         sh.line(x - arm, y, x + arm, y, "thin")
         sh.line(x, y - arm, x, y + arm, "thin")
@@ -366,7 +401,7 @@ def draw_panel(sh: Sheet, cx: float, cy: float, k: float, side: str, title: str,
     # 縦座標（左の縁から X・下の縁から Y）
     xl, yb = P(-PANEL_W / 2, -PANEL_H / 2)
     yline = yb + 9
-    pts = [(h[4], h[5]) for h in hs] + [c for h in hs if h[3] == "rect" for c in usb_corners(h)]
+    pts = [(h[4], h[5]) for h in hs] + [c for h in hs if h[3] == "rect" for c in usb_chain(h)]
     xs = sorted({round(panel_xy(s, t)[0], 2) for s, t in pts} | {0.0, PANEL_W})
     for X in xs:
         x = xl + X * k
@@ -511,15 +546,19 @@ def drawing(checks: list[str], info: dict) -> str:
         for c, s in zip(cols, row):
             sh.text(tx + c, ty, s, "n")
         sh.line(tx, ty + 1.1, tx + 160, ty + 1.1, "tbl")
-        if h[3] == "rect":
+        if h[3] == "rect":   # 周りの下穴（四隅を含む）＝段ごとに 1 行（X が多いので列をまたいで書く）
+            n, ps, pt = info["usb_chain"]
             ty += 3.6
-            cx = sorted({panel_xy(s, t)[0] for s, t in usb_corners(h)})
-            cy = sorted({panel_xy(s, t)[1] for s, t in usb_corners(h)})
-            row = ["", "　⑥ の四隅の下穴（ポンチ）", f"Φ{USB_CORNER_D:g} ×4", "・".join(f"{v:.2f}" for v in cx),
-                   "・".join(f"{v:.2f}" for v in cy), ""]
-            for c, s in zip(cols, row):
-                sh.text(tx + c, ty, s, "n")
+            sh.text(tx + cols[1], ty, f"　⑥ の周りの下穴（ポンチ）Φ{USB_CORNER_D:g} ×{n}＝横 {ps:.2f}・縦 {pt:.2f} おき・四隅を含む", "n")
             sh.line(tx, ty + 1.1, tx + 160, ty + 1.1, "tbl")
+            chain = [panel_xy(s, t) for s, t in usb_chain(h)]
+            rows = sorted({round(y, 6) for _, y in chain}, reverse=True)
+            for i, Y in enumerate(rows):
+                xs = sorted(x for x, y in chain if abs(y - Y) < 1e-6)
+                name = "上の段" if i == 0 else ("下の段" if i == len(rows) - 1 else "間の段（左右）")
+                ty += 3.6
+                sh.text(tx + cols[1], ty, f"　　{name} ×{len(xs)}＝Y {Y:.2f}・X {'・'.join(f'{x:.2f}' for x in xs)}", "n")
+                sh.line(tx, ty + 1.1, tx + 160, ty + 1.1, "tbl")
 
     notes = [
         ("h2", "決めたこと・決め方"),
@@ -528,7 +567,7 @@ def drawing(checks: list[str], info: dict) -> str:
         ("n", f"① は EV2 の SMA を通すだけ（パネルに締めない）＝ねじ Φ{SMA_THREAD_D:g} に Φ{HOLE_SMA920_D:g}"),
         ("n", f"② はパネル用の SMA をナットで締める＝Φ{HOLE_SMA24_D:g}。ナットは内面（導通処理）に当てて GND に落とす"),
         ("n", "パネルの内面は図面上「裏面導通処理」＝塗装を削らなくてよい（外面は塗装）"),
-        ("n", f"⑥ は四隅に Φ{USB_CORNER_D:g} の下穴（縁が 2 辺に接する＝角 R{HOLE_USB_R:g}）→ 間を切り、やすりで {HOLE_USB[0]:g}×{HOLE_USB[1]:g} に仕上げる"),
+        ("n", f"⑥ は周りに Φ{USB_CORNER_D:g} の下穴 {info['usb_chain'][0]} か所（縁が辺に接する＝角 R{HOLE_USB_R:g}）→ 残った肉（横 {info['usb_chain'][1] - USB_CORNER_D:.1f}・縦 {info['usb_chain'][2] - USB_CORNER_D:.1f}）を切って中を抜き、やすりで {HOLE_USB[0]:g}×{HOLE_USB[1]:g} に仕上げる"),
         ("n", f"USB-C の胴はパネルの穴に {info['usb_depth']:.2f} 入る＝こじる力をパネルで受ける"),
         ("n", f"LED の先はパネルの外へ {info['led_out']:.2f} 出る（枠の端まで {RECESS:g}＝出っ張らない）"),
         ("h2", "実物で測った値（2026-12-06・箱と組み込み済みの 1 台目）"),
@@ -581,7 +620,7 @@ def template_a4() -> str:
                 else:
                     sh.text(cx + h[4], cy - h[5] - up - 2.4, CIRCLED[h[0] - 1], "n", anchor="middle")
             legend = ("① Φ7.0（920）・② Φ6.5（2.4）" if side == "front"
-                      else f"③④⑤ Φ{HOLE_LED_D:g}（LED）・⑥ {HOLE_USB[0]:g}×{HOLE_USB[1]:g}（四隅 Φ{USB_CORNER_D:g}）")
+                      else f"③④⑤ Φ{HOLE_LED_D:g}（LED）・⑥ {HOLE_USB[0]:g}×{HOLE_USB[1]:g}（周りに Φ{USB_CORNER_D:g} ×{len(usb_chain(holes()[-1]))}）")
             sh.text(cx, bot + 5, legend, "d", anchor="middle")
     # 印刷の確かめ（縦横とも）
     y = 190.0
@@ -593,11 +632,14 @@ def template_a4() -> str:
     for yy in (175, 225):
         sh.line(23, yy, 27, yy, "dim")
     sh.text(29, 201, "50 mm（縦）", "d")
+    ss, ts = usb_chain_steps(holes()[-1])
+    webs_txt = f"横 {ss[1] - ss[0] - USB_CORNER_D:.1f}・縦 {ts[1] - ts[0] - USB_CORNER_D:.1f} mm"
     notes = [
         "使い方",
         "1. 横の物差しが 100 mm・縦が 50 mm かを定規で確かめる（違えば印刷の倍率を直す）",
         "2. 外形の線で切り抜き、取付の穴 4 つ（Φ3）をパネルの穴に合わせて貼る",
-        "3. 十字の中心にポンチを打つ。⑥ は四隅の Φ2 の十字に打ち、下穴の間を切ってやすりで仕上げる",
+        f"3. 十字の中心にポンチを打つ。⑥ は真ん中でなく周りの小さい円 {len(usb_chain(holes()[-1]))} か所の十字に打ち、Φ{USB_CORNER_D:g} で開ける",
+        f"4. ⑥ は下穴の間に残った肉（{webs_txt}）をカッターか細いやすりで切って中を抜き、長方形の線までやすりで広げる",
         "破線の四角＝枠の窓（ここより外は枠に隠れる）",
         "①② の高さ・⑥ の高さは組み込み済みの 1 台目の実測から出した（2026-12-06）",
     ]
@@ -620,6 +662,10 @@ def main() -> None:
         X, Y = panel_xy(h[4], h[5])
         size = f"Φ{h[6]:g}" if h[3] == "circle" else f"{h[6][0]:g}×{h[6][1]:g}"
         print(f"{CIRCLED[h[0] - 1]} {'正面' if h[1] == 'front' else '背面'} {h[2]:<22} {size:<10} X {X:6.2f}  Y {Y:6.2f}  z {h[5] + PANEL_CZ:.2f}")
+        if h[3] == "rect":
+            for s, t in usb_chain(h):
+                cx, cy = panel_xy(s, t)
+                print(f"   └ 周りの下穴 Φ{USB_CORNER_D:g}{'':<17} X {cx:6.2f}  Y {cy:6.2f}")
     print("\n".join(checks))
     print(f"出力 → {out}")
 
