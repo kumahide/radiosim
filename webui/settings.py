@@ -7,7 +7,8 @@ webui/settings.py
 - `apply(cfg, key, value)`＝検査 → `cfg` を書き換えて `config.save_app`。返り値は
   「読み直しが要るか」（言語を替えたとき＝画面の字は起動時の表から組む）。
 
-扱う鍵（`KEYS`）＝言語・テーマ・座標の表記・プロキシ・起動時の更新の確認・プレリリースも知らせるか。
+扱う鍵（`KEYS`）＝言語・テーマ・座標の表記・プロキシ・起動時の更新の確認・プレリリースも知らせるか・
+長い処理の終わりの通知（`notify_done`＝I-236・☰ の「表示」の ✓）。
 - 座標の表記（`coord_format`＝`dd`／`dms`）＝ピンを動かしたときに欄へ書き戻す表記と、替えたときの
   端点の欄の書き換え（`app.js`）。欄はどちらの表記で書いても読む（2026-11-09 経営者の選択）。
 - 背景地図（`basemap_layer`）＝淡色・航空写真＋宣言ファイルで足した背景地図（表示名は訳さない）。
@@ -27,7 +28,7 @@ from core import version
 
 #: 画面が変える鍵（並びは枠の並び）。
 KEYS = ("lang", "theme", "coord_format", "basemap_layer", "proxy_url", "update_check_auto",
-        "update_check_prerelease")
+        "update_check_prerelease", "notify_done")
 
 #: テーマの値と字の鍵（旧メニューと同じ 3 つ）。
 THEMES = (("system", "menu_system"), ("light", "menu_light"), ("dark", "menu_dark"))
@@ -70,6 +71,7 @@ def payload(cfg: "dict[str, str]") -> "dict[str, Any]":
             "proxy_url": cfg.get("proxy_url", ""),
             "update_check_auto": cfg.get("update_check_auto") == "on",
             "update_check_prerelease": update_check.want_prerelease(cfg),
+            "notify_done": cfg.get("notify_done", "on") != "off",     # 既定は入（I-236）
         },
         "choices": {
             "lang": languages(),
@@ -88,6 +90,7 @@ def payload(cfg: "dict[str, str]") -> "dict[str, Any]":
             "proxy_hint": i18n.t("dlg_proxy_hint"),
             "update_check_auto": i18n.t("menu_check_updates_auto"),
             "update_check_prerelease": i18n.t("menu_check_updates_pre"),
+            "notify_done": i18n.t("webui_notify_done"),
             "lang_template": i18n.t("btn_lang_template"),
             "file": i18n.t("menu_file"),
             "load_sim": i18n.t("menu_load_settings"),
@@ -134,7 +137,7 @@ def _check(key: str, value: Any) -> str:
         if not isinstance(value, str) or "\n" in value or "\r" in value:
             raise SettingError("proxy_url: not a one-line string")
         return value.strip()
-    # 起動時の確認・プレリリース＝画面は真偽で送る。触った時点で on/off を固定する（I-180）。
+    # 起動時の確認・プレリリース・終わりの通知（I-236）＝画面は真偽で送る。触った時点で on/off を固定する（I-180）。
     if not isinstance(value, bool):
         raise SettingError(f"{key}: not a boolean")
     return _ON_OFF[0] if value else _ON_OFF[1]

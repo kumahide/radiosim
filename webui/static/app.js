@@ -174,10 +174,86 @@ function sayBand() {
   const band = document.getElementById("band");
   const kind = band.dataset.kind;
   if (kind === "computing" || (kind === "sheet" && !band.dataset.word)) return;
-  const text = (id) => [...document.getElementById(id).childNodes].map((n) => n.textContent.trim()).filter(Boolean);
-  const say = [...text("band-all"), ...text("band-word"), ...text("band-detail")].join(" ");
+  const say = bandText();
   const box = document.getElementById("band-say");
   if (box.textContent !== say) box.textContent = say;
+}
+
+// 帯の字を 1 文に（読み上げと、終わりの通知の本文＝I-236）
+function bandText() {
+  const text = (id) => [...document.getElementById(id).childNodes].map((n) => n.textContent.trim()).filter(Boolean);
+  return [...text("band-all"), ...text("band-word"), ...text("band-detail")].join(" ");
+}
+
+// ---- 長い処理の終わりの知らせ（I-236） ----------------------------------------------
+// 2026-12-06 経営者の選択＝表の計算（地形の取得を含む）は 10 秒以上かかったときだけ・地図のキャッシュは
+// 取得の終わりと失敗。画面が前にあるときは何も出さない（`document.hidden` のときだけ）。
+// - 窓の題（タスクバーの字）の頭に「✓ 完了」（失敗は「⚠ 停止」）＝許可によらず出し、前に戻ったら消す。
+// - ブラウザの通知＝設定 `notify_done` が入で、許可があるときだけ。許可は起動して初めての長い処理で、画面が
+//   前にあれば 1 回だけ聞く（Link は起動ごとにポートが変わる＝ブラウザの許可は起動をまたいで残らない）。
+//   断ったら設定を切に送る（以後は聞かない・☰ の「表示」で入れ直せる）。途中の進み具合では出さない。
+const LONG_MS = 10000;
+const longTask = { since: 0, timer: null, seen: false, asked: false, mark: "" };
+let appSettings = null;                          // 設定の今の値（`buildSettings` が置く）
+let sendSetting = null;                          // 設定を 1 つ送る口（同上）
+const baseTitle = document.title;
+
+function notifyWanted() {
+  return !!(appSettings && appSettings.values.notify_done) && "Notification" in window;
+}
+
+// 許可を聞く＝画面が前にあり、まだ決まっていない（`default`）ときに起動ごと 1 回だけ。
+// `force`＝☰ で入れ直した（押した手で聞く＝設定の返事を待たない）
+async function askNotify(force) {
+  if (!("Notification" in window) || document.hidden || Notification.permission !== "default") return;
+  if (!force && (longTask.asked || !notifyWanted())) return;
+  longTask.asked = true;
+  let got;
+  try { got = await Notification.requestPermission(); } catch (e) { return; }
+  if (got === "denied" && sendSetting) sendSetting("notify_done", false);
+}
+
+// 長い処理が終わった＝裏にいれば窓の題に印を付け、許可があれば通知を 1 回出す
+function tellDone(ok, text, detail) {
+  if (!document.hidden) return;
+  longTask.mark = (ok ? labels.title_done : labels.title_failed) || "";
+  document.title = `${longTask.mark} ${baseTitle}`;
+  if (!notifyWanted() || Notification.permission !== "granted") return;
+  // 出せない環境（例外）は題の印だけ
+  try {
+    const n = new Notification(text || baseTitle, { body: detail || "", tag: "radiosim-link-done" });
+    n.onclick = () => { window.focus(); n.close(); };
+  } catch (e) {
+    return;
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (longTask.mark) {
+    longTask.mark = "";
+    document.title = baseTitle;
+  }
+  if (longTask.seen) askNotify(false);           // 裏にいる間に長くなった処理＝前に戻ったときに聞く
+});
+
+// 表の計算＝見出しで計算中かを読む（全件そろう・誤りで止まる＝終わり）。10 秒を越えたら許可を聞く
+function watchSheetTask(h) {
+  const busy = h.kind === "computing" || (h.kind === "sheet" && h.done !== h.total);
+  if (busy) {
+    if (!longTask.since) {
+      longTask.since = Date.now();
+      longTask.timer = setTimeout(() => { longTask.seen = true; askNotify(false); }, LONG_MS);
+    }
+    return;
+  }
+  if (!longTask.since) return;
+  const took = Date.now() - longTask.since;
+  longTask.since = 0;
+  clearTimeout(longTask.timer);
+  if (took < LONG_MS) return;
+  const ok = h.kind === "sheet";
+  tellDone(ok, ok ? labels.notify_sheet_done : labels.notify_sheet_failed, bandText());
 }
 
 // ---- 画面と計算の処理のつながり（B-388） -----------------------------------------
@@ -1862,6 +1938,8 @@ async function openMapCache(title) {
       note.textContent = d.message || "";
       err.textContent = d.error || "";
       refresh();
+      // 裏にいれば窓の題と通知で知らせる（I-236）。枠を閉じている間に終わった分は開いたときに出る＝前にいる
+      tellDone(!d.error, d.error ? labels.notify_cache_failed : labels.notify_cache_done, d.error || d.message);
     }
   };
   // 確かめた時の範囲で進める（OK を押す前に地図が動いても、確かめた範囲の数のとおりに）
@@ -1878,6 +1956,8 @@ async function openMapCache(title) {
       err.textContent = text(e);
       return;
     }
+    longTask.seen = true;                          // 取得は長い処理＝OK を押した手で通知の許可を聞く（I-236）
+    askNotify(false);
     setBusy(true);
     watch();
   };
@@ -1997,6 +2077,8 @@ function buildSettings(st) {
       return false;
     }
   };
+  appSettings = st;                                // 終わりの知らせが読む・断ったら切を送る（I-236）
+  sendSetting = (key, value) => send(key, value, () => {});
   buildBaseSwitch(st, L.basemap_layer, send);
   // 「通信」は 2 列の格子＝左に語・右に欄（`label.field` は格子へ子を出すだけ）。
   // 語の無い行（注記・チェック）は右の列にそろえる
@@ -2165,6 +2247,13 @@ function buildSettings(st) {
       { text: L.lang, sub: radios("lang") },
       { text: L.theme, sub: radios("theme") },
       { text: L.coord_format, sub: radios("coord_format") },
+      "sep",
+      // 入れ直したときは押した手で許可を聞く（I-236）
+      { text: L.notify_done, checked: !!st.values.notify_done, toggle: true, run: () => {
+        const on = !st.values.notify_done;
+        send("notify_done", on, (text) => { showTask(L.notify_done); task.err.textContent = text; });
+        if (on) askNotify(true);
+      } },
     ] },
     { text: L.settings_item, run: openSettings },
     { text: L.help, sub: [
@@ -2180,7 +2269,7 @@ function buildSettings(st) {
 // 2026-12-06 経営者の選択「入れ子のメニュー」＝☰ を押すと「ファイル ▸・表示 ▸・設定…・ヘルプ ▸」、
 // 項目に乗せる（または → キー）と右へ子のメニューが開く。項目は data で組む＝
 //   { text, run, keys }（押すと閉じて run）／{ text, sub: [...] }（子のメニュー）／
-//   { text, checked, run }（選ぶ項目＝✓）／"sep"（区切り）
+//   { text, checked, run }（選ぶ項目＝✓）／{ text, checked, toggle: true, run }（入り切り＝✓）／"sep"（区切り）
 // キー＝↑↓ で動く・→ と Enter で子を開く・← と Esc で 1 段戻る・Tab と外の押下で全部閉じる。
 let menuOf = () => [];
 const menuBtn = document.getElementById("menu-btn");
@@ -2226,7 +2315,7 @@ function menuList(items, list) {
       el("span", { className: "text", textContent: it.text || "" }),
       el("span", { className: it.sub ? "keys arrow" : "keys", textContent: it.sub ? "▸" : (it.keys || "") }),
     ]);
-    b.setAttribute("role", radio ? "menuitemradio" : "menuitem");
+    b.setAttribute("role", it.toggle ? "menuitemcheckbox" : radio ? "menuitemradio" : "menuitem");
     if (radio) b.setAttribute("aria-checked", it.checked ? "true" : "false");
     if (it.keys) b.setAttribute("aria-keyshortcuts", it.keys.replace("Ctrl", "Control"));
     const entry = el("div", { className: "menu-entry" }, [b]);
@@ -2399,6 +2488,7 @@ async function poll() {
       calcProfile = s.calc_profile || null;
       link.recv = false;                   // 帯はすぐ下の `showHeadline` で描く
       showHeadline(s.headline);
+      watchSheetTask(s.headline);          // 長い計算の終わりの知らせ（I-236）
     } catch (e) {
       setLink("recv", true);               // 黙って待たない＝帯を「不明」にして 1 秒ごとにつなぎ直す（B-388）
       await new Promise((ok) => setTimeout(ok, 1000));

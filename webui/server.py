@@ -262,6 +262,13 @@ def labels() -> "dict[str, str]":
         "band_all_scenario": i18n.t("webui_band_all_scenario"),
         "band_all_multihop": i18n.t("webui_band_all_multihop"),
         "profile_selected": i18n.t("webui_profile_selected"),
+        # 長い処理の終わりの知らせ（I-236）＝窓の題の頭の印と、ブラウザの通知の 1 文
+        "title_done": i18n.t("webui_title_done"),
+        "title_failed": i18n.t("webui_title_failed"),
+        "notify_sheet_done": i18n.t("webui_notify_sheet_done"),
+        "notify_sheet_failed": i18n.t("webui_notify_sheet_failed"),
+        "notify_cache_done": i18n.t("webui_notify_cache_done"),
+        "notify_cache_failed": i18n.t("webui_notify_cache_failed"),
         # 画面の大きさ・キーボード・読み上げ（I-260）
         "split_lower": i18n.t("webui_split_lower"),
         "split_sheet": i18n.t("webui_split_sheet"),

@@ -822,6 +822,41 @@ def test_a_setting_round_trips_and_is_saved(web, saved):
     assert status == 200 and web.app_cfg["update_check_auto"] == "on"
 
 
+def test_the_done_notice_setting_is_on_by_default_and_can_be_turned_off(web, saved):
+    # I-236＝長い処理の終わりの通知は既定で入（許可は画面が起動ごとに 1 回だけ聞く）。断ったら画面が
+    # 切を送る＝設定に覚えて以後は聞かない。☰ の「表示」の ✓ も同じ鍵
+    from core import config as cfg_mod
+    assert cfg_mod.DEFAULT_CONFIG["notify_done"] == "on"
+    assert "notify_done" in cfg_mod.APP_KEYS and "notify_done" not in cfg_mod.SIM_KEYS
+    web.app_cfg.pop("notify_done", None)
+    status, raw = _request(web, "GET", "/api/state?after=0", token=web.token)
+    assert json.loads(raw)["settings"]["values"]["notify_done"] is True
+    status, raw = _request(web, "POST", "/api/settings", token=web.token,
+                           body={"key": "notify_done", "value": False})
+    assert status == 200 and web.app_cfg["notify_done"] == "off"
+    assert json.loads(raw)["settings"]["values"]["notify_done"] is False
+    assert saved["save"][-1]["notify_done"] == "off"
+
+
+def test_long_tasks_tell_their_end_only_from_the_background():
+    # I-236 のクラス点検＝終わりのある長い処理は 2 種類（表の計算・地図のキャッシュの取得）。どちらも
+    # 同じ口 `tellDone` で知らせ、口は画面が前にあれば何もしない。表の計算は 10 秒以上のときだけ
+    import re
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    calls = re.findall(r"^\s*tellDone\(", js, flags=re.M)
+    assert len(calls) == 2
+    body = re.search(r"function tellDone\([^)]*\) \{(.*?)\n\}", js, flags=re.S).group(1)
+    assert body.lstrip().startswith("if (!document.hidden) return;")
+    assert "const LONG_MS = 10000;" in js
+    assert "watchSheetTask(s.headline);" in js
+    sheet = re.search(r"function watchSheetTask\(h\) \{(.*?)\n\}", js, flags=re.S).group(1)
+    assert "if (took < LONG_MS) return;" in sheet
+    lab = webserver.labels()
+    for key in ("title_done", "title_failed", "notify_sheet_done", "notify_sheet_failed",
+                "notify_cache_done", "notify_cache_failed"):
+        assert lab[key], key
+
+
 @pytest.mark.parametrize("body", [
     {"key": "coord_format", "value": "dm"},
     {"key": "calc_profile", "value": "v1"},            # 画面からは変えない鍵

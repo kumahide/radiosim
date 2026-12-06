@@ -762,6 +762,14 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_map_new_row":    "Add a row with TX here",
         "webui_map_point_limit": "Up to {n} points. Remove a relay before adding one from the map.",
         "webui_del_target":     "{label} ({name})",
+        # 長い処理の終わりの知らせ（I-236）＝裏にいるときだけ
+        "webui_notify_done":    "Notify When a Long Task Finishes",
+        "webui_title_done":     "✓ Done",
+        "webui_title_failed":   "⚠ Stopped",
+        "webui_notify_sheet_done": "The calculation has finished.",
+        "webui_notify_sheet_failed": "The calculation stopped.",
+        "webui_notify_cache_done": "The map cache download has finished.",
+        "webui_notify_cache_failed": "The map cache download stopped.",
 
         # ===== Validation (batch) =====
         "verr_empty":           "Path list is empty.",
@@ -1490,6 +1498,14 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_map_new_row":    "ここを TX に行を追加",
         "webui_map_point_limit": "地点は {n} 個までです。地図から足す前に、中継点を削除してください。",
         "webui_del_target":     "{label}（{name}）",
+        # 長い処理の終わりの知らせ（I-236）＝裏にいるときだけ
+        "webui_notify_done":    "長い処理が終わったら通知する",
+        "webui_title_done":     "✓ 完了",
+        "webui_title_failed":   "⚠ 停止",
+        "webui_notify_sheet_done": "計算が終わりました。",
+        "webui_notify_sheet_failed": "計算が止まりました。",
+        "webui_notify_cache_done": "地図のキャッシュの取得が終わりました。",
+        "webui_notify_cache_failed": "地図のキャッシュの取得が止まりました。",
 
         # ===== Validation (batch) =====
         "verr_empty":           "経路リストが空です。",
