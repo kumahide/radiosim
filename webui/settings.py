@@ -93,6 +93,7 @@ def payload(cfg: "dict[str, str]") -> "dict[str, Any]":
             "load_sim": i18n.t("menu_load_settings"),
             "load_app": i18n.t("menu_load_app_settings"),
             "delete_cache": i18n.t("menu_delete_all_cache"),
+            "map_cache": i18n.t("webui_menu_map_cache"),
             "help": i18n.t("menu_help"),
             "open_docs": i18n.t("menu_open_readme"),
             "diagnostics": i18n.t("menu_diagnostics"),

@@ -978,6 +978,126 @@ def test_deleting_the_cache_asks_per_source_only_when_there_are_several(web, mon
     assert status == 400
 
 
+# ---- 「地図のキャッシュ」の枠（I-267） ------------------------------------------
+_AREA = {"south": 35.0, "west": 139.0, "north": 35.1, "east": 139.1}
+
+
+def _cache_counts(monkeypatch, total, cached):
+    from core import dem_cache
+    from core import dem_prefetch
+    monkeypatch.setattr(dem_prefetch, "count_bbox_tiles", lambda *a, **kw: total)
+    monkeypatch.setattr(dem_cache, "count_cached_areas", lambda *a, **kw: cached)
+    monkeypatch.setattr(dem_cache, "get_cache_stats", lambda src=None: {"count": 0, "size_bytes": 0})
+
+
+def _cache(web, path, body=None):
+    status, raw = _request(web, "POST", f"/api/cache/{path}", token=web.token, body=body or {})
+    return status, json.loads(raw)
+
+
+def test_the_map_cache_counts_only_new_areas_against_the_limit(web, monkeypatch):
+    from core import i18n
+    from webui import map_cache
+    status, form = _cache(web, "form")
+    assert status == 200 and form["max_areas"] == map_cache.MAX_AREAS == 500
+    _cache_counts(monkeypatch, 600, 150)                  # 新しく取るのは 450＝上限の内
+    status, d = _cache(web, "ask", {"action": "fetch", "bounds": _AREA})
+    assert status == 200 and "450" in d["confirm"]
+    status, d = _cache(web, "ask", {"action": "refetch", "bounds": _AREA})   # 取り直しは全部を数える
+    assert status == 422 and d["message"] == i18n.t("webui_cache_too_wide").format(n=600, max=500)
+    status, d = _cache(web, "start", {"action": "refetch", "bounds": _AREA})  # 始める前にもう一度見る
+    assert status == 422
+    status, d = _cache(web, "ask", {"action": "delete", "bounds": _AREA})
+    assert status == 200 and "150" in d["confirm"]
+    _cache_counts(monkeypatch, 40, 40)
+    assert _cache(web, "ask", {"action": "fetch", "bounds": _AREA})[1] == {
+        "message": i18n.t("webui_cache_all_cached")}
+    _cache_counts(monkeypatch, 40, 0)
+    assert _cache(web, "ask", {"action": "delete", "bounds": _AREA})[1] == {
+        "message": i18n.t("webui_cache_nothing_to_delete")}
+
+
+def test_the_map_cache_refuses_bad_bodies(web):
+    for body in ({"action": "fetch"},
+                 {"action": "fetch", "bounds": {**_AREA, "south": 36.0}},      # 南北が逆
+                 {"action": "fetch", "bounds": {**_AREA, "west": "x"}},
+                 {"action": "nuke", "bounds": _AREA},
+                 {"action": "fetch", "bounds": _AREA, "source": "ghost"}):
+        assert _cache(web, "ask", body)[0] == 400, body
+    assert _cache(web, "overlay", {"bounds": _AREA})[0] == 400                 # ズームが無い
+    assert _cache(web, "start", {"action": "delete", "bounds": _AREA})[0] == 400
+
+
+def test_the_map_cache_overlay_gives_map_rectangles(web, monkeypatch):
+    from core import dem_cache
+    from webui import map_cache
+    _cache_counts(monkeypatch, 12, 3)
+    monkeypatch.setattr(dem_cache, "scan_cache_overlay", lambda *a, **kw: [
+        {"x": 1, "y": 0, "zoom": 1, "level": "5b"}, {"x": 0, "y": 1, "zoom": 1, "level": "other"}])
+    monkeypatch.setattr(dem_cache, "coverage_outline", lambda *a, **kw: [[(35.0, 139.0), (35.1, 139.1)]])
+    status, d = _cache(web, "overlay", {"bounds": {**_AREA, "west": -200.0}, "zoom": 11})
+    assert status == 200 and (d["total"], d["cached"]) == (12, 3) and "12" in d["text"]
+    (s, w), (n, e) = d["cells"][0]["bounds"]
+    assert (w, e) == (0.0, 180.0) and s == pytest.approx(0.0, abs=1e-9) and n == pytest.approx(85.0511, abs=1e-3)
+    assert [c["color"] for c in d["cells"]] == [map_cache.LEVEL_COLORS["5b"], map_cache.OTHER_COLOR]
+    assert d["outline"] == [[[35.0, 139.0], [35.1, 139.1]]]
+
+
+def _wait_finished(web):
+    import time
+    for _ in range(200):
+        status, d = _cache(web, "progress")
+        assert status == 200
+        if not d["running"]:
+            return d
+        time.sleep(0.02)
+    raise AssertionError("the fetch never finished")
+
+
+def test_the_map_cache_fetch_runs_once_and_can_be_cancelled(web, monkeypatch):
+    from core import dem_cache
+    from core import dem_prefetch
+    from core import i18n
+    _cache_counts(monkeypatch, 4, 0)
+    seen = []
+
+    def slow(*bbox, progress_cb, force, source, cancel):
+        seen.append(force)
+        progress_cb(1, 4)
+        assert cancel.wait(5)
+        return {"downloaded_5a": 1, "downloaded_5b": 0, "downloaded_dem": 0, "skipped": 0, "failed": 0}
+    monkeypatch.setattr(dem_prefetch, "prefetch_tiles", slow)
+    monkeypatch.setattr(dem_cache, "delete_tile_cache", lambda *a, **kw: {"deleted": 9})
+    assert _cache(web, "start", {"action": "fetch", "bounds": _AREA}) == (200, {"started": True})
+    busy = {"message": i18n.t("webui_cache_busy")}
+    assert _cache(web, "start", {"action": "refetch", "bounds": _AREA}) == (409, busy)
+    assert _cache(web, "delete_area", {"bounds": _AREA}) == (409, busy)   # 取りながら消さない
+    assert _cache(web, "cancel")[0] == 200
+    d = _wait_finished(web)
+    assert d["message"] == i18n.t("webui_cache_cancelled").format(done=1, total=4) and seen == [False]
+    assert "message" not in _cache(web, "progress")[1]                     # 1 度だけ
+    assert _cache(web, "delete_area", {"bounds": _AREA})[1] == {
+        "message": i18n.t("tm_delete_done").format(deleted=9)}
+
+
+def test_the_map_cache_fetch_reports_its_result_or_its_failure(web, monkeypatch):
+    from core import dem_prefetch
+    from core import i18n
+    _cache_counts(monkeypatch, 4, 0)
+    monkeypatch.setattr(dem_prefetch, "prefetch_tiles", lambda *a, **kw: {
+        "downloaded_5a": 2, "downloaded_5b": 1, "downloaded_dem": 0, "skipped": 1, "failed": 0})
+    assert _cache(web, "start", {"action": "refetch", "bounds": _AREA})[0] == 200
+    assert _wait_finished(web)["message"] == i18n.t("tm_dl_done").format(
+        dl5a=2, dl5b=1, dl_dem=0, skipped=1, failed=0)
+
+    def boom(*a, **kw):
+        raise OSError("disk full")
+    monkeypatch.setattr(dem_prefetch, "prefetch_tiles", boom)
+    assert _cache(web, "start", {"action": "fetch", "bounds": _AREA})[0] == 200
+    d = _wait_finished(web)
+    assert d["error"] == i18n.t("webui_cache_failed").format(error="disk full") and "message" not in d
+
+
 # ---- 「設定」の枠の「ヘルプ」（I-257 の D） ------------------------------------
 def test_the_manual_is_opened_and_a_missing_one_says_so(web, monkeypatch, tmp_path):
     from core import config as cfg_mod

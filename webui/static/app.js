@@ -1395,6 +1395,187 @@ function buildBaseSwitch(st, name, send) {
   baseSwitch.addTo(map);
 }
 
+// ---- 「地図のキャッシュ」の枠（I-267） ------------------------------------------------
+// 2026-12-06 経営者の選択「いま見えている範囲で（推奨）」＝範囲は地図にいま見えている範囲。
+// 枠はモードレス（地図の左下の部品）＝開いたまま地図を動かして範囲を決める。取得済みの範囲の
+// 重ねは `moveend` で聞き直す（世代で古い答えを捨てる＝B-270）。閉じたら重ねも消す。
+// 取得は裏で 1 本＝枠を閉じても続き、開き直すと進み具合（終わっていれば結果の 1 文）が出る。
+let cachePanel = null;                     // 開いている枠の外箱
+let cacheOpening = false;
+
+async function cachePost(url, body) {
+  const r = await fetch(url, { method: "POST", headers: HEAD, body: JSON.stringify(body || {}) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.message || d.error || String(r.status));
+  return d;
+}
+
+async function openMapCache(title) {
+  if (cachePanel) { cachePanel.focus(); return; }
+  if (!map || cacheOpening) return;
+  cacheOpening = true;
+  let f;
+  try {
+    f = await cachePost("/api/cache/form");
+  } catch (e) {
+    showTask(title);
+    task.err.textContent = String((e && e.message) || e);
+    return;
+  } finally {
+    cacheOpening = false;
+  }
+  const text = (e) => String((e && e.message) || e);
+  const err = el("div", { className: "err", role: "alert" });
+  const note = el("div", { className: "note", role: "status" });
+  const visible = el("div", { className: "hint" });
+  const layer = L.layerGroup().addTo(map);
+  const pick = f.sources.length
+    ? el("select", {}, f.sources.map((s) => el("option", { value: s.id, textContent: s.label })))
+    : null;
+  if (pick && f.sources.some((s) => s.id === current.dem_source)) pick.value = current.dem_source;
+  const source = () => (pick ? pick.value : null);
+  const showOverlay = el("input", { type: "checkbox", checked: true });
+  const legend = el("div", { className: "legend" }, f.legend.map((g) => el("span", {}, [
+    el("i", { style: `background:${g.color}` }), el("span", { textContent: g.label })])));
+  const area = () => {
+    const b = map.getBounds();
+    return { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() };
+  };
+  let gen = 0;
+  const refresh = async () => {
+    const g = ++gen;
+    legend.hidden = !showOverlay.checked || (source() || f.legend_source) !== f.legend_source;
+    try {
+      const d = await cachePost("/api/cache/overlay", { bounds: area(), zoom: map.getZoom(), source: source() });
+      if (g !== gen) return;                       // 地図がまた動いた・閉じた
+      visible.textContent = d.text;
+      layer.clearLayers();
+      if (!showOverlay.checked) return;
+      d.cells.forEach((c) => L.rectangle(c.bounds, { stroke: false, fillColor: c.color, fillOpacity: 0.35,
+        interactive: false }).addTo(layer));
+      d.outline.forEach((loop) => L.polygon(loop, { color: f.outline_color, weight: 2, fill: false,
+        interactive: false }).addTo(layer));
+    } catch (e) {
+      if (g === gen) err.textContent = text(e);
+    }
+  };
+  const confirmBox = el("div", { className: "confirm", hidden: true });
+  const clear = () => {
+    err.textContent = "";
+    note.textContent = "";
+    confirmBox.hidden = true;
+    confirmBox.replaceChildren();
+  };
+  const bFetch = button(f.fetch, () => ask("fetch"));
+  const bRefetch = button(f.refetch, () => ask("refetch"));
+  const bDelete = button(f.delete, () => ask("delete"));
+  const bStop = button(f.cancel_job, () => cachePost("/api/cache/cancel").catch((e) => { err.textContent = text(e); }));
+  bStop.hidden = true;
+  const setBusy = (busy) => {
+    [bFetch, bRefetch, bDelete].forEach((b) => { b.disabled = busy; });
+    if (pick) pick.disabled = busy;
+    bStop.hidden = !busy;
+  };
+  let timer = null;
+  const watch = async () => {
+    timer = null;
+    let d;
+    try {
+      d = await cachePost("/api/cache/progress");
+    } catch (e) {
+      err.textContent = text(e);
+      setBusy(false);
+      return;
+    }
+    if (!cachePanel) return;
+    setBusy(d.running);
+    if (d.running) {
+      note.textContent = d.text;
+      timer = setTimeout(watch, 500);
+      return;
+    }
+    if (d.message || d.error) {                    // 終わった 1 文（1 度だけ来る）
+      note.textContent = d.message || "";
+      err.textContent = d.error || "";
+      refresh();
+    }
+  };
+  // 確かめた時の範囲で進める（OK を押す前に地図が動いても、確かめた範囲の数のとおりに）
+  const run = async (action, body) => {
+    clear();
+    try {
+      if (action === "delete") {
+        note.textContent = (await cachePost("/api/cache/delete_area", body)).message;
+        refresh();
+        return;
+      }
+      await cachePost("/api/cache/start", body);
+    } catch (e) {
+      err.textContent = text(e);
+      return;
+    }
+    setBusy(true);
+    watch();
+  };
+  const ask = async (action) => {
+    clear();
+    const body = { action, bounds: area(), source: source() };
+    let d;
+    try {
+      d = await cachePost("/api/cache/ask", body);
+    } catch (e) {
+      err.textContent = text(e);
+      return;
+    }
+    if (d.message) {
+      note.textContent = d.message;
+      return;
+    }
+    confirmBox.replaceChildren(el("div", { className: "msg", textContent: d.confirm }),
+      el("div", { className: "actions" }, [button(f.cancel, clear), button(f.ok, () => run(action, body))]));
+    confirmBox.hidden = false;
+  };
+  const close = () => {
+    gen += 1;
+    if (timer) clearTimeout(timer);
+    map.off("moveend", refresh);
+    layer.remove();
+    ctl.remove();
+    cachePanel = null;
+  };
+  const head = el("h3", { textContent: f.title });
+  const box = el("div", { className: "leaflet-bar cache-panel", tabIndex: -1 }, [
+    head,
+    el("div", { className: "hint", textContent: f.hint }),
+    ...(pick ? [el("label", {}, [el("span", { textContent: f.source_label }), pick])] : []),
+    el("label", { className: "check" }, [showOverlay, el("span", { textContent: f.overlay })]),
+    legend,
+    visible,
+    el("div", { className: "buttons" }, [bFetch, bRefetch, bDelete, bStop]),
+    confirmBox,
+    err,
+    note,
+    el("div", { className: "actions" }, [button(f.close, close)]),
+  ]);
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", f.title);
+  box.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") { ev.stopPropagation(); close(); }
+  });
+  L.DomEvent.disableClickPropagation(box);
+  L.DomEvent.disableScrollPropagation(box);
+  const ctl = L.control({ position: "bottomleft" });
+  ctl.onAdd = () => box;
+  ctl.addTo(map);
+  cachePanel = box;
+  if (pick) pick.addEventListener("change", () => { clear(); refresh(); });
+  showOverlay.addEventListener("change", refresh);
+  map.on("moveend", refresh);
+  refresh();
+  watch();                                         // 閉じている間に走っていた・終わっていた取得
+  box.focus();
+}
+
 // ---- 「設定…」の枠・メニューの項目の枠（I-257・I-268） ------------------------------
 // ☰ の項目のうち、確かめてから進むもの（キャッシュの削除・診断）と結果の 1 文（読込・更新の確認・
 // バージョン情報）は `#task` の枠に出す＝見出しは押した項目の字。「設定…」の枠は通信と訳のひな形だけ。
@@ -1613,6 +1794,7 @@ function buildSettings(st) {
       { text: L.load_sim, run: () => loadFile(L.load_sim, "/api/settings/load_sim") },
       { text: L.load_app, run: () => loadFile(L.load_app, "/api/settings/load_app") },
       "sep",
+      { text: L.map_cache, run: () => openMapCache(L.map_cache) },
       { text: L.delete_cache, run: () => askDelete(L.delete_cache) },
     ] },
     { text: L.view, sub: [

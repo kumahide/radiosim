@@ -137,6 +137,25 @@ body {
   border: 1px solid var(--line); border-radius: 3px; }
 .basemap-switch .err { color: var(--err); font-size: 12px; max-width: 220px; white-space: pre-line; }
 .basemap-switch .err:empty { display: none; }
+/* 「地図のキャッシュ」の枠（I-267）＝地図の左下のモードレスの枠。幅は固定（1 文が出ても揺れない） */
+.cache-panel { background: var(--bg); color: var(--fg); padding: 10px 12px; width: min(340px, calc(100vw - 60px));
+  font-size: 12px; }
+.cache-panel h3 { margin: 0 0 6px; font-size: 14px; }
+.cache-panel .hint { color: var(--muted); }
+.cache-panel label { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+.cache-panel select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 3px; }
+.cache-panel .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 6px 22px; }
+.cache-panel .legend > span { display: inline-flex; align-items: center; gap: 4px; }
+.cache-panel .legend i { width: 12px; height: 12px; border: 1px solid var(--line); }
+.cache-panel .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cache-panel .confirm { margin-top: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; }
+.cache-panel .confirm .msg { white-space: pre-line; }
+.cache-panel .actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.cache-panel .err { color: var(--err); white-space: pre-line; }
+.cache-panel .note { white-space: pre-line; }
+.cache-panel [hidden] { display: none; }
+.cache-panel .err:not(:empty), .cache-panel .note:not(:empty) { margin-top: 6px; }
 /* 起動時の知らせ（I-256）＝帯の下・1 件 1 行・閉じられる */
 #notices:empty { display: none; }
 #notices > div { display: flex; gap: 8px; align-items: baseline; padding: 4px 16px;

@@ -27,6 +27,13 @@ webui/server.py
     POST /api/lang_template      … 訳のひな形を `USER_LANG_DIR` へ書いてフォルダを開く `{"message"}`
     POST /api/cache/breakdown    … 全キャッシュ削除の確認の中身（ソースが 2 つ以上なら選ばせる）
     POST /api/cache/delete       … `{"sources": [ID…] | null, "basemap": 真偽}` `{"message"}`
+    POST /api/cache/form         … 「地図のキャッシュ」の枠（I-267・`webui/map_cache.py`）の字・ソース・色
+    POST /api/cache/overlay      … `{"bounds", "zoom", "source"}`＝見えている範囲の取得済みのセルと外周
+    POST /api/cache/ask          … `{"action", "bounds", "source"}`＝確かめの 1 文（上限を超えたら 422）
+    POST /api/cache/start        … 取得・取り直しを背景で始める（走っている間の 2 本目は 409）
+    POST /api/cache/progress     … 進み具合（終わった 1 文は 1 度だけ）
+    POST /api/cache/cancel       … 取得を取り消す
+    POST /api/cache/delete_area  … 見えている範囲の取得済みを消す（取得の最中は 409）
     POST /api/help/docs          … 説明書を開く（`webui/docs.py`・無ければ 422＋画面の 1 文）
     POST /api/help/check_updates … 更新の確認 `{"message"}`（答えを得られなければ 422）
     POST /api/help/diagnostics   … 診断パッケージの小区画の中身（字・項目・結果の一覧・名前）
@@ -71,6 +78,7 @@ from core import version
 from webui import docs as docs_mod
 from webui import exports
 from webui import files as files_mod
+from webui import map_cache
 from webui import project_io
 from webui import settings as settings_mod
 from webui import sheets as sheets_mod
@@ -363,6 +371,8 @@ class WebServer:
         #: アプリの設定（`config.load_config()` の写し）＝「設定」の枠が書き換えて保存する
         self.app_cfg: dict[str, str] = app_cfg if app_cfg is not None else {}
         self._settings_lock = threading.Lock()
+        #: 「地図のキャッシュ」の枠の背景の取得（I-267）＝走るのはいつも 1 本
+        self.cache_job = map_cache.CacheJob()
         lis = listener or Listener()
         self.token = lis.token
         self.basemap = basemap
@@ -493,6 +503,8 @@ class WebServer:
                 if not (ids is None or (isinstance(ids, list) and all(isinstance(i, str) for i in ids))):
                     return 400, {"error": "bad body"}
                 return 200, {"message": files_mod.cache_delete(ids, bool(body.get("basemap", True)))}
+            if path in _CACHE_PATHS:
+                return 200, _CACHE_PATHS[path](self, body)
             if path == "/api/help/docs":
                 docs_mod.open_docs(self.opener)
                 return 200, {"message": ""}
@@ -506,11 +518,24 @@ class WebServer:
                 return support.diagnostics_zip(body.get("facts"), body.get("results"))
         except files_mod.FileError as e:
             return 422, {"message": str(e)}
+        except map_cache.CacheRequestError as e:
+            return e.code, e.body
         return 404, {"error": "not found"}
 
 
+#: 「地図のキャッシュ」の枠の口（I-267・`webui/map_cache.py`）。
+_CACHE_PATHS: "dict[str, Callable[[WebServer, dict[str, Any]], dict[str, Any]]]" = {
+    "/api/cache/form": lambda app, body: map_cache.form(),
+    "/api/cache/overlay": lambda app, body: map_cache.overlay(body),
+    "/api/cache/ask": lambda app, body: map_cache.ask(body),
+    "/api/cache/start": lambda app, body: app.cache_job.start(body),
+    "/api/cache/progress": lambda app, body: app.cache_job.progress(),
+    "/api/cache/cancel": lambda app, body: app.cache_job.cancel(),
+    "/api/cache/delete_area": lambda app, body: app.cache_job.delete(body),
+}
+
 #: `file_action` が受ける口。
-_FILE_PATHS = frozenset({"/api/settings/load_sim", "/api/settings/load_app",
+_FILE_PATHS = frozenset({*_CACHE_PATHS, "/api/settings/load_sim", "/api/settings/load_app",
                          "/api/lang_template", "/api/cache/breakdown", "/api/cache/delete",
                          "/api/help/docs", "/api/help/check_updates", "/api/help/diagnostics",
                          "/api/help/diagnostics/zip"})
