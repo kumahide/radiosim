@@ -144,6 +144,64 @@ function showHeadline(h) {
   }
   showBandExtras();
   showRowReadouts();
+  showLink();
+}
+
+// ---- 画面と計算の処理のつながり（B-388） -----------------------------------------
+// 不変条件「画面の判定はいま画面に出ている入力から計算したもの。そうでない間は『計算中』か『不明』」。
+// 受け取り（`poll`）が落ちている間・入力が届いていない間は、帯を「不明」と理由の 1 文にし、
+// 表・断面図・内訳を薄くする（前の結果のまま有効に見せない）。届かなかった入力は 2 秒ごとに送り直す。
+const RETRY_MS = 2000;
+const link = { recv: false, send: "" };    // send＝"" | "down" | 断られた理由の 1 文
+
+function linkReason() {
+  const join = (a, b) => (/。$/.test(a) ? a + b : `${a} ${b}`);   // 日本語の文の間に空白を入れない
+  if (link.recv) return join(labels.link_down || "", labels.link_stale || "");
+  if (link.send === "down") return join(labels.link_unsent || "", labels.link_stale || "");
+  return link.send;
+}
+
+function setLink(kind, value) {
+  if (link[kind] === value) return;
+  link[kind] = value;
+  if (headline) showHeadline(headline);    // 戻ったら今の見出しで描き直す・落ちたら上書きする
+}
+
+// 帯を描いた最後に上書きする（送りだけ落ちている間も `poll` の成功で帯が戻らないように）
+function showLink() {
+  const why = linkReason();
+  document.getElementById("band").dataset.link = why ? "lost" : "";
+  if (!why) return;
+  const band = document.getElementById("band");
+  band.dataset.kind = "link";
+  band.dataset.word = "";
+  document.getElementById("band-word").textContent = labels.link_word || "";
+  document.getElementById("band-detail").textContent = why;
+  for (const id of ["band-range", "band-flipped", "band-notes"]) document.getElementById(id).textContent = "";
+  showBandScope([]);
+  for (const id of ["sheet", "profile", "budget", "distance"]) document.getElementById(id).dataset.stale = "1";
+  drawSheetLines();
+}
+
+// サーバーへの POST＝つながらなければ `ok: false` と「つながっていません」の 1 文を返す応答の代わり
+// （呼び手はいつもの `!r.ok` の道で 1 文を出す＝ブラウザの英語の例外を画面に出さない）
+async function post(url, body) {
+  try {
+    return await fetch(url, { method: "POST", headers: HEAD, body: JSON.stringify(body || {}) });
+  } catch (e) {
+    const message = labels.link_down || String(e);
+    return { ok: false, status: 0, json: async () => ({ message, error: message }) };
+  }
+}
+
+// 入力を送る＝"ok"・"down"（届かない＝呼び手が送り直す）・"rejected"（断られた＝理由を帯に出し、送り直さない）
+async function sendInputs(body) {
+  const r = await post("/api/inputs", body);
+  if (r.ok) { setLink("send", ""); return "ok"; }
+  if (r.status === 0 || r.status >= 500) { setLink("send", "down"); return "down"; }
+  const d = await r.json().catch(() => ({}));
+  setLink("send", fmt(labels.link_rejected || "", { why: d.message || d.error || String(r.status) }));
+  return "rejected";
 }
 
 // 帯の判定の事情＝余裕度の幅・裏返る前提・0 m の点数（字はサーバーが帳票と同じ形で作る）と計算方式。
@@ -726,14 +784,21 @@ async function flushSheet() {
   dirty.clear();
   inflight++;
   try {
-    await postInputs({ sheets: body });
+    // 届かなければ面を送りかけへ戻して送り直す（今の写しを送る＝待つ間の打ち直しも載る・B-388）
+    if (await sendInputs({ sheets: body }) === "down") Object.keys(body).forEach((name) => dirty.add(name));
   } finally {
     inflight--;
   }
+  if (dirty.size && !sheetTimer) sheetTimer = setTimeout(flushSheet, RETRY_MS);
 }
 
-function postInputs(body) {
-  return fetch("/api/inputs", { method: "POST", headers: HEAD, body: JSON.stringify(body) });
+// 面の切り替えを送る＝届くまで送り直す（その間はポーリングの古い面で戻さない）
+function sendWorkspace(key) {
+  wsPending++;
+  sendInputs({ workspace: key }).then((got) => {
+    if (got !== "down" || key !== workspace) { wsPending--; return; }
+    setTimeout(() => { wsPending--; if (key === workspace) sendWorkspace(key); }, RETRY_MS);
+  });
 }
 
 function sheetBusy() {
@@ -758,8 +823,7 @@ function buildTabs() {
     const b = button(w.label, () => {
       if (w.key === workspace) return;
       setWorkspace(w.key);
-      wsPending++;                         // 送り終えるまでポーリングの古い面で戻さない
-      postInputs({ workspace: w.key }).finally(() => { wsPending--; });
+      sendWorkspace(w.key);                // 送り終えるまでポーリングの古い面で戻さない
     });
     b.setAttribute("role", "tab");
     b.dataset.ws = w.key;
@@ -843,7 +907,7 @@ async function importCsv(file) {
   const note = document.getElementById("sheet-note");
   note.className = "";
   note.textContent = "";
-  const r = await fetch("/api/batch_csv", { method: "POST", headers: HEAD, body: JSON.stringify({ text: await file.text() }) });
+  const r = await post("/api/batch_csv", { text: await file.text() });
   if (!r.ok) {
     const e = await r.json().catch(() => ({}));
     note.textContent = e.message || e.error || String(r.status);   // 見出しの誤りは表の上に出す
@@ -1144,8 +1208,19 @@ async function fetchRowProfile(h) {
   const key = `${h.version}:${selected}`;
   if (profileFor === key) return;
   profileFor = key;
-  const r = await fetch(`/api/profile?v=${h.version}&item=${selected}`, { headers: HEAD });
+  let r;
+  try {
+    r = await fetch(`/api/profile?v=${h.version}&item=${selected}`, { headers: HEAD });
+  } catch (e) {
+    r = { ok: false, status: 0 };
+  }
   if (profileFor !== key) return;                         // 待つ間に選び直した
+  if (r.status === 0 || r.status >= 500) {
+    // 届かない＝取れなかった印を消して 2 秒後に取り直す（同じ版のまま取り直さないことが無いように・B-388）
+    profileFor = null;
+    setTimeout(() => { if (headline === h) fetchRowProfile(h); }, RETRY_MS);
+    return;
+  }
   profile = r.ok ? (await r.json()).profile : null;
   document.getElementById("profile").dataset.stale = headline.version === h.version ? "" : "1";
   drawProfile();
@@ -1182,7 +1257,10 @@ async function flush() {
   timer = null;
   const changes = Object.assign({}, pending);
   Object.keys(pending).forEach((k) => delete pending[k]);
-  await fetch("/api/inputs", { method: "POST", headers: HEAD, body: JSON.stringify({ changes }) });
+  if (await sendInputs({ changes }) !== "down") return;
+  // 届かなければ送りかけへ戻す（待つ間に打ち直した値は上書きしない）・2 秒後に送り直す（B-388）
+  Object.keys(changes).forEach((k) => { if (!(k in pending)) pending[k] = changes[k]; });
+  if (!timer) timer = setTimeout(flush, RETRY_MS);
 }
 
 function onEdit(ev) {
@@ -1238,8 +1316,12 @@ async function saveTextFile(data, name, types, mime, onError) {
 async function saveProject() {
   projNote("");
   await flushAll();
-  const r = await fetch("/api/project/save", { method: "POST", headers: HEAD, body: "{}" });
-  if (!r.ok) { projNote(String(r.status), true); return; }
+  const r = await post("/api/project/save");
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    projNote(e.message || e.error || String(r.status), true);
+    return;
+  }
   const d = await r.json();
   const warnings = d.warnings || [];
   const write = async () => {
@@ -1267,7 +1349,7 @@ const KML_TYPES = [{ description: "KML", accept: { "application/vnd.google-earth
 async function saveSheetFile(url, types, mime, body) {
   projNote("");
   await flushAll();
-  const r = await fetch(url, { method: "POST", headers: HEAD, body: JSON.stringify(body || {}) });
+  const r = await post(url, body);
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { projNote(d.message || d.error || String(r.status), true); return; }
   const name = await saveTextFile(d.text, d.name, types, mime);
@@ -1293,8 +1375,7 @@ async function saveMapPng() {
   projNote("");
   await flushAll();
   // 選んだ件を渡す＝条件探索の 1 本を画面と同じ語で描く（B-391）
-  const r = await fetch("/api/image/map", { method: "POST", headers: HEAD,
-    body: JSON.stringify(selected !== null ? { item: selected } : {}) });
+  const r = await post("/api/image/map", selected !== null ? { item: selected } : {});
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { projNote(d.message || d.error || String(r.status), true); return; }
   const bytes = Uint8Array.from(atob(d.png), (c) => c.charCodeAt(0));
@@ -1373,7 +1454,7 @@ async function openProjectText(text) {
   Object.keys(pending).forEach((k) => delete pending[k]);
   if (sheetTimer) { clearTimeout(sheetTimer); sheetTimer = null; }
   dirty.clear();
-  const r = await fetch("/api/project/open", { method: "POST", headers: HEAD, body: JSON.stringify({ text }) });
+  const r = await post("/api/project/open", { text });
   if (!r.ok) {
     const e = await r.json().catch(() => ({}));
     projNote(e.message || e.error || String(r.status), true);
@@ -1478,7 +1559,7 @@ let cachePanel = null;                     // 開いている枠の外箱
 let cacheOpening = false;
 
 async function cachePost(url, body) {
-  const r = await fetch(url, { method: "POST", headers: HEAD, body: JSON.stringify(body || {}) });
+  const r = await post(url, body);
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.message || d.error || String(r.status));
   return d;
@@ -1685,7 +1766,7 @@ function buildSettings(st) {
   const send = async (key, value, fail) => {
     err.textContent = "";
     try {
-      const r = await fetch("/api/settings", { method: "POST", headers: HEAD, body: JSON.stringify({ key, value }) });
+      const r = await post("/api/settings", { key, value });
       const body = await r.json();
       if (!r.ok) throw new Error(body.error || String(r.status));
       if (body.reload) {
@@ -1722,7 +1803,7 @@ function buildSettings(st) {
   // メニューの項目の口＝結果の 1 文と失敗は `#task` の枠に（見出しは押した項目の字）
   const call = async (title, url, body) => {
     try {
-      const r = await fetch(url, { method: "POST", headers: HEAD, body: JSON.stringify(body || {}) });
+      const r = await post(url, body);
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.message || d.error || String(r.status));
       return d;
@@ -1823,7 +1904,7 @@ function buildSettings(st) {
     err.textContent = "";
     note.textContent = "";
     try {
-      const r = await fetch("/api/lang_template", { method: "POST", headers: HEAD, body: "{}" });
+      const r = await post("/api/lang_template");
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.message || d.error || String(r.status));
       note.textContent = d.message || "";
@@ -2083,7 +2164,8 @@ function showNotices(list) {
 async function poll() {
   for (;;) {
     try {
-      const r = await fetch(`/api/state?after=${revision}`, { headers: HEAD });
+      // サーバーは 20 秒で返す＝30 秒返らなければ固まったと見なす（黙って待ち続けない・B-388）
+      const r = await fetch(`/api/state?after=${revision}`, { headers: HEAD, signal: AbortSignal.timeout(30000) });
       if (!r.ok) throw new Error(String(r.status));
       const s = await r.json();
       if (s.labels) {
@@ -2106,8 +2188,10 @@ async function poll() {
       if (!wsPending) setWorkspace(s.workspace || "batch");
       showInputs(s.inputs);
       calcProfile = s.calc_profile || null;
+      link.recv = false;                   // 帯はすぐ下の `showHeadline` で描く
       showHeadline(s.headline);
     } catch (e) {
+      setLink("recv", true);               // 黙って待たない＝帯を「不明」にして 1 秒ごとにつなぎ直す（B-388）
       await new Promise((ok) => setTimeout(ok, 1000));
     }
   }

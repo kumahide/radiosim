@@ -59,6 +59,8 @@ body {
 #band[data-word="REVIEW"] #band-word { background: var(--review); }
 #band[data-word="ERROR"] #band-word { background: var(--err); }
 #band[data-kind="terrain"] #band-word, #band[data-kind="error"] #band-word { background: var(--err); }
+/* 計算の処理とつながっていない間（B-388）＝判定の色でなく「待ち」の色の「不明」 */
+#band[data-kind="link"] #band-word { background: var(--wait); }
 #band { flex-wrap: wrap; row-gap: 4px; }
 #band-detail { color: var(--fg); font-variant-numeric: tabular-nums; display: flex; gap: 6px; }
 /* 語ごとの件数の札＝1 件以上は判定の色で塗る・0 件は枠だけ（4 語とも必ず出す） */

@@ -687,6 +687,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_distance":       "Distance",
         "webui_no_terrain":     "No terrain",
         "webui_error":          "Could not calculate",
+        "webui_link_word":      "Unknown",
+        "webui_link_down":      "The screen has lost its connection to the calculation process.",
+        "webui_link_stale":     "The table and profile show the previous result. If this does not clear, restart the app.",
+        "webui_link_unsent":    "Your input has not reached the calculation process. Retrying every 2 seconds.",
+        "webui_link_rejected":  "The input was not accepted: {why}",
         "webui_profile_later":  "The terrain profile will appear here.",
         "webui_no_edge":        "Microsoft Edge was not found. The new screen opens in Edge.",
         "webui_update_available": "A new version is available (current: {cur}, new: {new}).\n"
@@ -1395,6 +1400,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_distance":       "距離",
         "webui_no_terrain":     "地形なし",
         "webui_error":          "計算できませんでした",
+        "webui_link_word":      "不明",
+        "webui_link_down":      "画面と計算の処理がつながっていません。",
+        "webui_link_stale":     "表と断面図は前の結果です。戻らなければアプリを起動し直してください。",
+        "webui_link_unsent":    "入力が計算の処理へ届いていません。2 秒ごとに送り直しています。",
+        "webui_link_rejected":  "入力を受け付けませんでした: {why}",
         "webui_profile_later":  "ここに地形の断面図が出ます。",
         "webui_no_edge":        "Microsoft Edge が見つかりません。新しい画面は Edge で開きます。",
         "webui_update_available": "新しい版があります（お使いの版: {cur}・新しい版: {new}）。\n"

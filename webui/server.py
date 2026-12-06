@@ -217,6 +217,12 @@ def labels() -> "dict[str, str]":
         "input": i18n.t("webui_input"),
         "terrain": i18n.t("webui_no_terrain"),
         "error": i18n.t("webui_error"),
+        # 計算の処理とのつながり（B-388）＝帯の語と理由の 1 文
+        "link_word": i18n.t("webui_link_word"),
+        "link_down": i18n.t("webui_link_down"),
+        "link_stale": i18n.t("webui_link_stale"),
+        "link_unsent": i18n.t("webui_link_unsent"),
+        "link_rejected": i18n.t("webui_link_rejected"),
         "profile_later": i18n.t("webui_profile_later"),
         # 判定の帯（語の横の数・前提を振った幅）
         "margin": i18n.t("pl_act_margin"),
