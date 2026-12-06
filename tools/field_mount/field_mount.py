@@ -7,7 +7,7 @@
 field_mount_drawing.svg（寸法の入った図・断面はモデルを切って描く）。
 はめ合いの検査＝相手の部品を箱で包んだ形とモデルの重なりの体積を数え、0 でなければ止める。
 
-座標＝原点は 5/8 の棒の軸と台座の上面の交点。台座の上面＝ARP の面＝箱の背面が載る面。
+座標＝原点は 5/8 のボルトの軸と台座の上面の交点。台座の上面＝ARP の面＝箱の背面が載る面。
 x＝GNSS→箱（素子）の向き・z＝上・y＝右手系（-y の側にクイックシューのレバー）。単位は mm。
 """
 
@@ -33,11 +33,16 @@ TNC_X = -35.35            # TNC の中心（脚の外・下向き）＝実測 E 
 TNC_TIP_Z = 8.5           # TNC の先端は ARP の面の約 8.5 上（高さは図の画素・z 0 より上は実物で確認＝受け口の胴 Φ18.5 は溝 17 に入らない）
 TNC_PLUG_R = 7.25         # ケーブル側の TNC プラグ（真っすぐ）のいちばん太い所 Φ14.5（実測）
 ROD_R = 15.875 / 2        # 5/8-11UNC
-ROD_IN_ANT = 14.0         # アンテナの穴は深さ 16±0.5・底に空気抜き＝14 で止める
-ROD_L = 50.0              # 5/8-11 全ねじの長さ
-JAM_AF = 23.8             # 5/8-11 薄型（ジャム）ナット 二面幅 15/16"（上の留めとノブの中に 1 個ずつ）
-JAM_AC = 27.5             # 同 対角
-JAM_H = 9.53              # 同 厚さ 3/8"
+ROD_IN_ANT = 14.0         # アンテナの穴は深さ 16±0.5・底に空気抜き＝入れるのは 14 まで
+ROD_IN_ANT_MIN = 8.0      # アンテナに掛かる長さの下限（山 2.31 の 3.5 山）
+# 5/8 の留め＝六角ボルト 5/8-11×1-1/4（モノタロウ G-5 鉄 42244133）を下から差し、頭をノブの六角の穴に接着する
+# （2026-12-06 経営者「ボルト案で進める」＝全ねじと薄ナットは国内で手に入らない・ノブを回すとボルトがアンテナへ進む）
+BOLT_L = 31.75            # 首下 1-1/4"（ねじ部 1-5/8" ＞ 首下＝全ねじ）
+BOLT_HEAD_AF = 23.5       # 頭 二面幅（販売店の表記）
+BOLT_HEAD_H = 10.0        # 頭 高さ（同）
+# 座ぐりとノブの六角の穴は薄ナット（15/16"・厚 3/8"）の寸法で作って発注済み（2026-12-06）＝値を変えると発注した形とずれる
+JAM_AF = 23.8             # ノブの六角の穴の元の寸法（二面幅 15/16"）
+JAM_H = 9.53              # ノブの六角の穴の深さ（厚 3/8"）
 QR_X = (28.35, 81.65)     # クイックシューの板 200PL-14＝53.3（x）×37.5（y）（実測）×厚 10（販売店の表記）・中心 x 55
 QR_HW = 18.75
 QR_SCREW_UP = 4.7         # 板の 1/4 ねじの突き出し（実測）
@@ -55,7 +60,7 @@ USB_PLUG = (12.0, 6.8)    # UGREEN の USB-C の胴（実測）
 # ---- 台座 -----------------------------------------------------------------------------------
 T = 8.0                   # 板の厚さ（上面 z=0）
 X0, X1 = -50.0, 139.0     # 長さ
-BOSS_R, BOSS_H = 22.0, 8.0          # 棒のまわりの下への膨らみ（板の下面から）
+BOSS_R, BOSS_H = 22.0, 8.0          # ボルトのまわりの下への膨らみ（板の下面から）
 ROD_HOLE_D = 16.6        # すきま片側 0.36（MJF の誤差 ±0.3 を越える）
 JAM_POCKET_D, JAM_POCKET_H = 29.0, 11.0
 TNC_SLOT_HW, TNC_SLOT_END = 8.5, -32.0   # TNC の逃げ＝幅 17・丸い端の中心 x
@@ -80,7 +85,8 @@ TIE_GNSS = (-44.0, 12.5)
 KNOB_D = 44.0             # ＝膨らみの径（面がそのまま座金になる）
 KNOB_FLOOR = 4.0          # ナットと膨らみの間の肉
 KNOB_H = KNOB_FLOOR + JAM_H
-KNOB_NUT_AF = JAM_AF + 0.6          # 六角の穴（下から・ナットは接着）
+KNOB_NUT_AF = JAM_AF + 0.6          # 六角の穴（下から・ボルトの頭を接着）
+HEAD_TOP = -T - BOSS_H - KNOB_FLOOR  # ボルトの頭の上面＝六角の穴の天井
 KNOB_GRIPS, KNOB_GRIP_R, KNOB_GRIP_RC = 12, 3.0, KNOB_D / 2 + 1.5   # 指のくぼみ（深さ 1.5）
 FINGER_MIN = 5.0          # ノブと受け台の間に要る指の幅
 
@@ -189,8 +195,8 @@ def envelopes() -> list[tuple[str, Manifold]]:
         ("TNC プラグ（中心 r 32〜41.5 のどこでも）",
          cyl(TNC_X, 0, TNC_PLUG_R, -45, TNC_TIP_Z) + cyl(-32, 0, TNC_PLUG_R, -45, TNC_TIP_Z)
          + cyl(-41.5, 0, TNC_PLUG_R, -45, TNC_TIP_Z)),
-        ("5/8 の棒", cyl(0, 0, ROD_R, -40, 0)),
-        ("5/8 の薄ナット", cyl(0, 0, JAM_AC / 2, -JAM_H, 0)),
+        ("5/8 のボルトの胴", cyl(0, 0, ROD_R, HEAD_TOP, 0)),
+        ("5/8 のボルトの頭", hexagon(0, 0, BOLT_HEAD_AF, HEAD_TOP - BOLT_HEAD_H, HEAD_TOP)),
         ("クイックシューの板", block(QR_X[0], QR_X[1], -QR_HW, QR_HW, -T - 10, -T)),
         ("板の 1/4 ねじ", cyl(QR_CX, 0, 3.2, -T, -T + QR_SCREW_UP)),
         ("1/4-20 ナット", hexagon(QR_CX, 0, NUT14_AF, -T + NUT14_FLOOR, -T + NUT14_FLOOR + NUT14_H)),
@@ -234,10 +240,16 @@ def check(m: Manifold, knob: Manifold) -> list[str]:
     out.append(f"  {'OK' if finger >= FINGER_MIN else '足りない'}  ノブと受け台の間 {finger:.1f}（{FINGER_MIN:g} 以上）")
     if finger < FINGER_MIN:
         bad.append("ノブと受け台の間")
-    stick = ROD_L - ROD_IN_ANT - (T + BOSS_H) - KNOB_H
-    out.append(f"  {'OK' if stick >= 1.0 else '足りない'}  棒がノブのナットを抜ける長さ {stick:.1f}（1.0 以上）")
-    if stick < 1.0:
-        bad.append("棒の長さ")
+    into = BOLT_L + HEAD_TOP
+    ok = ROD_IN_ANT_MIN <= into <= ROD_IN_ANT
+    out.append(f"  {'OK' if ok else '外れる'}  ボルトがアンテナに入る長さ {into:.2f}（{ROD_IN_ANT_MIN:g}〜{ROD_IN_ANT:g}）")
+    if not ok:
+        bad.append("ボルトの長さ")
+    gap = (KNOB_NUT_AF - BOLT_HEAD_AF) / 2
+    out.append(f"  {'OK' if gap >= 0.2 else '入らない'}  ボルトの頭とノブの六角の穴のすきま 片側 {gap:.2f}（0.2 以上）"
+               f"・頭は下へ {BOLT_HEAD_H - JAM_H:.2f} 出る")
+    if gap < 0.2:
+        bad.append("ボルトの頭")
     if bad:
         raise SystemExit("はめ合いの検査で止めた: " + "・".join(bad) + "\n" + "\n".join(out))
     return out
@@ -369,7 +381,7 @@ def drawing(m: Manifold, mass_g: float, knob_g: float, checks: list[str]) -> str
     sh = Sheet()
     sh.el.append('<rect class="frame" x="5" y="5" width="410" height="287"/>')
     sh.text(12, 14, "RadioSim Field 台座（GNSS JCA228F＋箱 EXPE7-4-6 縦置き・クイックシュー 200PL-14）", "h")
-    sh.text(12, 19.5, "尺度 1:1（A3 横で 100% 印刷すると実物大）・単位 mm・原点＝5/8 の棒の軸 × 台座の上面（＝ARP の面＝箱の背面が載る面）"
+    sh.text(12, 19.5, "尺度 1:1（A3 横で 100% 印刷すると実物大）・単位 mm・原点＝5/8 のボルトの軸 × 台座の上面（＝ARP の面＝箱の背面が載る面）"
             "・x＝GNSS→箱の向き", "t")
 
     # 平面図
@@ -473,7 +485,8 @@ def drawing(m: Manifold, mass_g: float, knob_g: float, checks: list[str]) -> str
          (55, GNSS_TOP_Z), (-55, GNSS_TOP_Z), (-GNSS_RIM_R, 52), (-GNSS_RIM_R, GNSS_RIM_Z), (-GNSS_FOOT_R, 25)]
     sh.path(el, [np.array(g)], "ghost")
     sh.rect(el, TNC_X - TNC_PLUG_R, TNC_X + TNC_PLUG_R, -30, TNC_TIP_Z, "ghost")
-    sh.rect(el, -ROD_R, ROD_R, ROD_IN_ANT - ROD_L, ROD_IN_ANT, "ghost")
+    sh.rect(el, -ROD_R, ROD_R, HEAD_TOP, HEAD_TOP + BOLT_L, "ghost")
+    sh.rect(el, -BOLT_HEAD_AF / 2, BOLT_HEAD_AF / 2, HEAD_TOP - BOLT_HEAD_H, HEAD_TOP, "ghost")
     sh.rect(el, -KNOB_D / 2, KNOB_D / 2, -T - BOSS_H - KNOB_H, -T - BOSS_H, "ghost")
     sh.rect(el, *QR_X, -T - 10, -T, "ghost")
     sh.rect(el, QR_X[0], QR_X[1], -T - 10 - CLAMP_DOWN, -T - 10, "ghost")
@@ -484,7 +497,7 @@ def drawing(m: Manifold, mass_g: float, knob_g: float, checks: list[str]) -> str
     sh.line(*el.p(X0 - 4, 0), *el.p(X1 + 6, 0), "cl")
     sh.text(el.p(X1 + 7, 0)[0], el.p(0, 0)[1] + 0.8, "z=0", "d")
     for (u, v, s, a) in [(0, GNSS_TOP_Z + 3, "JCA228F（略形）", "middle"), (xb, BOX_H + 24, "素子（真上・z は机で 1 回測る）", "middle"),
-                         (TNC_X - 10, -27, "TNC", "end"), (0, -T - BOSS_H - 27, f"5/8-11 の棒 {ROD_L:g}・ノブ", "middle"),
+                         (TNC_X - 10, -27, "TNC", "end"), (0, -T - BOSS_H - 27, "5/8-11×1-1/4 のボルト・ノブ", "middle"),
                          (QR_X[1] + 3, -T - 8, "200PL-14", "start"), (xb, 30, "箱", "middle")]:
         x, y = el.p(u, v)
         sh.text(x, y, s, "gtxt", anchor=a)
@@ -495,7 +508,7 @@ def drawing(m: Manifold, mass_g: float, knob_g: float, checks: list[str]) -> str
     nx, ny = 250, 176
     lines = [
         ("h2", "番号の中身"),
-        ("n", f"① 5/8-11 の棒の穴 Φ{ROD_HOLE_D:g} 貫通。上から薄ナットの座ぐり Φ{JAM_POCKET_D:g}・深さ {JAM_POCKET_H:g}"),
+        ("n", f"① 5/8-11 のボルトの穴 Φ{ROD_HOLE_D:g} 貫通。上から座ぐり Φ{JAM_POCKET_D:g}・深さ {JAM_POCKET_H:g}（空き）"),
         ("n", f"② TNC の逃げ 幅 {2 * TNC_SLOT_HW:g}（プラグ Φ{2 * TNC_PLUG_R:g}・中心 r 32〜41.5 で入る・実測 r {-TNC_X:g}）"),
         ("n", "③ GNSS ケーブルの結束穴 2×4.5（2 個）"),
         ("n", f"④ 三脚の 1/4-20：穴 Φ{TRIPOD_HOLE_D:g}・上から六角ナット（二面幅 {NUT14_POCKET_AF:g}）"),
@@ -508,10 +521,10 @@ def drawing(m: Manifold, mass_g: float, knob_g: float, checks: list[str]) -> str
         ("n", "⑪ 向きの矢印（両側面の刻み 0.8）＝GNSS→箱"),
         ("h2", "作り方と部品"),
         ("n", f"JLC3DP・MJF PA12（素地）・台座 約 {mass_g:.0f} g＋ノブ 約 {knob_g:.0f} g を 2 組"),
-        ("n", f"5/8-11 全ねじ {ROD_L:g}（14 をアンテナへ・薄ナットで締めて留める）"),
-        ("n", f"ノブ Φ{KNOB_D:g}・厚 {KNOB_H:g}＝下から締めて引き付ける（座金は要らない）"),
-        ("n", f"  下から六角の穴 二面幅 {KNOB_NUT_AF:g}・深さ {JAM_H:g} に薄ナットを接着"),
-        ("n", "5/8-11 薄ナットは 1 組に 2 個（留めとノブ）"),
+        ("n", f"5/8-11×1-1/4 六角ボルト 1（下から差す・アンテナへ {BOLT_L + HEAD_TOP:.2f} 入る）"),
+        ("n", f"ノブ Φ{KNOB_D:g}・厚 {KNOB_H:g}＝回すとボルトがアンテナへ進んで引き付ける"),
+        ("n", f"  下から六角の穴 二面幅 {KNOB_NUT_AF:g}・深さ {JAM_H:g} にボルトの頭を接着"),
+        ("n", "上面の座ぐり①は使わない（空のまま）"),
         ("n", "1/4-20 六角ナット 1・M3 ローレットつまみねじ×10 と M3 ナット 各 2"),
         ("h2", "はめ合いの自動検査（モデルとの重なり）"),
     ] + wrap_checks(checks)
