@@ -253,6 +253,11 @@ def labels() -> "dict[str, str]":
         "band_all_scenario": i18n.t("webui_band_all_scenario"),
         "band_all_multihop": i18n.t("webui_band_all_multihop"),
         "profile_selected": i18n.t("webui_profile_selected"),
+        # 画面の大きさ・キーボード・読み上げ（I-260）
+        "split_lower": i18n.t("webui_split_lower"),
+        "split_sheet": i18n.t("webui_split_sheet"),
+        "cell_label": i18n.t("webui_cell_label"),
+        "profile_alt": i18n.t("webui_profile_alt"),
         "add_row": i18n.t("btn_add_row"),
         "del_row": i18n.t("menu_del"),
         "del_target": i18n.t("webui_del_target"),  # 削除のボタンが消す対象を名乗る（B-389）

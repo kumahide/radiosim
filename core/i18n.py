@@ -713,6 +713,13 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_band_all_scenario": "All conditions",
         "webui_band_all_multihop": "All sections",
         "webui_profile_selected": "Selected: {name}",
+        # 画面の大きさ・キーボード・読み上げ（I-260）
+        "webui_split_lower":    "Divider between the map and the table (drag or use the arrow keys)",
+        "webui_split_sheet":    "Divider between the table and the profile (drag or use the arrow keys)",
+        "webui_cell_label":     "{row}, {col}",
+        "webui_profile_alt":    "Terrain profile of {name} ({word}, {km} km): terrain, vegetation, line of "
+                                "sight and the first Fresnel zone. The values are in the {budget} and "
+                                "{distance} tables on the left.",
         "webui_save_csv":       "Save Results CSV",
         "webui_save_kml":       "Save KML",
         "webui_no_kml":         "KML is saved only from the multi-path sheet.",
@@ -1430,6 +1437,12 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_band_all_scenario": "全条件の集計",
         "webui_band_all_multihop": "全区間の集計",
         "webui_profile_selected": "選択中：{name}",
+        # 画面の大きさ・キーボード・読み上げ（I-260）
+        "webui_split_lower":    "地図と表の仕切り（つかんで動かすか、矢印キーで動かします）",
+        "webui_split_sheet":    "表と断面図の仕切り（つかんで動かすか、矢印キーで動かします）",
+        "webui_cell_label":     "{row}・{col}",
+        "webui_profile_alt":    "{name} の断面図（{word}・{km} km）。地形・植生・見通し線・第 1 フレネル"
+                                "ゾーンを描いた図です。数値は左の「{budget}」と「{distance}」の表にあります。",
         "webui_save_csv":       "結果の CSV を保存",
         "webui_save_kml":       "KML を保存",
         "webui_no_kml":         "KML は複数経路の面だけで保存できます。",

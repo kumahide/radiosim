@@ -22,6 +22,11 @@ function applyLabels() {
   document.querySelectorAll("[data-label]").forEach((el) => {
     el.textContent = labels[el.dataset.label] || "";
   });
+  // 字を持たない部品（仕切り＝I-260）は読み上げ名と、指したときの説明に
+  document.querySelectorAll("[data-aria]").forEach((el) => {
+    el.setAttribute("aria-label", labels[el.dataset.aria] || "");
+    el.title = labels[el.dataset.aria] || "";
+  });
 }
 
 // ---- 入力の列（サーバーの `form()` を並べる） ------------------------------
@@ -159,6 +164,19 @@ function showHeadline(h) {
   showBandExtras();
   showRowReadouts();
   showLink();
+  sayBand();
+}
+
+// 判定の読み上げ（I-260）＝帯の語が決まったとき（全件そろった・誤り・つながらない）だけ、帯の字を
+// 1 文にして `#band-say`（`aria-live`）へ。計算中と途中の件数の刻みは言わない・同じ文は繰り返さない
+function sayBand() {
+  const band = document.getElementById("band");
+  const kind = band.dataset.kind;
+  if (kind === "computing" || (kind === "sheet" && !band.dataset.word)) return;
+  const text = (id) => [...document.getElementById(id).childNodes].map((n) => n.textContent.trim()).filter(Boolean);
+  const say = [...text("band-all"), ...text("band-word"), ...text("band-detail")].join(" ");
+  const box = document.getElementById("band-say");
+  if (box.textContent !== say) box.textContent = say;
 }
 
 // ---- 画面と計算の処理のつながり（B-388） -----------------------------------------
@@ -568,10 +586,18 @@ function drawProfile() {
     // 選んだ行が ERROR なら、断面の代わりにその 1 文（表では行の `title` にしか出ない）
     const it = selected !== null ? sheetItems[selected] : null;
     const why = it && it.word === "ERROR" && it.message;
-    g.fillText((why || (pick ? labels.pick_row : labels.profile_later)) || "", w / 2, h / 2);
+    const say = (why || (pick ? labels.pick_row : labels.profile_later)) || "";
+    g.fillText(say, w / 2, h / 2);
+    canvas.setAttribute("aria-label", say);           // 絵の代わりの 1 文＝描いた字と同じ（I-260）
     return;
   }
   const p = profile;
+  // 絵の代わりの 1 文（I-260）＝選んだ行の名前・判定・距離と、数値の載っている左の表の名前
+  const shown = (selected !== null && sheetItems[selected]) || {};
+  canvas.setAttribute("aria-label", fmt(labels.profile_alt || "", {
+    name: shown.label || "", word: shown.word || "", km: ((p.rx[0] || 0) / 1000).toFixed(2),
+    budget: labels.budget || "", distance: labels.distance || "",
+  }));
   const xMax = p.rx[0] || 1;
   const [lo, hi] = profileExtent(p);
   const px = (d) => PAD.l + (d / xMax) * (w - PAD.l - PAD.r);
@@ -780,8 +806,9 @@ function td(child, cls) {
   return c;
 }
 
-function gridTable(heads) {
-  const table = el("table", { className: "grid" });
+// `pinned`＝先頭の 4 列（名前と結果の 3 列）を横に送っても左に残す表（I-260・`withResults` の表）
+function gridTable(heads, pinned) {
+  const table = el("table", { className: pinned ? "grid pinned" : "grid" });
   table.append(el("thead", {}, [el("tr", {}, heads.map((h) => el("th", { textContent: h || "" })))]));
   const body = el("tbody");
   table.append(body);
@@ -801,8 +828,72 @@ function itemRow(item, cells) {
   const results = ["word result", "num result", "num result"].map((c) => td(undefined, c));
   const tr = el("tr", {}, cells.slice(0, 1).concat(results, cells.slice(1)));
   tr.dataset.item = String(item);
-  tr.addEventListener("click", () => selectRow(item));
+  tr.tabIndex = -1;                        // 行そのものにも焦点が当たる（上下キーで選ぶ・I-260＝`markRows`）
+  // 押しても、Tab で行の欄に入っても選ぶ（キーボードでも断面図が追う・I-260）。同じ行なら選び直さない
+  const pick = () => { if (selected !== item) selectRow(item); };
+  tr.addEventListener("click", pick);
+  tr.addEventListener("focusin", pick);
   return tr;
+}
+
+// 選んだ行の印と、Tab で入る行（選んだ行・無ければ先頭の 1 行だけ＝行ごとに Tab を止めない・I-260）
+function markRows() {
+  const rows = [...document.querySelectorAll("#sheet-body tr[data-item]")];
+  const any = rows.some((tr) => Number(tr.dataset.item) === selected);
+  rows.forEach((tr, k) => {
+    const me = Number(tr.dataset.item) === selected;
+    tr.setAttribute("aria-selected", String(me));
+    tr.tabIndex = me || (!any && k === 0) ? 0 : -1;
+  });
+}
+
+// 上下キーで隣の行へ（I-260）＝行に焦点があれば行を、欄にあれば隣の行の同じ列の欄へ（焦点が入ると選ぶ）。
+// 選択式の欄は上下で値を替えるので動かさない
+function onSheetKey(ev) {
+  if ((ev.key !== "ArrowUp" && ev.key !== "ArrowDown") || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+  const t = ev.target;
+  const tr = t.closest && t.closest("tr[data-item]");
+  if (!tr || t.tagName === "SELECT") return;
+  const rows = [...tr.closest("table").querySelectorAll("tr[data-item]")];
+  const next = rows[rows.indexOf(tr) + (ev.key === "ArrowUp" ? -1 : 1)];
+  if (!next) return;
+  ev.preventDefault();
+  const cell = t === tr ? null : next.cells[t.closest("td").cellIndex];
+  const field = cell && cell.querySelector("input, select");
+  if (field) { field.focus(); return; }
+  selectRow(Number(next.dataset.item));
+  next.focus();
+}
+
+// 名前と結果の 3 列の左の位置＝見出しの幅を測って表の変数へ（`style.css` の `.grid.pinned`・I-260）
+function pinColumns() {
+  document.querySelectorAll("#sheet-body table.pinned").forEach((t) => {
+    const heads = t.tHead.rows[0].cells;
+    let x = 0;
+    for (let k = 1; k < 4 && k < heads.length; k++) {
+      x += heads[k - 1].getBoundingClientRect().width;
+      t.style.setProperty(`--pin${k}`, `${x}px`);
+    }
+  });
+}
+
+// 表の欄の読み上げ名＝「行名・列名」（I-260）。行名は先頭の欄の字（打つ欄ならその値・空なら行の番号）
+function labelRow(tr) {
+  const table = tr.closest("table");
+  const heads = [...table.tHead.rows[0].cells].map((th) => th.textContent);
+  const first = tr.cells[0];
+  const box = first && first.querySelector("input");
+  const k = [...tr.parentElement.rows].indexOf(tr);
+  const row = (box ? box.value.trim() : first ? first.textContent.trim() : "") || tr.dataset.fallback || String(k + 1);
+  [...tr.cells].forEach((c, i) => {
+    c.querySelectorAll("input, select").forEach((f) => {
+      f.setAttribute("aria-label", fmt(labels.cell_label || "{row} {col}", { row, col: heads[i] || "" }));
+    });
+  });
+}
+
+function labelCells() {
+  document.querySelectorAll("#sheet-body table.grid tbody tr").forEach(labelRow);
 }
 
 function markDirty(delay) {
@@ -902,6 +993,7 @@ function renderSheet() {
   // KML は複数経路だけ＝全件の `summary.kml` と、選んだ行の詳しい `path.kml`（I-263＝1 回線の面で
   // 保存できた形を残す）。中継・条件探索は旧画面にも無い
   if (workspace === "batch") tools.append(button(labels.save_kml, saveSheetKml), button(labels.save_path_kml, saveRowKml));
+  labelCells();
   showSheetResults(headline);
 }
 
@@ -931,7 +1023,7 @@ function renderBatch(tools, body) {
     button(labels.import_csv, () => document.getElementById("csv-file").click()),
   );
   const cols = spec.batch;
-  const [table, tbody] = gridTable(withResults(cols.map((c) => c.label)));
+  const [table, tbody] = gridTable(withResults(cols.map((c) => c.label)), true);
   rows.forEach((r, i) => {
     tbody.append(itemRow(i, cols.map((c) => {
       if (BATCH_INHERIT.includes(c.key)) return td(inheritInput(r, c.key, c.key));
@@ -952,6 +1044,69 @@ async function importCsv(file) {
     note.textContent = e.message || e.error || String(r.status);   // 見出しの誤りは表の上に出す
   }
 }
+
+// ---- 仕切り（I-260）＝地図と下の段の高さ・表と断面図の幅を変える ------------------------------
+// 値は割合で `style` に書く（窓の大きさが変わっても比が残る）。どちらの側も最低 SPLIT_MIN px は残す。
+// つかんで動かすか、焦点を当てて矢印キーで 1 段 SPLIT_STEP %。地図と断面図は ResizeObserver が描き直す
+const SPLIT_MIN = 140;
+const SPLIT_STEP = 4;
+
+function makeSplit(bar, target, vertical) {
+  // vertical＝上下に動かす（地図と下の段）。全体＝地図＋下の段の高さ／下の段の幅
+  const whole = () => (vertical
+    ? document.getElementById("map").offsetHeight + target.offsetHeight
+    : target.parentElement.clientWidth);
+  const size = () => (vertical ? target.offsetHeight : target.offsetWidth);
+  const set = (px) => {
+    const all = whole();
+    if (all <= 2 * SPLIT_MIN) return;
+    const v = Math.min(Math.max(px, SPLIT_MIN), all - SPLIT_MIN);
+    // 割合の元は箱の親＝下の段の高さは右の列（帯と切り替えの行を含む）・表の幅は下の段
+    const base = vertical ? target.parentElement.clientHeight : target.parentElement.clientWidth;
+    if (vertical) target.style.height = `${(100 * v) / base}%`;
+    else target.style.flexBasis = `${(100 * v) / base}%`;
+    bar.setAttribute("aria-valuenow", String(Math.round((100 * v) / all)));
+  };
+  bar.setAttribute("aria-valuemin", "0");
+  bar.setAttribute("aria-valuemax", "100");
+  bar.setAttribute("aria-controls", target.id);
+  bar.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    bar.setPointerCapture(ev.pointerId);
+    bar.dataset.drag = "1";
+    const from = vertical ? ev.clientY : ev.clientX;
+    const start = size();
+    const move = (e) => set(start + (vertical ? from - e.clientY : (e.clientX - from)));
+    const stop = () => {
+      delete bar.dataset.drag;
+      bar.removeEventListener("pointermove", move);
+      bar.removeEventListener("pointerup", stop);
+      bar.removeEventListener("pointercancel", stop);
+    };
+    bar.addEventListener("pointermove", move);
+    bar.addEventListener("pointerup", stop);
+    bar.addEventListener("pointercancel", stop);
+  });
+  // 下の段は上へ動かすと広がる＝上キーで広げる。表は右へ動かすと広がる＝右キーで広げる
+  const keys = vertical ? { ArrowUp: 1, ArrowDown: -1 } : { ArrowRight: 1, ArrowLeft: -1 };
+  bar.addEventListener("keydown", (ev) => {
+    if (!(ev.key in keys)) return;
+    ev.preventDefault();
+    set(size() + (keys[ev.key] * SPLIT_STEP * whole()) / 100);
+  });
+  bar.setAttribute("aria-valuenow", String(Math.round((100 * size()) / (whole() || 1))));
+}
+
+makeSplit(document.getElementById("split-lower"), document.getElementById("lower"), true);
+makeSplit(document.getElementById("split-sheet"), document.getElementById("sheet"), false);
+
+// 表のキーボード（I-260）＝上下キーで行を移る。先頭の欄（名前・ID）を打ったらその行の読み上げ名を替える
+document.getElementById("sheet-body").addEventListener("keydown", onSheetKey);
+document.getElementById("sheet-body").addEventListener("input", (ev) => {
+  const c = ev.target.closest("td");
+  if (c && c.cellIndex === 0) labelRow(c.parentElement);
+});
 
 document.getElementById("csv-file").addEventListener("change", (ev) => {
   const f = ev.target.files[0];
@@ -1004,7 +1159,7 @@ function renderScenario(tools, body) {
     );
     const cols = spec.compare;
     const [table, tbody] = gridTable(withResults([""].concat(coords.map((c) => c.label),
-      cols.map((c) => withUnit(c.label, axisUnit(c.key))))));
+      cols.map((c) => withUnit(c.label, axisUnit(c.key))))), true);
     const choice = (c, v) => ((c.options || []).find(([k]) => k === v) || [v, v])[1];
     // ベースの読むだけの値＝共通設定の今の値（左の列を替えたら追う）
     const readOnly = (c) => {
@@ -1039,7 +1194,7 @@ function renderScenario(tools, body) {
     tools.querySelectorAll("input").forEach((i) => { i.style.width = "64px"; });
     const axis = (spec.sweep_axes.find(([k]) => k === sw.axis) || ["", ""])[1];
     // 先頭の tbody＝ベース行（端点と空中線高を打つ・件ではない＝結果の列は空）。掃引の行は次の tbody
-    const [table, tbody] = gridTable(withResults([withUnit(axis, unit)]).concat(ends.map((c) => c.label)));
+    const [table, tbody] = gridTable(withResults([withUnit(axis, unit)]).concat(ends.map((c) => c.label)), true);
     const base = el("tr", { className: "base" }, [td(labels.base, "name")].concat(resultHeads().map(() => td()), ends.map(baseCell)));
     tbody.append(base);
     table.append(el("tbody", { id: "sweep-rows" }));
@@ -1093,9 +1248,10 @@ function renderMultihop(tools, body) {
   pts.forEach((p, i) => {
     const tr = el("tr", {}, spec.waypoints.map((c) => td(cellInput(p, c.key, c.key === "coord" ? "coord" : c.key === "h" ? "num" : "text"))));
     tr.addEventListener("focusin", () => { focusPoint = i; refreshDelete(); });
+    tr.dataset.fallback = `P${i + 1}`;         // 名前が空の点の読み上げ名（区間の名前と同じ）
     pbody.append(tr);
   });
-  const [htable, hbody] = gridTable(withResults([labels.section].concat(spec.hops.map((c) => c.label))));
+  const [htable, hbody] = gridTable(withResults([labels.section].concat(spec.hops.map((c) => c.label))), true);
   mh.hop_rf.forEach((hop, i) => {
     hbody.append(itemRow(i, [td(`${name(i)} → ${name(i + 1)}`, "name")].concat(
       spec.hops.map((c) => td(inheritInput(hop, c.key, c.key))))));
@@ -1122,8 +1278,9 @@ function showSheetResults(h) {
     m.textContent = it && "margin" in it ? dB(it.margin) : "";
     p.textContent = it && "p_rx" in it ? dB(it.p_rx) : "";
     tr.title = (it && it.message) || "";
-    tr.setAttribute("aria-selected", String(i === selected));
   });
+  markRows();
+  pinColumns();                             // 結果の字で列の幅が変わる
   drawSheetLines(fresh && h.done === h.total);
 }
 
@@ -1242,9 +1399,7 @@ function selectRow(i) {
   profile = null;
   profileFor = null;
   hoverFrac = null;
-  document.querySelectorAll("#sheet-body tr[data-item]").forEach((tr) => {
-    tr.setAttribute("aria-selected", String(Number(tr.dataset.item) === i));
-  });
+  markRows();
   drawSheetLines();
   showProfile(headline);
   showRowReadouts();

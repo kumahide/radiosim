@@ -44,6 +44,8 @@
       <span id="band-notes"></span>
       <!-- この結果の前提（B-393）＝畳んで件数だけ・開くと帳票と同じ字を 1 行ずつ -->
       <details id="band-scope" hidden><summary></summary><ul></ul></details>
+      <!-- 判定が決まったときだけ読み上げる 1 文（I-260）＝計算中の件数の刻みは言わない・目には見えない -->
+      <span id="band-say" class="sr-only" role="status" aria-live="polite"></span>
     </header>
     <!-- 起動時の知らせ（I-256）＝外部の訳・地形と背景の定義の却下・更新の知らせ -->
     <div id="notices" role="status"></div>
@@ -56,6 +58,8 @@
       </div>
     </div>
     <div id="map"></div>
+    <!-- 仕切り（I-260）＝つかんで動かすか、焦点を当てて矢印キーで。地図と下の段・表と断面図の 2 本 -->
+    <div id="split-lower" class="split" role="separator" aria-orientation="horizontal" tabindex="0" data-aria="split_lower"></div>
     <div id="lower">
       <!-- 作業面の表＝左。右は選んだ行の断面図 -->
       <div id="sheet">
@@ -64,6 +68,7 @@
         <div id="sheet-body"></div>
         <input id="csv-file" type="file" accept=".csv,text/csv" hidden>
       </div>
+      <div id="split-sheet" class="split" role="separator" aria-orientation="vertical" tabindex="0" data-aria="split_sheet"></div>
       <div id="profile">
         <!-- 断面図は選んだ行の名前と判定を名乗る（I-259＝帯の全体の集計と取り違えない）＝凡例と同じ行 -->
         <div id="profile-head">
@@ -75,7 +80,8 @@
           <li class="fresnel" data-label="legend_fresnel"></li>
         </ul>
         </div>
-        <canvas id="profile-canvas"></canvas>
+        <!-- 読み上げ（I-260）＝絵の代わりに選んだ行の名前・判定・距離と、数値のある表の名前を言う -->
+        <canvas id="profile-canvas" role="img"></canvas>
       </div>
     </div>
   </section>
