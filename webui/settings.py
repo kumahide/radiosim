@@ -79,7 +79,6 @@ def payload(cfg: "dict[str, str]") -> "dict[str, Any]":
         },
         "labels": {
             "title": i18n.t("menu_settings"),
-            "display": i18n.t("settings_display"),
             "network": i18n.t("settings_network"),
             "lang": i18n.t("menu_language"),
             "theme": i18n.t("menu_theme"),
@@ -102,6 +101,10 @@ def payload(cfg: "dict[str, str]") -> "dict[str, Any]":
             "about_text": i18n.t("dlg_about_msg").format(
                 app=version.APP_NAME, ver=version.APP_VERSION, copy=version.COPYRIGHT),
             "close":i18n.t("dlg_ok"),          # 1 つ替えるごとに保存する＝閉じるだけ
+            # 左上の ☰ メニュー（I-268）＝ファイル ▸・表示 ▸・設定…・ヘルプ ▸
+            "menu": i18n.t("webui_menu"),
+            "view": i18n.t("settings_display"),
+            "settings_item": i18n.t("webui_menu_settings"),
         },
     }
 

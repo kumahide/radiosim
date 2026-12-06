@@ -80,43 +80,56 @@ body {
 #band-scope ul { margin: 2px 0 0; padding-left: 20px; }
 /* ロゴ（I-238）＝帯の 1 行目の右端。縦の場所を取らない（入力の列は 990px に収める） */
 #brand { height: 34px; margin: -4px 0 -4px auto; align-self: center; }
-/* 「設定」（I-257）＝ロゴの右。歯車の字だけ＝語は title と aria-label に */
-#settings-btn { align-self: center; font-size: 18px; line-height: 1; padding: 2px 6px;
-  background: none; border: 1px solid var(--line); border-radius: 4px; color: var(--fg); cursor: pointer; }
-/* 幅は固定＝結果の 1 文や確認が出ても枠の幅が揺れない。高さは画面に収めて中で巻く */
-#settings { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg);
+/* 左上の ☰ メニュー（I-268）＝入力の列の頭。☰ の字だけ＝語は title と aria-label に。
+   開いた一覧と子の一覧は画面に固定で置く（入力の列は巻く箱＝列の幅で切られない・位置は `app.js`） */
+#menubar { display: flex; align-items: center; margin: -4px 0 -2px -6px; }
+#menu-btn { font-size: 18px; line-height: 1; padding: 3px 7px; background: none; border: 1px solid transparent;
+  border-radius: 4px; color: var(--fg); cursor: pointer; }
+#menu-btn:hover, #menu-btn[aria-expanded="true"] { border-color: var(--line);
+  background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.menu-list { position: fixed; z-index: 2000; min-width: 200px; padding: 4px; background: var(--bg); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
+.menu-list[hidden] { display: none; }
+.menu-list .sep { height: 1px; margin: 4px 6px; background: var(--line); }
+.menu-item { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 10px 5px 4px; font: inherit;
+  text-align: left; color: var(--fg); background: none; border: none; border-radius: 4px; cursor: pointer;
+  white-space: nowrap; }
+.menu-item:hover, .menu-item:focus, .menu-item[aria-expanded="true"] { outline: none;
+  background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.menu-item:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
+.menu-item .mark { width: 1.2em; flex: none; text-align: center; }
+.menu-item .text { flex: 1; }
+.menu-item .keys { color: var(--muted); padding-left: 24px; font-size: 12px; }
+/* 「設定…」の枠と、メニューの項目の確認・結果の枠（I-268）＝同じ形。
+   幅は固定＝結果の 1 文や確認が出ても枠の幅が揺れない。高さは画面に収めて中で巻く */
+#settings, #task { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg);
   padding: 16px 20px; width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; }
-#settings::backdrop { background: rgba(0, 0, 0, 0.3); }
-#settings h2 { margin: 0; font-size: 16px; }
-/* 区画（表示・通信・ファイル・ヘルプ）の見出しは同じ形＝上の線で区切る */
+#settings::backdrop, #task::backdrop { background: rgba(0, 0, 0, 0.3); }
+#settings h2, #task h2 { margin: 0 0 10px; font-size: 16px; }
 #settings h3 { margin: 14px 0 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
-#settings label { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
-#settings .hint { color: var(--muted); font-size: 12px; }
-#settings .err { color: var(--err); font-size: 12px; }
-#settings .actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; }
-/* 「表示」「通信」＝左に語・右に欄の 2 列。欄の幅は右の列いっぱいでそろえる */
+#settings label, #task label { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
+#settings .hint, #task .hint { color: var(--muted); font-size: 12px; }
+#settings .err, #task .err { color: var(--err); font-size: 12px; }
+#settings .actions, #task .actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; }
+/* 「通信」＝左に語・右に欄の 2 列。欄の幅は右の列いっぱいでそろえる */
 /* 名前は `.set-grid`＝入力の列の `.grid`（欄の幅 64px）と混ざらない */
 #settings .set-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr);
   column-gap: 12px; row-gap: 8px; align-items: center; }
 #settings .set-grid > h3 { grid-column: 1 / -1; margin: 8px 0 0; }
-#settings .set-grid > h3:first-child { margin-top: 14px; }
+#settings .set-grid > h3:first-child { margin-top: 4px; padding-top: 0; border-top: none; }
 #settings .set-grid > label.field { display: contents; }
 #settings .set-grid > label.check { grid-column: 2; margin: 0; }
-#settings .set-grid select, #settings .set-grid input[type="text"] { width: 100%; font: inherit; }
+#settings .set-grid input[type="text"] { width: 100%; font: inherit; }
 #settings .set-grid .under { grid-column: 2; justify-self: start; }
 #settings .set-grid .hint.under { margin-top: -4px; }
-/* 「ファイル」「ヘルプ」＝同じ幅の 2 列。結果の 1 文は改行を残す */
-#settings .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-#settings .buttons button { width: 100%; }
-#settings .confirm { border: 1px solid var(--line); border-radius: 4px; padding: 8px; margin: 8px 0 0;
-  font-size: 13px; }
-#settings .note, #settings .err { white-space: pre-line; }
-#settings .note:not(:empty), #settings .err:not(:empty) { margin-top: 10px; }
-/* 「ヘルプ」の診断の小区画（I-257 の D）＝結果の一覧は長くなりうる＝枠の中で巻く */
-#settings h4 { margin: 8px 0 2px; font-size: 12px; }
-#settings .diag label { margin: 2px 0 2px 12px; }
-#settings .diag .list { max-height: 9em; overflow-y: auto; }
-#settings .note { font-size: 12px; }
+/* 結果の 1 文は改行を残す */
+#settings .note, #task .note, #settings .err, #task .err { white-space: pre-line; }
+#settings .note:not(:empty), #task .note:not(:empty), #settings .err:not(:empty), #task .err:not(:empty) { margin-top: 10px; }
+#settings .note, #task .note { font-size: 12px; }
+/* 診断の小区画（I-257 の D）＝結果の一覧は長くなりうる＝枠の中で巻く */
+#task h4 { margin: 8px 0 2px; font-size: 12px; }
+#task .body.diag label { margin: 2px 0 2px 12px; }
+#task .body.diag .list { max-height: 9em; overflow-y: auto; }
 /* 背景地図の切り替え＝地図の右上（設定の枠から移した）。テーマの色に従う */
 .basemap-switch { background: var(--bg); color: var(--fg); padding: 4px; }
 .basemap-switch select { font: inherit; font-size: 12px; color: var(--fg); background: var(--bg);
@@ -208,7 +221,7 @@ main { flex: 1; display: flex; min-height: 0; }
   background: var(--bg);
   border-color: var(--line);
 }
-/* `.rsproj` の開く・保存＝面の切り替えの並びの右（字は左に寄せて詰める） */
+/* ファイルの操作の結果の 1 文＝面の切り替えの並びの右（操作は ☰ と表の道具＝I-268） */
 #proj {
   display: flex;
   align-items: center;
@@ -219,16 +232,6 @@ main { flex: 1; display: flex; min-height: 0; }
 }
 #proj-note { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #proj-note.err { color: var(--err); }
-#proj-tools { display: flex; gap: 4px; }
-#proj-tools button {
-  font: inherit;
-  padding: 1px 8px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  background: var(--bg);
-  color: var(--fg);
-  cursor: pointer;
-}
 /* 下の段＝左に表・右に選んだ行の断面図 */
 #lower { height: 42%; display: flex; border-top: 1px solid var(--line); min-height: 0; }
 #sheet {

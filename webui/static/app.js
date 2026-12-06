@@ -1327,16 +1327,6 @@ document.getElementById("proj-file").addEventListener("change", async (ev) => {
   if (f) await openProjectText(await f.text());
 });
 
-function buildProjTools() {
-  // 結果の CSV・KML は表の道具が持つ（選んだ行の `path.kml` も＝I-263）
-  document.getElementById("proj-tools").replaceChildren(
-    button(labels.open_project, openProject),
-    button(labels.save_project, saveProject),
-    button(labels.save_map_png, saveMapPng),
-    button(labels.save_profile_png, saveProfilePng),
-  );
-}
-
 // ---- テーマ・「設定」の枠・起動時の知らせ（I-257・I-256） ---------------------
 // テーマ＝`<html data-theme>` を明暗のどちらかに決める（暗色の値は CSS の 1 か所だけ）。
 // システムなら OS の明暗に追従する。
@@ -1405,16 +1395,38 @@ function buildBaseSwitch(st, name, send) {
   baseSwitch.addTo(map);
 }
 
+// ---- 「設定…」の枠・メニューの項目の枠（I-257・I-268） ------------------------------
+// ☰ の項目のうち、確かめてから進むもの（キャッシュの削除・診断）と結果の 1 文（読込・更新の確認・
+// バージョン情報）は `#task` の枠に出す＝見出しは押した項目の字。「設定…」の枠は通信と訳のひな形だけ。
+const task = {
+  dlg: document.getElementById("task"),
+  err: el("div", { className: "err", role: "alert" }),
+  note: el("div", { className: "note", role: "status" }),
+  close: "OK",
+};
+
+// 枠を開く（開いていれば中身だけ替える）。`actions` を渡さなければ「OK」で閉じるだけ
+function showTask(title, children, actions) {
+  task.err.textContent = "";
+  task.note.textContent = "";
+  task.dlg.replaceChildren(
+    el("h2", { textContent: title }),
+    el("div", { className: "body" }, children || []),
+    task.err,
+    task.note,
+    el("div", { className: "actions" }, actions || [button(task.close, () => task.dlg.close())]),
+  );
+  if (!task.dlg.open) task.dlg.showModal();
+}
+
 function buildSettings(st) {
   applyTheme(st.values.theme);
   coordFormat = st.values.coord_format || "dd";
   const L = st.labels;
-  const open = document.getElementById("settings-btn");
-  open.title = L.title;
-  open.setAttribute("aria-label", L.title);
+  task.close = L.close;
   const dlg = document.getElementById("settings");
   const err = el("div", { className: "err", role: "alert" });
-  // 1 つ替えるたびに保存＝通れば true。失敗の字は `fail` へ（無ければ枠の下）
+  // 1 つ替えるたびに保存＝通れば true。失敗の字は `fail` へ（無ければ「設定…」の枠の下）
   const send = async (key, value, fail) => {
     err.textContent = "";
     try {
@@ -1425,6 +1437,7 @@ function buildSettings(st) {
         location.reload();
         return true;
       }
+      st.values = body.settings.values;              // メニューの ✓ を今の値に
       applyTheme(body.settings.values.theme);
       if (body.basemap) setBasemap(body.basemap);
       if (key === "coord_format") {
@@ -1440,16 +1453,9 @@ function buildSettings(st) {
     }
   };
   buildBaseSwitch(st, L.basemap_layer, send);
-  // 「表示」「通信」は 2 列の格子＝左に語・右に欄（`label.field` は格子へ子を出すだけ）。
-  // 語の無い行（ひな形のボタン・注記・チェック）は右の列にそろえる
+  // 「通信」は 2 列の格子＝左に語・右に欄（`label.field` は格子へ子を出すだけ）。
+  // 語の無い行（注記・チェック）は右の列にそろえる
   const field = (text, control) => el("label", { className: "field" }, [el("span", { textContent: text }), control]);
-  const choice = (key) => {
-    const s = el("select");
-    st.choices[key].forEach(([v, t]) => s.append(el("option", { value: v, textContent: t })));
-    s.value = st.values[key];
-    s.addEventListener("change", () => send(key, s.value));
-    return field(L[key], s);
-  };
   const check = (key) => {
     const c = el("input", { type: "checkbox", checked: !!st.values[key] });
     c.addEventListener("change", () => send(key, c.checked));
@@ -1457,40 +1463,40 @@ function buildSettings(st) {
   };
   const proxy = el("input", { type: "text", value: st.values.proxy_url || "", spellcheck: false, autocomplete: "off" });
   proxy.addEventListener("change", () => send("proxy_url", proxy.value));
-  // 「ファイル」の口（I-257 の C）＝結果の 1 文は `note`・失敗は `err`（どちらも枠の下）
   const note = el("div", { className: "note", role: "status" });
-  const call = async (url, body) => {
-    err.textContent = "";
-    note.textContent = "";
+  // メニューの項目の口＝結果の 1 文と失敗は `#task` の枠に（見出しは押した項目の字）
+  const call = async (title, url, body) => {
     try {
       const r = await fetch(url, { method: "POST", headers: HEAD, body: JSON.stringify(body || {}) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.message || d.error || String(r.status));
       return d;
     } catch (e) {
-      err.textContent = String((e && e.message) || e);
+      showTask(title);
+      task.err.textContent = String((e && e.message) || e);
       return null;
     }
   };
-  const say = (d) => { if (d && d.message) note.textContent = d.message; };
-  const loadFile = async (url) => {
+  const say = (title, d) => {
+    if (!d || !d.message) return;
+    showTask(title);
+    task.note.textContent = d.message;
+  };
+  const loadFile = async (title, url) => {
     const text = await pickJsonText();
     if (text === null) return;
-    const d = await call(url, { text });
+    const d = await call(title, url, { text });
     if (!d) return;
     if (d.reload) { location.reload(); return; }
-    if (d.settings) {                              // アプリ設定＝枠を今の値で組み直す
+    if (d.settings) {                              // アプリ設定＝枠とメニューを今の値で組み直す
       buildSettings(d.settings);
       setBasemap(d.basemap);
       reformatCoords();
-      document.getElementById("settings").querySelector(".note").textContent = d.message;
-      return;
     }
-    say(d);
+    say(title, d);
   };
-  const confirmBox = el("div", { className: "confirm", hidden: true });
-  const askDelete = async () => {
-    const d = await call("/api/cache/breakdown");
+  const askDelete = async (title) => {
+    const d = await call(title, "/api/cache/breakdown");
     if (!d) return;
     const picks = d.sources.map((s) => {
       const c = el("input", { type: "checkbox", checked: true });
@@ -1499,26 +1505,21 @@ function buildSettings(st) {
     });
     const base = d.basemap === null ? null : el("input", { type: "checkbox", checked: true });
     const done = async () => {
-      confirmBox.hidden = true;
       const ids = d.sources.length ? picks.map((p) => p.querySelector("input"))
         .filter((c) => c.checked).map((c) => c.dataset.id) : null;
-      say(await call("/api/cache/delete", { sources: ids, basemap: base ? base.checked : true }));
+      const r = await call(title, "/api/cache/delete", { sources: ids, basemap: base ? base.checked : true });
+      if (r) say(title, r);
     };
-    confirmBox.replaceChildren(
+    showTask(title, [
       el("div", { textContent: d.confirm }),
       ...picks,
       ...(base ? [el("label", { className: "check" }, [base, el("span", { textContent: d.basemap })])] : []),
-      el("div", { className: "actions" }, [
-        button(d.cancel, () => { confirmBox.hidden = true; }), button(d.ok, done)]),
-    );
-    confirmBox.hidden = false;
+    ], [button(d.cancel, () => task.dlg.close()), button(d.ok, done)]);
   };
-  // 「ヘルプ」の口（I-257 の D）＝診断は保存の前に何が入るかを見せて選ばせる
+  // 診断は保存の前に何が入るかを見せて選ばせる（I-257 の D）
   // （環境事実は既定でチェック・結果は既定でチェックなし＝案件の座標が入る）
-  const diagBox = el("div", { className: "confirm diag", hidden: true });
-  const askDiagnostics = async () => {
-    confirmBox.hidden = true;
-    const d = await call("/api/help/diagnostics");
+  const askDiagnostics = async (title) => {
+    const d = await call(title, "/api/help/diagnostics");
     if (!d) return;
     const pick = (value, text, on) => {
       const c = el("input", { type: "checkbox", checked: on });
@@ -1530,68 +1531,258 @@ function buildSettings(st) {
     const chosen = (picks) => picks.map((p) => p.querySelector("input"))
       .filter((c) => c.checked).map((c) => c.dataset.id);
     const save = async () => {
-      const z = await call("/api/help/diagnostics/zip", { facts: chosen(facts), results: chosen(results) });
+      const z = await call(title, "/api/help/diagnostics/zip", { facts: chosen(facts), results: chosen(results) });
       if (!z) return;
       const bytes = Uint8Array.from(atob(z.zip), (c) => c.charCodeAt(0));
       const name = await saveTextFile(new Blob([bytes], { type: "application/zip" }), d.name, ZIP_TYPES,
-        "application/zip", (text) => { err.textContent = text; });
+        "application/zip", (text) => { task.err.textContent = text; });
       if (name === null) return;
-      diagBox.hidden = true;
-      note.textContent = d.saved.replace("{path}", name);
+      showTask(title);
+      task.note.textContent = d.saved.replace("{path}", name);
     };
-    diagBox.replaceChildren(
+    showTask(title, [
       el("div", { textContent: d.intro }),
       el("h4", { textContent: d.facts_group }),
       ...facts,
       el("h4", { textContent: d.results_group }),
       el("div", { className: "hint", textContent: d.results_hint }),
       results.length ? el("div", { className: "list" }, results) : el("div", { className: "hint", textContent: d.no_results }),
-      el("div", { className: "actions" }, [
-        button(d.cancel, () => { diagBox.hidden = true; }), button(d.save, save)]),
-    );
-    diagBox.hidden = false;
+    ], [button(d.cancel, () => task.dlg.close()), button(d.save, save)]);
+    task.dlg.querySelector(".body").classList.add("diag");
   };
-  const checkUpdates = async (b) => {
-    b.disabled = true;                              // 待つ間は二度押しさせない
-    try { say(await call("/api/help/check_updates")); } finally { b.disabled = false; }
+  // 更新の確認は待つ＝枠を先に開いて「…」を出し、二度押しさせない
+  let checking = false;
+  const checkUpdates = async () => {
+    if (checking) return;
+    checking = true;
+    showTask(L.check_updates);
+    task.note.textContent = "…";
+    try { say(L.check_updates, await call(L.check_updates, "/api/help/check_updates")); } finally { checking = false; }
   };
-  const updatesBtn = button(L.check_updates, () => checkUpdates(updatesBtn));
+  const about = () => {
+    showTask(L.about);
+    task.note.textContent = L.about_text;
+  };
+  // 「設定…」の枠＝通信と、言語の訳のひな形
+  const template = button(L.lang_template, async () => {
+    err.textContent = "";
+    note.textContent = "";
+    try {
+      const r = await fetch("/api/lang_template", { method: "POST", headers: HEAD, body: "{}" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.message || d.error || String(r.status));
+      note.textContent = d.message || "";
+    } catch (e) {
+      err.textContent = String((e && e.message) || e);
+    }
+  });
   dlg.replaceChildren(
     el("h2", { textContent: L.title }),
     el("div", { className: "set-grid" }, [
-      el("h3", { textContent: L.display }),
-      choice("lang"),
-      el("div", { className: "under" }, [
-        button(L.lang_template, async () => say(await call("/api/lang_template")))]),
-      choice("theme"),
-      choice("coord_format"),
       el("h3", { textContent: L.network }),
       field(L.proxy_url, proxy),
       el("div", { className: "hint under", textContent: L.proxy_hint }),
       check("update_check_auto"),
       check("update_check_prerelease"),
+      el("h3", { textContent: L.lang }),
+      el("div", { className: "under" }, [template]),
     ]),
-    // 「ファイル」「ヘルプ」のボタンは同じ幅の 2 列に並べる
-    el("h3", { textContent: L.file }),
-    el("div", { className: "buttons" }, [
-      button(L.load_sim, () => loadFile("/api/settings/load_sim")),
-      button(L.load_app, () => loadFile("/api/settings/load_app")),
-      button(L.delete_cache, () => { diagBox.hidden = true; askDelete(); }),
-    ]),
-    confirmBox,
-    el("h3", { textContent: L.help }),
-    el("div", { className: "buttons" }, [
-      button(L.open_docs, () => call("/api/help/docs")),
-      button(L.diagnostics, askDiagnostics),
-      updatesBtn,
-      button(L.about, () => { err.textContent = ""; note.textContent = L.about_text; }),
-    ]),
-    diagBox,
     err,
     note,
     el("div", { className: "actions" }, [button(L.close, () => dlg.close())]),
   );
+  const openSettings = () => {
+    err.textContent = "";
+    note.textContent = "";
+    dlg.showModal();
+  };
+  // メニューの「表示」＝選ぶ項目（✓ は今の値）。失敗の字は `#task` の枠に
+  const radios = (key) => st.choices[key].map(([v, t]) => ({
+    text: t,
+    checked: st.values[key] === v,
+    run: () => send(key, v, (text) => { showTask(L[key]); task.err.textContent = text; }),
+  }));
+  buildMenu(L.menu, () => [
+    { text: L.file, sub: [
+      { text: labels.open_project, run: openProject, keys: "Ctrl+O" },
+      { text: labels.save_project, run: saveProject, keys: "Ctrl+S" },
+      "sep",
+      { text: labels.save_map_png, run: saveMapPng },
+      { text: labels.save_profile_png, run: saveProfilePng },
+      "sep",
+      { text: L.load_sim, run: () => loadFile(L.load_sim, "/api/settings/load_sim") },
+      { text: L.load_app, run: () => loadFile(L.load_app, "/api/settings/load_app") },
+      "sep",
+      { text: L.delete_cache, run: () => askDelete(L.delete_cache) },
+    ] },
+    { text: L.view, sub: [
+      { text: L.lang, sub: radios("lang") },
+      { text: L.theme, sub: radios("theme") },
+      { text: L.coord_format, sub: radios("coord_format") },
+    ] },
+    { text: L.settings_item, run: openSettings },
+    { text: L.help, sub: [
+      { text: L.open_docs, run: () => call(L.open_docs, "/api/help/docs") },
+      { text: L.diagnostics, run: () => askDiagnostics(L.diagnostics) },
+      { text: L.check_updates, run: checkUpdates },
+      { text: L.about, run: about },
+    ] },
+  ]);
 }
+
+// ---- 左上の ☰ メニュー（I-268） -------------------------------------------------
+// 2026-12-06 経営者の選択「入れ子のメニュー」＝☰ を押すと「ファイル ▸・表示 ▸・設定…・ヘルプ ▸」、
+// 項目に乗せる（または → キー）と右へ子のメニューが開く。項目は data で組む＝
+//   { text, run, keys }（押すと閉じて run）／{ text, sub: [...] }（子のメニュー）／
+//   { text, checked, run }（選ぶ項目＝✓）／"sep"（区切り）
+// キー＝↑↓ で動く・→ と Enter で子を開く・← と Esc で 1 段戻る・Tab と外の押下で全部閉じる。
+let menuOf = () => [];
+const menuBtn = document.getElementById("menu-btn");
+const menuRoot = document.getElementById("menu");
+
+function menuButtons(list) {
+  return [...list.children].map((c) => c.querySelector(":scope > .menu-item")).filter(Boolean);
+}
+
+function closeSub(entry) {
+  const sub = entry.querySelector(":scope > .menu-list");
+  if (!sub || sub.hidden) return;
+  sub.querySelectorAll(".menu-entry").forEach(closeSub);
+  sub.hidden = true;
+  entry.querySelector(":scope > .menu-item").setAttribute("aria-expanded", "false");
+}
+
+function openSub(entry) {
+  const list = entry.parentElement;
+  [...list.children].forEach((c) => { if (c !== entry && c.classList.contains("menu-entry")) closeSub(c); });
+  const sub = entry.querySelector(":scope > .menu-list");
+  if (!sub) return null;
+  // 列（`#inputs`）は巻く箱＝子は画面に固定で置き、項目の右に出す（列の幅で切られない）
+  const r = entry.getBoundingClientRect();
+  sub.style.left = `${r.right - 2}px`;
+  sub.style.top = `${r.top - 4}px`;
+  sub.hidden = false;
+  const h = sub.offsetHeight;
+  if (r.top - 4 + h > window.innerHeight) sub.style.top = `${Math.max(0, window.innerHeight - h - 4)}px`;
+  entry.querySelector(":scope > .menu-item").setAttribute("aria-expanded", "true");
+  return sub;
+}
+
+function menuList(items, list) {
+  items.forEach((it) => {
+    if (it === "sep") {
+      list.append(el("div", { className: "sep", role: "separator" }));
+      return;
+    }
+    const radio = it.checked !== undefined;
+    const b = el("button", { type: "button", className: "menu-item", tabIndex: -1 }, [
+      el("span", { className: "mark", textContent: it.checked ? "✓" : "" }),
+      el("span", { className: "text", textContent: it.text || "" }),
+      el("span", { className: "keys", textContent: it.sub ? "▸" : (it.keys || "") }),
+    ]);
+    b.setAttribute("role", radio ? "menuitemradio" : "menuitem");
+    if (radio) b.setAttribute("aria-checked", it.checked ? "true" : "false");
+    if (it.keys) b.setAttribute("aria-keyshortcuts", it.keys.replace("Ctrl", "Control"));
+    const entry = el("div", { className: "menu-entry" }, [b]);
+    if (it.sub) {
+      b.setAttribute("aria-haspopup", "menu");
+      b.setAttribute("aria-expanded", "false");
+      const sub = el("div", { className: "menu-list", role: "menu", hidden: true });
+      sub.setAttribute("aria-label", it.text || "");
+      menuList(it.sub, sub);
+      entry.append(sub);
+      b.addEventListener("click", () => {
+        const s = openSub(entry);
+        if (s) menuButtons(s)[0].focus();
+      });
+    } else {
+      b.addEventListener("click", () => {
+        closeMenu(false);
+        it.run();
+      });
+    }
+    // 乗せたら兄弟の子を閉じ、子のある項目は子を開く（キーで動いた場所も同じ）
+    b.addEventListener("mouseenter", () => {
+      b.focus();
+      if (it.sub) openSub(entry);
+      else [...list.children].forEach((c) => { if (c.classList.contains("menu-entry")) closeSub(c); });
+    });
+    list.append(entry);
+  });
+}
+
+function openMenu() {
+  menuRoot.replaceChildren();
+  menuList(menuOf(), menuRoot);
+  const r = menuBtn.getBoundingClientRect();
+  menuRoot.style.left = `${r.left}px`;
+  menuRoot.style.top = `${r.bottom + 2}px`;
+  menuRoot.hidden = false;
+  menuBtn.setAttribute("aria-expanded", "true");
+  menuButtons(menuRoot)[0].focus();
+}
+
+function closeMenu(focusButton) {
+  if (menuRoot.hidden) return;
+  menuRoot.hidden = true;
+  menuRoot.replaceChildren();
+  menuBtn.setAttribute("aria-expanded", "false");
+  if (focusButton) menuBtn.focus();
+}
+
+function buildMenu(name, items) {
+  menuOf = items;
+  menuBtn.title = name;
+  menuBtn.setAttribute("aria-label", name);
+  menuRoot.setAttribute("aria-label", name);
+  if (!menuRoot.hidden) closeMenu(false);          // 字が替わった（言語・読込）＝開き直してもらう
+}
+
+menuBtn.addEventListener("click", () => { if (menuRoot.hidden) openMenu(); else closeMenu(true); });
+menuRoot.addEventListener("keydown", (ev) => {
+  const b = ev.target.closest(".menu-item");
+  if (!b) return;
+  const entry = b.parentElement;
+  const list = entry.parentElement;
+  const buttons = menuButtons(list);
+  const i = buttons.indexOf(b);
+  const parentEntry = list === menuRoot ? null : list.parentElement;
+  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+    const n = buttons.length;
+    buttons[(i + (ev.key === "ArrowDown" ? 1 : n - 1)) % n].focus();
+  } else if (ev.key === "Home" || ev.key === "End") {
+    buttons[ev.key === "Home" ? 0 : buttons.length - 1].focus();
+  } else if (ev.key === "ArrowRight" && b.getAttribute("aria-haspopup")) {
+    const s = openSub(entry);
+    if (s) menuButtons(s)[0].focus();
+  } else if ((ev.key === "ArrowLeft" || ev.key === "Escape") && parentEntry) {
+    closeSub(parentEntry);
+    parentEntry.querySelector(":scope > .menu-item").focus();
+  } else if (ev.key === "Escape") {
+    closeMenu(true);
+  } else if (ev.key === "Tab") {
+    closeMenu(false);
+    return;                                        // 次の欄へは素直に動かす
+  } else {
+    return;
+  }
+  ev.preventDefault();
+  ev.stopPropagation();
+});
+window.addEventListener("resize", () => closeMenu(false));
+document.addEventListener("pointerdown", (ev) => {
+  if (!menuRoot.hidden && !ev.target.closest("#menubar")) closeMenu(false);
+});
+// 近道（I-268 のクラス点検②）＝プロジェクトの開く・保存。枠が開いている間は効かせない
+document.addEventListener("keydown", (ev) => {
+  if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey) return;
+  const key = ev.key.toLowerCase();
+  if (key !== "o" && key !== "s") return;
+  ev.preventDefault();
+  if (document.querySelector("dialog[open]")) return;
+  closeMenu(false);
+  if (key === "o") openProject(); else saveProject();
+});
 
 // 設定の JSON を 1 つ選んで本文を返す（選ぶ画面を閉じたら null）。無い環境は `<input type=file>`
 const JSON_TYPES = [{ description: "JSON", accept: { "application/json": [".json"] } }];
@@ -1612,10 +1803,6 @@ async function pickJsonText() {
     throw e;
   }
 }
-document.getElementById("settings-btn").addEventListener("click", () => {
-  const dlg = document.getElementById("settings");
-  if (dlg.childElementCount) dlg.showModal();
-});
 
 // 知らせ＝サーバーは起動 1 回ぶんを全部返す。閉じた印はこのページだけが持つ。
 const dismissed = new Set();
@@ -1646,7 +1833,6 @@ async function poll() {
       if (s.labels) {
         labels = s.labels;
         applyLabels();
-        buildProjTools();
         buildForm(s.form || []);
         buildReadout("breakdown", s.breakdown || []);
         buildReadout("distances", s.distances || []);

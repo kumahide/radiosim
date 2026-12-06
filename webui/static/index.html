@@ -8,11 +8,17 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-ws="batch">
-<!-- 「設定」の枠（I-257）＝中身はサーバーの `settings` から組む -->
+<!-- 「設定…」の枠（I-257・I-268 で通信だけに）と、メニューの項目の確認・結果の枠（I-268）＝中身はサーバーの `settings` から組む -->
 <dialog id="settings"></dialog>
+<dialog id="task"></dialog>
 <main>
   <!-- 入力の列は画面の上端から下端まで（I-266）＝帯は右の列の頭だけにかかる -->
   <aside id="inputs">
+    <!-- 左上の ☰ メニュー（I-268）＝ファイル・表示・設定…・ヘルプの入口はここ 1 つ -->
+    <div id="menubar">
+      <button id="menu-btn" type="button" aria-haspopup="menu" aria-expanded="false">&#x2630;</button>
+      <div id="menu" class="menu-list" role="menu" hidden></div>
+    </div>
     <div id="form"></div>
     <section id="budget">
       <h2 data-label="budget"></h2>
@@ -30,7 +36,6 @@
       <span id="band-range"></span>
       <span id="band-profile"></span>
       <img id="brand" src="brand.svg" alt="RadioSim Link">
-      <button id="settings-btn" type="button">&#x2699;</button>
       <span id="band-flipped"></span>
       <span id="band-notes"></span>
       <!-- この結果の前提（B-393）＝畳んで件数だけ・開くと帳票と同じ字を 1 行ずつ -->
@@ -40,10 +45,9 @@
     <div id="notices" role="status"></div>
     <div id="topbar">
       <nav id="tabs" role="tablist"></nav>
-      <!-- `.rsproj` の開く・保存（どの面からでも）＝字は保存の警告と開けない理由 -->
+      <!-- ファイルの操作の結果の 1 文（保存した名前・保存の警告・開けない理由）＝操作は ☰ と表の道具（I-268） -->
       <div id="proj">
         <span id="proj-note"></span>
-        <span id="proj-tools"></span>
         <input id="proj-file" type="file" accept=".rsproj" hidden>
       </div>
     </div>
