@@ -2,7 +2,7 @@
 
 ![RadioSim Link](../webui/static/brand.svg)
 
-> **Intended reader**: users who run **RadioSim Link from a distribution (installer or ZIP)**. This is also the document that Open Documentation in the app's Settings panel shows.
+> **Intended reader**: users who run **RadioSim Link from a distribution (installer or ZIP)**. This is also the document that Open Documentation under ☰ ▸ Help in the app shows.
 > To run it from source or work on the code, see [developer_en.md](developer_en.md).
 
 > 📣 **RadioSim Link is the successor to RadioSim Pro 3.x.** Project files (`.rsproj`) saved by 3.x open in Link 1.0. When you open one, it is calculated the same way as in 3.9.x (→ [Project Files (.rsproj)](#project-files-rsproj)).
@@ -17,7 +17,7 @@ Automatically retrieves DEM (Digital Elevation Model) data from the Geospatial I
 1. [Overview](#overview)
 2. [Requirements](#requirements)
 3. [Installation &amp; Launch](#installation--launch)
-4. [The Settings panel](#the-settings-panel)
+4. [The menu (☰)](#the-menu-)
 5. [Map](#map)
 6. [The Shared Parts of the Screen (Left Column, Top Bar, Profile)](#the-shared-parts-of-the-screen-left-column-top-bar-profile)
 7. [Usage — Multiple Paths](#usage--multiple-paths)
@@ -190,50 +190,57 @@ Launch the installer build from `RadioSim Link` in the Start menu, or double-cli
 
 ---
 
-## The Settings panel
+## The menu (☰)
 
-There is no menu bar. Click the **Settings button (gear)** at the right end of the top bar to open a small panel; the settings, file and help items all live there. Every item is listed below.
+There is no menu bar. Click **☰** at the top of the left column to open the menu. Hover over an item with a submenu (▸) or press → to open the submenu to its right. This is the single entry point for File, Display, Settings and Help. Every item is listed below.
 
 ```
-┌ Settings
-├ Display
-│ Language            [English                 ▼]
-│                     [Export Translation Template...]
-│ Theme               [System                  ▼]
-│ Coordinate Display  [Decimal Degrees (DD)    ▼]
-├ Network
-│ Proxy URL           [                         ]
-│                     Leave blank to use system proxy settings.
-│                     ☐ Check for Updates at Startup
-│                     ☐ Include Pre-releases
-├ File
-│ [Load Parameters...] [Load App Settings...]
-│ [Delete All Cache...]
-├ Help
-│ [Open Documentation] [Save Diagnostic Package...]
-│ [Check for Updates...] [About]
-│ (one line for the result or the error)
-└ [OK]
+☰ ─┬ File ▸ ─────┬ Open Project...          Ctrl+O
+   │              ├ Save Project As...       Ctrl+S
+   │              ├ ──
+   │              ├ Save Map Image
+   │              ├ Save Profile Image
+   │              ├ ──
+   │              ├ Load Parameters...
+   │              ├ Load App Settings...
+   │              ├ ──
+   │              ├ Map Cache...
+   │              └ Delete All Cache...
+   ├ Display ▸ ──┬ Language ▸            (✓ on the current choice)
+   │              ├ Theme ▸
+   │              ├ Coordinate Display ▸
+   │              ├ ──
+   │              └ ✓ Notify When a Long Task Finishes
+   ├ Settings...    (a small panel for network and the translation template)
+   └ Help ▸ ─────┬ Open Documentation
+                  ├ Save Diagnostic Package...
+                  ├ Check for Updates...
+                  └ About
 ```
 
-- **Each change is saved as soon as you make it** (to `radiosim_conf.json`, so it persists across restarts). **OK** only closes the panel.
-- The result of a button ("Saved …" and the like) and the reason for a failure appear in one line at the bottom of the panel.
-- **The basemap** (Pale map / Aerial photo, plus your own) is not in the panel but in the **box at the top right of the map**. A change is saved at once and also changes the background of the map PNG you save → [Adding a Background Map Source](#adding-a-background-map-source-user-extension).
-- **Opening and saving a project** is not in the panel but at the top of the right column (to the right of the workspace switch: **Open Project...** / **Save Project As...**) → [Project Files (.rsproj)](#project-files-rsproj).
+- **Keyboard**: ↑↓ move between items, → or Enter opens a submenu, ← or Esc goes back one level. Tab or a click outside closes the menu. Ctrl+O and Ctrl+S work while no panel is open.
+- **Each change to a Display or Settings item is saved as soon as you make it** (to `radiosim_conf.json`, so it persists across restarts).
+- Items that need a confirmation (Delete All Cache, the diagnostic package) and items that show a result (loading, Check for Updates, About) open a small panel and show the result or the reason for a failure there.
+- Loading and saving the table's CSV and KML differ from workspace to workspace, so they are **tools above the table**, not menu items.
+- **The basemap** (Pale map / Aerial photo, plus your own) is not in the menu but in the **box at the top right of the map**. A change is saved at once and also changes the background of the map PNG you save → [Adding a Background Map Source](#adding-a-background-map-source-user-extension).
+- The name of a saved file, or the reason it could not be saved, appears in the message area at the top of the right column (to the right of the workspace switch) → [Saving — where and what](#saving--where-and-what).
 
-### Settings
+### Display and Settings
 
-| Item               | Options                          | Description                                                        |
-| ------------------ | -------------------------------- | -------------------------------------------------------------------- |
-| Language           | English / 日本語 (plus your own) | Screen language. Picking one reloads the screen, which switches at once → [Adding your own UI language](#adding-your-own-ui-language) |
-| Export Translation Template... | —                    | Writes `_template.json` for a new translation into the language folder and opens that folder → [Adding your own UI language](#adding-your-own-ui-language) |
-| Theme              | System / Light / Dark            | Light or dark screen. "System" follows the Windows setting           |
-| Coordinate Display | Decimal Degrees (DD) / Degrees Minutes Seconds (DMS) | How coordinates are **displayed** → see the note below |
-| Proxy URL          | URL entry                        | Explicit HTTP proxy URL (blank = use OS proxy settings) → see below  |
-| Check for Updates at Startup | Checkbox               | When checked, the app makes the same query as Check for Updates... at startup, at most once a day. **Off by default** (so that the app does not reach out to the internet at every start on company networks or offline field sites). It tells you only when a newer version exists (in the bar above the map); when you are up to date or the query fails, it shows nothing |
-| Include Pre-releases | Checkbox                       | When checked, you are told of pre-releases (RCs) even on a final release; when unchecked, you hear only of final releases even on an RC. Applies to both Check for Updates... and Check for Updates at Startup. **Until you first touch it, it follows the version you use** (off on a final release, on on an RC). Once you change it, your choice stays even after you upgrade |
+Pick a Display item from the submenu under ☰ ▸ Display (✓ marks the current value). **Settings...** opens a small panel holding the three network items and the translation template export (its **Close** only closes it).
 
-> **Language on the very first launch** — Until you choose one, the app looks at the **language you picked in the installer** (if you installed it that way), then at the **Windows display language**. If neither answers, it starts in English. ⚠️ **The first launch saves whichever language it settled on into the settings file, and that saved value wins from then on** (the same applies once you pick one under **Language** in the Settings panel). If you **run the installer again** on a PC you have already used and pick a different language in its wizard, the app switches to that language the next time it starts (this takes effect once each time you reinstall). A plain restart does not change it — change it under **Language** in the Settings panel.
+| Item               | Where | Options                          | Description                                                        |
+| ------------------ | ----- | -------------------------------- | -------------------------------------------------------------------- |
+| Language           | Display ▸ | English / 日本語 (plus your own) | Screen language. Picking one reloads the screen, which switches at once → [Adding your own UI language](#adding-your-own-ui-language) |
+| Theme              | Display ▸ | System / Light / Dark            | Light or dark screen. "System" follows the Windows setting           |
+| Coordinate Display | Display ▸ | Decimal Degrees (DD) / Degrees Minutes Seconds (DMS) | How coordinates are **displayed** → see the note below |
+| Notify When a Long Task Finishes | Display ▸ | ✓ on / off           | When a long task (a table calculation that took 10 s or more, or a map cache download) finishes while the screen is in the background, tells you once with a notification → [When a long task finishes](#when-a-long-task-finishes). **On by default** |
+| Export Translation Template... | Settings... | —              | Writes `_template.json` for a new translation into the language folder and opens that folder → [Adding your own UI language](#adding-your-own-ui-language) |
+| Proxy URL          | Settings... | URL entry                  | Explicit HTTP proxy URL (blank = use OS proxy settings) → see below  |
+| Check for Updates at Startup | Settings... | Checkbox               | When checked, the app makes the same query as Check for Updates... at startup, at most once a day. **Off by default** (so that the app does not reach out to the internet at every start on company networks or offline field sites). It tells you only when a newer version exists (in the bar above the map); when you are up to date or the query fails, it shows nothing |
+| Include Pre-releases | Settings... | Checkbox                       | When checked, you are told of pre-releases (RCs) even on a final release; when unchecked, you hear only of final releases even on an RC. Applies to both Check for Updates... and Check for Updates at Startup. **Until you first touch it, it follows the version you use** (off on a final release, on on an RC). Once you change it, your choice stays even after you upgrade |
+
+> **Language on the very first launch** — Until you choose one, the app looks at the **language you picked in the installer** (if you installed it that way), then at the **Windows display language**. If neither answers, it starts in English. ⚠️ **The first launch saves whichever language it settled on into the settings file, and that saved value wins from then on** (the same applies once you pick one under **Language** in ☰ ▸ Display). If you **run the installer again** on a PC you have already used and pick a different language in its wizard, the app switches to that language the next time it starts (this takes effect once each time you reinstall). A plain restart does not change it — change it under **Language** in ☰ ▸ Display.
 
 ### File
 
@@ -241,9 +248,12 @@ Operations that reach out to files or to the OS.
 
 | Item                | Description                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------- |
+| Open Project... / Save Project As... | Reads or writes the whole input set as `.rsproj` (Ctrl+O / Ctrl+S) → [Project Files (.rsproj)](#project-files-rsproj) |
+| Save Map Image / Save Profile Image | Saves the current map, or the profile of the selected row, as PNG → [Saving — where and what](#saving--where-and-what) |
 | Load Parameters...  | Imports **simulation parameters only** from a settings file into the input fields               |
 | Load App Settings... | Imports **only** language, theme, coordinate display, basemap and proxy from a settings file (the two startup-check boxes are not imported) |
-| Delete All Cache... | Deletes downloaded DEM / map tiles. A confirmation appears inside the panel; with two or more DEM sources you can pick what to delete |
+| Map Cache... | Opens a small panel at the bottom left of the map to fetch ahead, re-download or delete the terrain of the area visible on the map → [Map cache](#map-cache) |
+| Delete All Cache... | Deletes downloaded DEM / map tiles. A confirmation appears in a small panel; with two or more DEM sources you can pick what to delete |
 
 > **"Load Parameters" vs "Load App Settings"** — the former imports **simulation parameters** (coordinates, frequency, antenna heights, …); the latter imports **how the app looks and connects**. **Neither touches the other's territory**, so opening a file you received from someone else will never silently change your display language or network settings.
 
@@ -252,17 +262,26 @@ Operations that reach out to files or to the OS.
 | Item         | Description                          |
 | ------------ | -------------------------------------- |
 | Open Documentation | Opens this document in a browser       |
-| Save Diagnostic Package... | Bundles version, settings, recent log, cache statistics, environment info, and storage paths into a zip. Clicking it first lists **what will go in**, inside the panel. Coordinates, credentials, and usernames are masked; result files are unchecked by default (they may hold project data, so you choose what to include). **Save** then asks where to save it. Attach this to a bug report |
-| Check for Updates... | Asks GitHub's public release page only when you click it, and shows the answer in the line at the bottom of the panel. If a newer version exists, you get its number and the URL of its release page (downloading and installing are left to your browser and you). Which versions you hear of follows Include Pre-releases. Follows the Proxy URL |
-| About        | Shows the installed version in the line at the bottom of the panel |
+| Save Diagnostic Package... | Bundles version, settings, recent log, cache statistics, environment info, and storage paths into a zip. Clicking it first lists **what will go in**, in a small panel. Coordinates, credentials, and usernames are masked; result files are unchecked by default (they may hold project data, so you choose what to include). **Save** then asks where to save it. Attach this to a bug report |
+| Check for Updates... | Asks GitHub's public release page only when you click it, and shows the answer in a small panel. If a newer version exists, you get its number and the URL of its release page (downloading and installing are left to your browser and you). Which versions you hear of follows Include Pre-releases. Follows the Proxy URL |
+| About        | Shows the installed version in a small panel |
 
 ### Notices at startup
 
 When there is something to tell you at startup, a **bar appears above the map** (close it with ×). It shows, for example, a newer version (when Check for Updates at Startup is on), or entries the app did not accept from a translation you added or from a DEM / basemap source file. When there is nothing to say, no bar appears.
 
+### When a long task finishes
+
+When a table calculation that took 10 seconds or more, or a [map cache](#map-cache) download, finishes (or stops) **while the screen is in the background**, Link tells you in two ways. Nothing appears while the screen is in front, and progress along the way is never announced.
+
+- **Window title**: the title shown on the taskbar starts with "✓ Done" ("⚠ Stopped" when it stopped). It goes away when you bring the screen back to the front. This happens whatever the setting below says.
+- **Notification**: only while **Notify When a Long Task Finishes** under ☰ ▸ Display is on (✓, the default) and you have allowed notifications, one Windows notification appears. Clicking it brings the screen to the front.
+
+You are asked for permission once, **the first time a long task starts** after launch. Link opens its screen at a different address each time it starts, so even after you allow it **you are asked again on the next launch**. If you refuse, the item turns off and you are not asked again; turning it back on asks again right away. ⚠️ On a company PC, an organization policy may block notifications (the window title mark still appears).
+
 ### Adding your own UI language
 
-Besides Japanese and English you can **add a translation of your own**. Where you put it depends on which build you have — the **installer build** uses `%APPDATA%\RadioSim\Link\lang`, the **portable build** uses a `lang` folder next to the app. Put `<language-code>.json` there and restart — the language then appears under **Language** in the Settings panel.
+Besides Japanese and English you can **add a translation of your own**. Where you put it depends on which build you have — the **installer build** uses `%APPDATA%\RadioSim\Link\lang`, the **portable build** uses a `lang` folder next to the app. Put `<language-code>.json` there and restart — the language then appears under **Language** in ☰ ▸ Display.
 
 ```json
 {
@@ -274,8 +293,8 @@ Besides Japanese and English you can **add a translation of your own**. Where yo
 
 - `_name` is **the name shown in the language menu**. Write it in the language's own script — someone looking for their language is reading a screen they cannot read yet. Without it the file's code is shown instead.
 - **You do not have to translate everything.** Only the keys you write are replaced; **the rest stay in English**. New keys added in later versions will not break your file.
-- You can get the key list from **Export Translation Template...** in the Settings panel, which writes `_template.json` (every key, with its English value). No save dialog appears: **it writes straight into the location above and opens that folder** (an existing file is not overwritten; the new one gets a name like `_template (2).json`). Edit the values and save it as `<language code>.json` in the same folder to finish. The same keys also live in the source file `core/i18n.py` (<https://github.com/kumahide/radiosim>), but ⚠️ **that file is not part of the binary (exe) distribution** — use the template export instead to check key names.
-- **Keep the placeholders — `{n}`, `{dir}` and friends — exactly as they appear in the English text.** A key whose placeholders differ **is not applied** (it stays English), and at startup you are told what was skipped **grouped by reason** (how many per reason, with up to three examples). ⚠️ **Nothing appears when everything was applied** — silence means "no problems", not "the file was ignored" (whether it loaded is visible under **Language** in the Settings panel). ⚠️ Applying such a translation would crash the app the moment that screen opens; **skipping it is what prevents that**. ⚠️ **The format spec inside a placeholder (the `.2f` in `{n:.2f}`) must match English too** — only the **position** in the sentence is yours to move.
+- You can get the key list from **Export Translation Template...** under ☰ ▸ Settings..., which writes `_template.json` (every key, with its English value). No save dialog appears: **it writes straight into the location above and opens that folder** (an existing file is not overwritten; the new one gets a name like `_template (2).json`). Edit the values and save it as `<language code>.json` in the same folder to finish. The same keys also live in the source file `core/i18n.py` (<https://github.com/kumahide/radiosim>), but ⚠️ **that file is not part of the binary (exe) distribution** — use the template export instead to check key names.
+- **Keep the placeholders — `{n}`, `{dir}` and friends — exactly as they appear in the English text.** A key whose placeholders differ **is not applied** (it stays English), and at startup you are told what was skipped **grouped by reason** (how many per reason, with up to three examples). ⚠️ **Nothing appears when everything was applied** — silence means "no problems", not "the file was ignored" (whether it loaded is visible under **Language** in ☰ ▸ Display). ⚠️ Applying such a translation would crash the app the moment that screen opens; **skipping it is what prevents that**. ⚠️ **The format spec inside a placeholder (the `.2f` in `{n:.2f}`) must match English too** — only the **position** in the sentence is yours to move.
 - **Words that appear in artifacts are out of scope.** This covers KML and CSV, and also **the wording inside the terrain profile and comparison graphs** (axis names, legends, titles, the way units are bracketed) and **the environment types** (Urban / Suburban / Rural / LoS). Artifact wording is a contract with whatever reads the files, so it does not move for the screen's convenience. ⚠️ **These also show on screen with the same wording**: a figure becomes an artifact as soon as you save it, and the environment wording is written into profiles, so the on-screen side cannot be translated on its own.
 - The bundled `ja` / `en` cannot be overridden (a `ja.json` is ignored).
 
@@ -291,7 +310,7 @@ This selects **how coordinates are displayed**. It is not an input mode switch.
 
 ### Proxy Settings
 
-If DEM tile retrieval requires an HTTP proxy (e.g. on a corporate network), enter the proxy URL in **Proxy URL** in the Settings panel (e.g. `http://proxy.example.com:8080`). It takes effect as soon as you press Enter or leave the field (no restart needed). Leave it blank to revert to OS proxy settings.
+If DEM tile retrieval requires an HTTP proxy (e.g. on a corporate network), enter the proxy URL in **Proxy URL** under ☰ ▸ Settings... (e.g. `http://proxy.example.com:8080`). It takes effect as soon as you press Enter or leave the field (no restart needed). Leave it blank to revert to OS proxy settings.
 
 > If no proxy is configured and the elevation server is completely unreachable, the run **aborts after a dozen seconds or so** and you are asked to check the proxy settings — it will not quietly finish and hand you flat terrain.
 
@@ -311,7 +330,29 @@ There is exactly one map, at the top of the right column, shared by all three wo
 - **Linked with the profile**: hovering over the profile marks that spot on the map. The other way round, hovering over a line on the map (the line of the item selected in the table) shows that spot on the profile
 - **Basemap**: switched in the box at the top right (pale map, aerial photo, and any basemap added through a declaration file). Your choice is used again at the next start, and the saved map image uses the same background. Attribution that must be shown appears at the bottom right of the map
 
-Fetching the terrain of an area ahead of time (cache management) is not part of Link's screen. Terrain is fetched as the calculation needs it and kept in the cache. To delete the whole cache, use [File](#file) (Delete All Cache...) in the Settings panel.
+### Map cache
+
+Terrain is fetched as the calculation needs it and kept in the disk cache. Where the network is thin, or when you work offline in the field, **you can fetch the terrain of an area ahead of time** with ☰ ▸ File ▸ **Map Cache...**. A small panel opens at the bottom left of the map (you can keep moving the map while it is open).
+
+```
+┌ Map Cache
+│ Move and zoom the map to choose the area. The buttons act on the area visible on the map.
+│ Target DEM source [GSI                  ▼]   (when there are two or more sources)
+│ ☑ Show cached areas on the map
+│   ■ 5 m (laser)  ■ 5 m (photogrammetry)  ■ 10 m
+│ Visible area: 120 areas (80 cached)
+│ [Download visible area] [Re-download] [Delete visible area] [Stop] (only while downloading)
+│ (a confirmation with [Cancel] [OK], progress, one line for the result)
+└ [Close]
+```
+
+- **The area is whatever is visible on the map.** There is no tool for drawing an area: move and zoom the map until what you want fits, then press a button.
+- **Show cached areas on the map**: paints what is cached and outlines it in blue. For GSI, 5 m (laser), 5 m (photogrammetry) and 10 m get their own colours. Moving the map repaints it.
+- **Download visible area**: fetches only what is not cached yet. It first shows how many areas it will fetch and roughly how large, and asks you to confirm. **Up to 500 areas at a time** (about 50 km square); above that it refuses without fetching, so zoom in and press again (this keeps a single click from loading the elevation server with a huge area).
+- **Re-download**: fetches the whole visible area again, cached parts included (the cache is ignored). Use it to recompute with fresh tiles.
+- **Delete visible area**: deletes the cached tiles in the visible area. This cannot be undone.
+- One download runs at a time. Progress appears in the panel and **Stop** halts it (what was fetched so far stays). While a download runs, a second download and deleting are not available. Closing the panel does not stop the download; open it again to see the progress or the result.
+- To delete the whole cache, use ☰ ▸ File ▸ **Delete All Cache...**.
 
 ---
 
@@ -343,7 +384,7 @@ The **Link Budget** table under the fields lists, **for the row selected in the 
 
 When the elevation server cannot be reached, the top bar shows "No terrain" with a one-sentence reason (the app does not quietly compute over flat terrain).
 
-> **Date of the terrain data**: cached tiles are not fetched again, so the terrain acquisition date carried in saved results is not the run date but **the date the tiles the elevations were read from were saved on this PC** (when the path spans several dates, a range from oldest to newest). To recompute with fresh tiles, delete them with Delete All Cache in the Settings panel and let it compute again.
+> **Date of the terrain data**: cached tiles are not fetched again, so the terrain acquisition date carried in saved results is not the run date but **the date the tiles the elevations were read from were saved on this PC** (when the path spans several dates, a range from oldest to newest). To recompute with fresh tiles, use **Re-download** in the [map cache](#map-cache) (that area only) or **Delete All Cache...** under ☰ ▸ File, then let it compute again.
 
 ### 3. The verdict in the top bar
 
@@ -367,7 +408,7 @@ With "High" and "Medium", terrain samples sit on DEM pixel edges (see "Terrain r
 
 ### 5. Carrying your input
 
-The input is **not written back** to `radiosim_conf.json` (it is only read at startup, so you start from the last input of 3.x). To keep your work, use **Save Project As...** at the top of the right column ([Project Files (.rsproj)](#project-files-rsproj)); to take only the conditions from another settings file, use [File](#file) (**Load Parameters...**) in the Settings panel. For saving results, see [Saving — where and what](#saving--where-and-what).
+The input is **not written back** to `radiosim_conf.json` (it is only read at startup, so you start from the last input of 3.x). To keep your work, use **Save Project As...** under ☰ ▸ File ([Project Files (.rsproj)](#project-files-rsproj)); to take only the conditions from another settings file, use **Load Parameters...** in the same [File](#file) menu. For saving results, see [Saving — where and what](#saving--where-and-what).
 
 ---
 
@@ -492,7 +533,7 @@ When a waypoint is malformed (unreadable coordinates and the like), no section i
 
 ## Project Files (.rsproj)
 
-Bundles **the whole input set into one file** so you can pick the work up later. Use **Save Project As... / Open Project...** at the top of the right column (to the right of the workspace switch). Whichever workspace you are in, the inputs of all four are handled together.
+Bundles **the whole input set into one file** so you can pick the work up later. Use **Save Project As...** (Ctrl+S) / **Open Project...** (Ctrl+O) under ☰ ▸ File. Whichever workspace you are in, the inputs of all four are handled together.
 
 ### What is included
 
@@ -744,16 +785,16 @@ Link does not write to a results folder (`results/`). Each time you press a save
 
 | Tool | Where it is | What it writes (default name) |
 | --- | --- | --- |
-| **Open Project...** / **Save Project As...** | Top of the right column (from any workspace) | `.rsproj` (default name made from the project name) → [Project Files (.rsproj)](#project-files-rsproj) |
+| **Open Project...** / **Save Project As...** | ☰ ▸ File (from any workspace) | `.rsproj` (default name made from the project name) → [Project Files (.rsproj)](#project-files-rsproj) |
 | **Save Results CSV** | Right end of the table tools | Multiple Paths: `summary.csv` (a single link is one row); Relay Path: `hops.csv`; Condition Explorer: `scenario.csv` (columns in the output contract below) |
 | **Save KML** | Right end of the Multiple Paths table tools | `summary.kml` of every row (colored by verdict). Relay Path and Condition Explorer have no KML |
 | **Save selected row KML** | Right end of the Multiple Paths table tools | `path.kml` of the row selected in the table (terrain, line of sight, Fresnel zone and obstructed span in 3D). Not for a row that could not be computed (ERROR) or before a row is selected; a sentence says so |
-| **Save Map Image** | Top of the right column | `map.png` (north up, lines in verdict colors; not saved when the background tiles cannot be fetched) |
-| **Save Profile Image** | Top of the right column | `profile.png` (the on-screen profile, with the verdict word, a one-line margin summary and a legend added) |
+| **Save Map Image** | ☰ ▸ File | `map.png` (north up, lines in verdict colors; not saved when the background tiles cannot be fetched) |
+| **Save Profile Image** | ☰ ▸ File | `profile.png` (the on-screen profile, with the verdict word, a one-line margin summary and a legend added) |
 
 - **CSV, KML and the map image can be saved once the results for the input now on screen are complete.** While computing, while waiting for input, or before every row is in, nothing is saved and the message area shows "The results are not complete yet. Save after the calculation finishes." For the profile image in the other workspaces, select a row first.
 - Just before saving, input you were typing is sent first, so that what is saved matches the values you see on screen.
-- The diagnostic package (ZIP) is saved from [Help](#help) in the Settings panel.
+- The diagnostic package (ZIP) is saved from [Help](#help) in the ☰ menu.
 
 > **About A4 reports**: the print reports (`report.html`, `summary.html`, `report_all.html` and so on), and the "Notes on handling this result" section, the sensitivity range and the measured-residuals table at their foot, are **RadioSim Pro reports** and are not part of Link. Link shows the spread from varying the assumptions, and on REVIEW the assumptions that would flip the verdict, in the top bar (→ [Accuracy Statement](#accuracy-statement)). For how to read reports saved by 3.x, see the 3.x manual.
 
@@ -986,7 +1027,7 @@ The portable build keeps settings, cache, and results inside the extracted folde
 
 Please report bugs and feature requests via [GitHub Issues](https://github.com/kumahide/radiosim/issues).
 
-**Attach the zip created by "Save Diagnostic Package..." in the Settings panel.** It bundles the version, settings, recent log, cache statistics, environment info, and storage paths; coordinates, credentials, and usernames in paths are masked automatically (see [Help](#help)). Result files are unchecked by default, so you choose whether to include project data.
+**Attach the zip created by "Save Diagnostic Package..." under ☰ ▸ Help.** It bundles the version, settings, recent log, cache statistics, environment info, and storage paths; coordinates, credentials, and usernames in paths are masked automatically (see [Help](#help)). Result files are unchecked by default, so you choose whether to include project data.
 
 ---
 
