@@ -477,6 +477,8 @@ function drawProfile() {
   const fg = getComputedStyle(document.body).color;
   const muted = cssColor("color");
   g.font = '12px "Segoe UI", "Yu Gothic UI", sans-serif';
+  // 凡例は描く層だけ＝植生高 0 m なら「植生」を出さない（B-392）
+  document.querySelector("#legend .vegetation").hidden = !(profile && profile.veg_h);
   if (!profile) {
     g.fillStyle = muted;
     g.textAlign = "center";
@@ -526,16 +528,36 @@ function drawProfile() {
     g.fill();
   };
   const gr = (i) => (p.ground[i] === null ? lo : p.ground[i]);
+  const top = (i) => gr(i) + (p.veg_h || 0);
   area(gr, () => lo, cssColor("--pf-terrain"));
-  if (p.veg_h) area((i) => gr(i) + p.veg_h, gr, cssColor("--pf-vegetation"));
+  if (p.veg_h) area(top, gr, cssColor("--pf-vegetation"));
 
-  // 第 1 フレネルゾーン（標本の位置で ±F1）と見通し線
+  // 第 1 フレネルゾーン（標本の位置で ±F1）と見通し線。塗りは地表（と植生）より上だけ＝
+  // 地形の茶に水色を重ねると植生の緑に見える（B-392）。地形に食い込む所は縁の線で見せる
+  const zone = () => {
+    g.beginPath();
+    p.d.forEach((d, i) => (i ? g.lineTo(px(d), py(p.los[i] + p.f1[i])) : g.moveTo(px(d), py(p.los[i] + p.f1[i]))));
+    for (let i = p.d.length - 1; i >= 0; i--) g.lineTo(px(p.d[i]), py(p.los[i] - p.f1[i]));
+    g.closePath();
+  };
+  g.save();
+  const last = p.ground_d.length - 1;
   g.beginPath();
-  p.d.forEach((d, i) => (i ? g.lineTo(px(d), py(p.los[i] + p.f1[i])) : g.moveTo(px(d), py(p.los[i] + p.f1[i]))));
-  for (let i = p.d.length - 1; i >= 0; i--) g.lineTo(px(p.d[i]), py(p.los[i] - p.f1[i]));
+  g.moveTo(0, py(top(0)));
+  p.ground_d.forEach((d, i) => g.lineTo(px(d), py(top(i))));
+  g.lineTo(w, py(top(last)));
+  g.lineTo(w, 0);
+  g.lineTo(0, 0);
   g.closePath();
+  g.clip();
+  zone();
   g.fillStyle = cssColor("--pf-fresnel");
   g.fill();
+  g.restore();
+  zone();
+  g.strokeStyle = cssColor("--pf-fresnel-edge");
+  g.lineWidth = 1;
+  g.stroke();
   g.beginPath();
   g.setLineDash([6, 4]);
   g.strokeStyle = cssColor("--pf-los");
@@ -1314,6 +1336,7 @@ async function saveProfilePng() {
   let x = out.width / dpr - PAD.r;
   [["legend_fresnel", "--pf-fresnel"], ["legend_los", "--pf-los"],
     ["legend_vegetation", "--pf-vegetation"], ["legend_terrain", "--pf-terrain"]].forEach(([k, c]) => {
+    if (k === "legend_vegetation" && !profile.veg_h) return;
     const t = labels[k] || "";
     x -= g.measureText(t).width;
     g.fillStyle = getComputedStyle(document.body).color;
@@ -1321,6 +1344,11 @@ async function saveProfilePng() {
     x -= 16;
     g.fillStyle = cssColor(c);
     g.fillRect(x, 8, 11, 11);
+    if (k === "legend_fresnel") {
+      g.strokeStyle = cssColor("--pf-fresnel-edge");
+      g.lineWidth = 1;
+      g.strokeRect(x + 0.5, 8.5, 10, 10);
+    }
     x -= 14;
   });
   const blob = await new Promise((done) => out.toBlob(done, "image/png"));
