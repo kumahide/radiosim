@@ -90,7 +90,7 @@ RUNTIME_DISTS = ("numpy", "pillow", "requests", "urllib3", "certifi", "charset-n
 #: 読む＝起動の確かめ `smoke_import` だけでは漏れに気づかない・B-380）。漏れは
 #: `tests/test_build_link.py` の取り込みの閉包の試験が名前で言う。
 APP_PACKAGES = ("core", "report", "webui")
-#: 同梱文書の入口（「設定」の枠の「ドキュメントを開く」が開く＝`readme_binary_filename`）。
+#: 同梱文書の入口（☰ ▸ ヘルプの「ドキュメントを開く」が開く＝`readme_binary_filename`）。
 #: 木へ入れるのは、ここから辿れる `.md` と画像の閉包（`doc_files`＝ステージ11f）。
 DOC_ENTRIES = ("docs/manual_ja.md", "docs/manual_en.md")
 #: 閉包に入れる形（`webui/docs.py` の `_INLINE_IMAGE_TYPES` と `.md`）。ソースや `requirements.txt`

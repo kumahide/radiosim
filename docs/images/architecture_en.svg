@@ -50,8 +50,8 @@
   </g>
   <g>
     <rect class="card" x="34" y="254" width="481" height="116" rx="6" stroke="#c3d0ec"/>
-    <text x="46" y="271" class="ctitle" fill="#24406e">Settings panel and notices</text>
-    <text x="46" y="292" class="mod">settings.py</text> <text x="214" y="292" class="role">Settings panel items</text>
+    <text x="46" y="271" class="ctitle" fill="#24406e">Menu (☰) and notices</text>
+    <text x="46" y="292" class="mod">settings.py</text> <text x="214" y="292" class="role">menu items</text>
     <text x="46" y="312" class="mod">support.py</text> <text x="214" y="312" class="role">update check, diagnostics</text>
     <text x="46" y="332" class="mod">docs.py</text> <text x="214" y="332" class="role">open the documentation</text>
     <text x="46" y="352" class="mod">notices.py</text> <text x="214" y="352" class="role">startup notices</text>

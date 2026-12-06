@@ -110,7 +110,7 @@ reports (Pro); Link 1.0 moved the report-only wording to Pro.*
 | 複数経路 | N 本の**独立した**回線をまとめて回す作業面。1 行 = 1 経路（→ 中継経路は 1 本の内訳）。**帳票の表題・フッタもこの語**。 *The workspace that runs N independent links in one go; one row = one path (a relay path is the breakdown of a single link). The report title and footer use this word too.* | Multiple Paths | バッチ / 一括 / Batch |
 | 地図 | ウィンドウの中ほどに出る地図。経路を判定の色で示し、送信点と受信点のピンを動かすと座標欄が追従する。**入力の道具**であって、計算の正は座標欄の値。 *The map in the middle of the window. It shows the path in its verdict colour, and dragging the TX or RX pin rewrites the coordinate field — an input tool; the coordinate fields stay the source of truth.* | Map | マップウィンドウ |
 | ウィンドウ | アプリが開く画面の単位。RadioSim Link の画面はウィンドウ 1 つで、上の並びで作業面（複数経路・条件探索・中継経路）を切り替える。判定はいま画面に出ている入力から計算したもので、そうでない間は「判定を更新しています…」と出る。 *One screen the app opens. RadioSim Link has a single window; the tabs along the top switch the workspace (Multiple Paths, Condition Explorer, Relay Path). The verdict is always computed from the inputs on screen, and says it is updating while it is not.* | Window | 窓 |
-| ドキュメント | 「設定」の枠のヘルプから開く同梱の文書。**実行形態で中身が変わる**（バイナリ版は利用者向け・ソース実行は開発者向け）ので、画面では**どちらも指す上位語**で呼ぶ。 *The bundled documents opened from Help in the Settings panel. What they contain depends on how the app runs (user manual for the binary, developer docs from source), so the screen uses the term that covers both.* | Documentation | README / マニュアル |
+| ドキュメント | ☰ の「ヘルプ」から開く同梱の文書。**実行形態で中身が変わる**（バイナリ版は利用者向け・ソース実行は開発者向け）ので、画面では**どちらも指す上位語**で呼ぶ。 *The bundled documents opened from Help in the ☰ menu. What they contain depends on how the app runs (user manual for the binary, developer docs from source), so the screen uses the term that covers both.* | Documentation | README / マニュアル |
 
 ## 文書でも 1 語にそろえる
 

@@ -50,10 +50,10 @@
   </g>
   <g>
     <rect class="card" x="34" y="254" width="425" height="116" rx="6" stroke="#c3d0ec"/>
-    <text x="46" y="271" class="ctitle" fill="#24406e">「設定」の枠と知らせ</text>
-    <text x="46" y="292" class="mod">settings.py</text> <text x="214" y="292" class="role">「設定」の枠の項目</text>
+    <text x="46" y="271" class="ctitle" fill="#24406e">メニュー（☰）と知らせ</text>
+    <text x="46" y="292" class="mod">settings.py</text> <text x="214" y="292" class="role">メニューの項目</text>
     <text x="46" y="312" class="mod">support.py</text> <text x="214" y="312" class="role">更新の確認・診断パッケージ</text>
-    <text x="46" y="332" class="mod">docs.py</text> <text x="214" y="332" class="role">説明書を開く</text>
+    <text x="46" y="332" class="mod">docs.py</text> <text x="214" y="332" class="role">ドキュメントを開く</text>
     <text x="46" y="352" class="mod">notices.py</text> <text x="214" y="352" class="role">起動時の知らせ</text>
     <text x="485" y="280" class="note">画面の字はサーバーが渡す（ページは字の表を持たない）。</text>
     <text x="485" y="300" class="note">判定の帯には、いま画面にある入力から出した結果だけを出す。</text>

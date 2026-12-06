@@ -44,7 +44,7 @@
 - **地図** — 端点のピンをドラッグして座標を入れる・背景地図を切り替える・断面図にマウスを載せると、その地点が地図に出る
 - **プロジェクトファイル（`.rsproj`）** — 座標・パラメータ・複数経路の行・条件探索の条件・中継経路をまとめて保存し、続きから再開
 - **日本語 / 英語 UI**・ダークモード対応
-- **表示言語を自分で足せる** — `<言語コード>.json` を置くと「設定」の枠の言語に現れます（置き場はインストール形態で異なり、**インストーラ版**は `%APPDATA%\RadioSim\Link\lang`、**ポータブル版**はアプリと同じフォルダの `lang`）。訳が無いキーは英語のまま出るので、全部を訳さなくても壊れません（**非公式な訳**という位置づけで、追加した言語では画面の見切れを保証しません）
+- **表示言語を自分で足せる** — `<言語コード>.json` を置くと ☰ の「表示」の「言語」に現れます（置き場はインストール形態で異なり、**インストーラ版**は `%APPDATA%\RadioSim\Link\lang`、**ポータブル版**はアプリと同じフォルダの `lang`）。訳が無いキーは英語のまま出るので、全部を訳さなくても壊れません（**非公式な訳**という位置づけで、追加した言語では画面の見切れを保証しません）
 
 <img src="docs/images/shot_map.png" width="480" alt="地図上に送信点・受信点のピンと経路が表示された画面。端点のピンをドラッグして座標を入れられる">
 <img src="docs/images/shot_batch.png" width="480" alt="複数経路の画面。1 行 1 経路の表に、実行後の判定（OK / REVIEW / NG）とマージン・受信レベルが各行に返り、選んだ行の線が地図で太くなり、その断面が下に出ている">
@@ -118,7 +118,7 @@ MIT ライセンスの無料ソフトです。商用利用も可能です（[LIC
 
 ### 社内プロキシの環境でも動きますか？
 
-動きます。「設定」の枠からプロキシを設定できるほか、企業内 CA を使う環境向けに OS の証明書ストアを参照する経路も用意しています。
+動きます。☰ の「設定...」からプロキシを設定できるほか、企業内 CA を使う環境向けに OS の証明書ストアを参照する経路も用意しています。
 
 ---
 
@@ -133,9 +133,9 @@ MIT ライセンスの無料ソフトです。商用利用も可能です（[LIC
 | English — user manual | [docs/manual_en.md](docs/manual_en.md) |
 | English — for developers | [docs/developer_en.md](docs/developer_en.md) |
 
-> ℹ️ 上のリンク先は開発中の最新（main）の文書で、まだ公開していない版の説明を含むことがあります。お使いの版の説明は、配布物に同梱の文書（アプリの「設定」の枠 →「ドキュメントを開く」）か、[その版のタグ](https://github.com/kumahide/radiosim/tags)の文書をご覧ください。
+> ℹ️ 上のリンク先は開発中の最新（main）の文書で、まだ公開していない版の説明を含むことがあります。お使いの版の説明は、配布物に同梱の文書（アプリの ☰ の「ヘルプ」→「ドキュメントを開く」）か、[その版のタグ](https://github.com/kumahide/radiosim/tags)の文書をご覧ください。
 >
-> *The links above point to the latest documents on main, which may describe a version not yet released. For the version you use, read the documents bundled with it (Settings panel → Open Documentation in the app) or the documents at [that version's tag](https://github.com/kumahide/radiosim/tags).*
+> *The links above point to the latest documents on main, which may describe a version not yet released. For the version you use, read the documents bundled with it (☰ ▸ Help ▸ Open Documentation in the app) or the documents at [that version's tag](https://github.com/kumahide/radiosim/tags).*
 
 ---
 
