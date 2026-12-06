@@ -1410,7 +1410,7 @@ function showTask(title, children, actions) {
   task.err.textContent = "";
   task.note.textContent = "";
   task.dlg.replaceChildren(
-    el("h2", { textContent: title }),
+    el("h2", { textContent: String(title).replace(/\s*(\.\.\.|…)$/, "") }),   // 項目の「…」は見出しに持ち込まない
     el("div", { className: "body" }, children || []),
     task.err,
     task.note,
@@ -1678,7 +1678,7 @@ function menuList(items, list) {
     const b = el("button", { type: "button", className: "menu-item", tabIndex: -1 }, [
       el("span", { className: "mark", textContent: it.checked ? "✓" : "" }),
       el("span", { className: "text", textContent: it.text || "" }),
-      el("span", { className: "keys", textContent: it.sub ? "▸" : (it.keys || "") }),
+      el("span", { className: it.sub ? "keys arrow" : "keys", textContent: it.sub ? "▸" : (it.keys || "") }),
     ]);
     b.setAttribute("role", radio ? "menuitemradio" : "menuitem");
     if (radio) b.setAttribute("aria-checked", it.checked ? "true" : "false");

@@ -100,6 +100,7 @@ body {
 .menu-item .mark { width: 1.2em; flex: none; text-align: center; }
 .menu-item .text { flex: 1; }
 .menu-item .keys { color: var(--muted); padding-left: 24px; font-size: 12px; }
+.menu-item .keys.arrow { font-size: 16px; line-height: 1; }
 /* 「設定…」の枠と、メニューの項目の確認・結果の枠（I-268）＝同じ形。
    幅は固定＝結果の 1 文や確認が出ても枠の幅が揺れない。高さは画面に収めて中で巻く */
 #settings, #task { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg);
