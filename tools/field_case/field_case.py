@@ -15,7 +15,7 @@ NG なら図を出さずに止める。
 - 奥行き w＝正面パネルの内面から背面へ（w＝y − 30.0・背面パネルの内面が w 46.0）。
 - パネルの図の (s, t)＝外から見て右が +s・上カバーの側が +t・原点はパネルの中心（z 17.5）。
   背面は外から見ると s＝x − 77.5、正面は外から見ると左右が逆で s＝77.5 − x。
-単位は mm。⚠️ は実物で当てる値（組み込み済みの 1 台目で測れる）。
+単位は mm。「実測」は 2026-12-06 に箱と組み込み済みの 1 台目で測った値（D:\\dev\\field-data\\case\\field_case_measure.html の記号）。
 """
 
 from __future__ import annotations
@@ -26,18 +26,22 @@ import sys
 from pathlib import Path
 
 # ---- ケース EXPE7-4-6（図面 D:\dev\radiosim-refs\EXPE7-4-6\ の p002・p005）---------------------
-BODY_W, BODY_H = 60.0, 35.0          # 胴（上下カバー）の断面
+BODY_W, BODY_H = 60.0, 35.0          # 胴（上下カバー）の断面（図面・当たりの検査はこの小さい方で）
+BODY_H_MEAS = 35.6                   # 胴の高さの実測（2026-12-06・図面より 0.6 高い＝どこで増えたかは分からない）
 COVER_WALL = 1.8                     # 上下カバーの板の厚み（p002 A-A）
 GROOVE_Z = (6.65, 8.35)              # 下カバーの下の溝（幅 1.7・下カバーの外面から 6.65）
 PANEL_W, PANEL_H, PANEL_T, PANEL_R = 60.6, 33.2, 1.5, 3.5   # パネル（p005）
 PANEL_SCREW = (26.0, 13.5, 3.0)      # 取付の穴 4-Φ3＝52×27（中心から ±26・±13.5）
-WIN_W, WIN_H = 41.5, 29.6            # 有効寸法＝枠の窓（ここより外は枠に隠れる）
+WIN_W, WIN_H = 42.6, 29.5            # 枠の窓（ここより外は枠に隠れる）＝実測（2026-12-06）。左右の縁は外へふくらむ弧
+                                     # （真ん中で 45.0・上の縁の近くで 42.6）＝狭い方の幅の長方形とみなす（安全側）。図面の 41.5 は「有効寸法」
 INNER_L = 46.0                       # 前後のパネルの内面どうし（p002 C-C）
 FRAME_L = 12.0                       # 枠（コーナーガード）の長さ
 CASE_L = 60.0                        # 全長
 RECESS = (CASE_L - INNER_L - 2 * PANEL_T) / 2   # パネルの外面から枠の端まで＝5.5
 FRAME_OUT = (69.0 - BODY_W) / 2      # 枠が胴より外へ出る量 4.5
-PANEL_CZ = BODY_H / 2                # パネルの中心の高さ（33.2 を胴 35 の中央に・上下 0.9 ずつ）
+PANEL_CZ = (BODY_H + BODY_H_MEAS) / 4   # パネルの中心の高さ＝胴の中央。図面 35 と実測 35.6 の間を取る（17.65）
+PANEL_CZ_TOL = (BODY_H_MEAS - BODY_H) / 4   # その不確かさ ±0.15（どちらが正しくても穴の高さの誤差はここまで）
+MEAS_TOL = 0.1                       # ノギスで測った長さの誤差の見込み
 
 # ---- 台と部品（apps/field/pcb/field_carrier.kicad_pcb と部品形の説明）------------------------
 PCB_CX = 77.5                        # 台の幅の中心＝箱の幅の中心（台 55.0 を溝の底どうし 55.5 に）
@@ -46,7 +50,7 @@ Y_PANEL_IN_FRONT = PCB_Y_BACK - INNER_L          # 30.0
 CARRIER_T = 1.6
 CARRIER_TOP = sum(GROOVE_Z) / 2 + CARRIER_T / 2  # 8.3（溝の中央に置く・遊び ±0.05）
 SOCKET_H = 8.5                       # ピンソケットの高さ（HARDWARE.md の部品表）
-HEADER_PLASTIC = 2.5                 # ⚠️ XIAO・EV2 のピンヘッダの樹脂（部品の下面＝台の上面 +11.0）
+HEADER_PLASTIC = 2.5                 # XIAO・EV2 のピンヘッダの樹脂（部品の下面＝台の上面 +11.0＝実測 11.0）
 UP = CARRIER_TOP + SOCKET_H + HEADER_PLASTIC     # XIAO と EV2 の基板の下面 19.3
 
 LED_X = {"2.4": 58.45, "920": 65.25, "電源": 72.05}   # D3・D2・D1（HARDWARE.md §3 の表）
@@ -57,35 +61,40 @@ LED_D, LED_FLANGE_D = 3.0, 3.8
 XIAO_X, XIAO_Y = 84.5, 60.95         # J1（-90° 回転・USB-C は +y＝背面へ向く・面を下に）
 XIAO_T = 1.0                         # ⚠️ XIAO の基板の厚み（穴の高さには効かない）
 XIAO_EDGE_Y = PCB_Y_BACK - 4.55      # XIAO の縁（HARDWARE.md）
-USBC_H = 3.2                         # ⚠️ XIAO の USB-C の受け口の厚み（面を下に付けるので下へ垂れる）
+USBC_H = 3.2                         # XIAO の USB-C の受け口の厚み（実測 3.2・面を下に付けるので下へ垂れる）
+USBC_BOTTOM_UP = 7.8                 # 台の上面から受け口の下面まで（実測）
 USBC_TIP_Y = XIAO_EDGE_Y + 2.0       # 受け口は XIAO の縁から 2.0 出る（実測・部品形の説明）
-USB_Z = UP - USBC_H / 2              # 受け口の中心の高さ
+USB_Z = CARRIER_TOP + USBC_BOTTOM_UP + USBC_H / 2   # 受け口の中心の高さ（実測から直に）
 USB_PLUG = (12.0, 6.8)               # UGREEN の USB-C の胴（実測）
 USB_PLUG_TIP_Y = XIAO_EDGE_Y + 4.6   # 奥まで挿したときの胴の先端（実測）
 
 EV2_X, EV2_Y = 56.05, 66.0           # J3（90° 回転・局所 (u, v) → 全体 (x + v, y − u)）
-EV2_T = 1.6                          # ⚠️ EV2 の基板の厚み
+EV2_T = 1.4                          # EV2 の基板の厚み（実測）
 EV2_BOARD_U = (-1.5, 34.5)           # 基板の外形（局所 u）＝全体 y 67.5〜31.5
 EV2_BOARD_V = (-2.85, 18.05)
 EV2_SMA_V = 12.61                    # SMA の中心（局所 v）
 EV2_SMA_U = (34.5, 48.4)             # SMA の長さ（基板の縁から 13.9）
 SMA920_X = EV2_X + EV2_SMA_V         # 68.66
-SMA920_Z = UP + EV2_T                # ⚠️ 縁に挟む SMA の中心ピンは基板の上面に載る＝軸 ≈ 上面
+SMA920_THREAD_TOP = 17.6             # 台の下面から 920 の SMA のねじの上端まで（実測）
+SMA920_Z = CARRIER_TOP - CARRIER_T + SMA920_THREAD_TOP - 6.35 / 2   # 軸の高さ（実測から直に・ねじの太さ 6.35 も実測）
+SMA920_ABOVE_EV2 = SMA920_Z - (UP + EV2_T)   # 軸は EV2 の上面より上（縁に挟む SMA の中心ピンの半径ぶん＝0.3〜0.6 が筋）
+EV2_SMA_HEX = 1.5                    # EV2 の SMA の六角の前の面＝基板の縁から（実測）
 J4_X, J4_Y = 97.5, (36.0, 41.08)     # ログの口（ピンヘッダ 1×3・縦）
 PIN_HEADER_W = 2.54
 
 SMA24_X = 90.5                       # 2.4 の中継線の SMA（位置は選べる＝J4 を避けて 920 から離す）
 SMA24_Z = SMA920_Z                   # 920 と同じ高さにそろえる（920 を実測で直せばついてくる）
 SMA_THREAD_D = 6.35                  # 1/4-36UNS
-SMA_NUT_AF = 8.0                     # パネル用の六角ナット（⚠️ 中継線の付属品で当てる）
-SMA24_BODY_R = 3.5                   # ⚠️ 中継線の SMA のパネルより内の胴の半径
-SMA24_BODY_L = 12.0                  # ⚠️ 同 長さ（内面から）
+SMA_NUT_AF = 8.0                     # パネル用の六角ナット（中継線の付属品・実測）
+SMA24_BODY_R = 9.3 / 2               # 中継線の SMA のパネルより内のいちばん太い所の半径（実測 9.3＝角から角）
+SMA24_BODY_L = 8.0                   # 同 長さ（肩＝パネルの内面から後ろの端まで・実測）
+SMA24_THREAD_L = 10.8                # 同 ねじの長さ（肩から先まで・実測）＝パネルの外へ 10.8−1.5 出る
 ANT24_D = 13.0                       # M02-0600100R0A の根元 Φ13（窓の凹み 5.5 の中で回す）
 ANT920_D = 10.0                      # ⚠️ 920 のアンテナの根元（未選定＝仮の値）
 
 # ---- 穴 ------------------------------------------------------------------------------------
 HOLE_SMA920_D = 7.0                  # EV2 の SMA はパネルに締めない＝位置の誤差を穴で逃がす
-HOLE_SMA24_D = 6.5                   # パネル用の SMA はナットで締める（⚠️ D カットなら 6.5×5.8）
+HOLE_SMA24_D = 6.5                   # パネル用の SMA はナットで締める（ねじは丸＝D カット無し・実測）
 HOLE_LED_D = 3.2
 HOLE_USB = (12.8, 7.6)
 HOLE_USB_R = 1.0                     # 角の丸み（四隅の下穴の半径）
@@ -188,6 +197,14 @@ def check() -> tuple[list[str], dict]:
     # 4) 径の考え方
     g920 = (HOLE_SMA920_D - SMA_THREAD_D) / 2
     item(g920 >= MIN_920_GAP, "920 の穴と EV2 の SMA のねじのすきま（片側）", f"{g920:.2f}・{MIN_920_GAP:g} 以上")
+    tol = PANEL_CZ_TOL + MEAS_TOL
+    item(tol <= g920, "① の高さの不確かさが 920 の穴のすきまに収まる",
+         f"胴の中央 ±{PANEL_CZ_TOL:.2f}＋測り ±{MEAS_TOL:g}＝{tol:.2f}・すきま {g920:.3f}")
+    item(0.2 <= SMA920_ABOVE_EV2 <= 0.8, "920 の SMA の軸が EV2 の上面より中心ピンの半径ほど上（測った値どうしの辻褄）",
+         f"{SMA920_ABOVE_EV2:.2f}")
+    hex_gap = (EV2_Y - EV2_BOARD_U[1]) - Y_PANEL_IN_FRONT - EV2_SMA_HEX
+    info["hex_gap"] = hex_gap
+    item(hex_gap >= -1e-9, "EV2 の SMA の六角が正面パネルの内面より内", f"すきま {hex_gap:.2f}")
     gusb = ((HOLE_USB[0] - USB_PLUG[0]) / 2, (HOLE_USB[1] - USB_PLUG[1]) / 2)
     item(min(gusb) >= 0.3, "USB-C の穴と胴のすきま（片側）", f"幅 {gusb[0]:.2f}・高さ {gusb[1]:.2f}")
     usb = hs[-1]
@@ -367,7 +384,7 @@ def draw_panel(sh: Sheet, cx: float, cy: float, k: float, side: str, title: str,
     sh.text(xline - 0.4, yb - PANEL_H * k - 5, "Y（下の縁から）", "d", anchor="middle")
     # 外形の寸法
     sh.dim_h(xl, xl + PANEL_W * k, yb, yb + 17, f"{PANEL_W:g}（パネル）")
-    sh.dim_h(*P(-WIN_W / 2, PANEL_H / 2)[:1], P(WIN_W / 2, 0)[0], y0, y0 - 5, f"窓 {WIN_W:g}（有効寸法）")
+    sh.dim_h(*P(-WIN_W / 2, PANEL_H / 2)[:1], P(WIN_W / 2, 0)[0], y0, y0 - 5, f"窓 {WIN_W:g}（狭い所）")
     xr = xl + PANEL_W * k
     sh.dim_v(y0, yb, xr, xr + 6, f"{PANEL_H:g}")
     sh.dim_v(*[P(0, WIN_H / 2)[1], P(0, -WIN_H / 2)[1]], xr, xr + 12, f"窓 {WIN_H:g}")
@@ -436,7 +453,7 @@ def draw_section(sh: Sheet, ox: float, oy: float, k: float):
         (W((ev_y0 + ev_y1) / 2) - 3, UP + EV2_T + 1.2, "EV2", "middle"),
         (W(sma_y1) + 0.5, SMA920_Z - SMA_THREAD_D / 2 - 2.2, "920 の SMA", "start"),
         (W(XIAO_Y - 8.89) - 1, CARRIER_TOP + SOCKET_H / 2, f"ソケット {SOCKET_H:g}", "end"),
-        (W(XIAO_Y - 8.89) - 1, UP - 1.0, f"ヘッダの樹脂 {HEADER_PLASTIC:g} ⚠️", "end"),
+        (W(XIAO_Y - 8.89) - 1, UP - 1.0, f"ヘッダの樹脂 {HEADER_PLASTIC:g}", "end"),
         (W(PCB_Y_FRONT) + 13, CARRIER_TOP - CARRIER_T - 2.2, f"台 {CARRIER_T:g}（溝 {GROOVE_Z[0]:g}〜{GROOVE_Z[1]:g} の中央）", "start"),
         (INNER_L + PANEL_T + 1, USB_Z + USB_PLUG[1] / 2 + 1.0, "USB の胴", "start"),
         (INNER_L + PANEL_T + 1, LED_Z - LED_D / 2 - 1.6, "LED", "start"),
@@ -514,12 +531,13 @@ def drawing(checks: list[str], info: dict) -> str:
         ("n", f"⑥ は四隅に Φ{USB_CORNER_D:g} の下穴（縁が 2 辺に接する＝角 R{HOLE_USB_R:g}）→ 間を切り、やすりで {HOLE_USB[0]:g}×{HOLE_USB[1]:g} に仕上げる"),
         ("n", f"USB-C の胴はパネルの穴に {info['usb_depth']:.2f} 入る＝こじる力をパネルで受ける"),
         ("n", f"LED の先はパネルの外へ {info['led_out']:.2f} 出る（枠の端まで {RECESS:g}＝出っ張らない）"),
-        ("h2", "⚠️ 実物で当てる値（組み込み済みの 1 台目で測ってから開ける）"),
-        ("w", f"① ② の高さ z {SMA920_Z:.2f}＝ソケット {SOCKET_H:g}＋ヘッダの樹脂 {HEADER_PLASTIC:g}＋EV2 の厚み {EV2_T:g}（SMA の軸≈EV2 の上面）"),
-        ("w", f"⑥ の高さ z {USB_Z:.2f}＝XIAO の面の下へ受け口の厚み {USBC_H:g} の半分。台の下面から測ると早い"),
-        ("w", "② の中継線の SMA の穴の形（丸か D カットか）・ナットの二面幅・胴の長さ"),
-        ("w", f"③ の 2.4 の LED は窓の縁まで余り {info['win3']:.2f}（枠の窓の実寸で当てる）"),
-        ("w", "EV2 の SMA の六角（あれば）が正面パネルの内面に当たらないか（基板の縁から内面まで 1.5）"),
+        ("h2", "実物で測った値（2026-12-06・箱と組み込み済みの 1 台目）"),
+        ("n", f"① ② の高さ z {SMA920_Z:.2f}＝台の下面 {CARRIER_TOP - CARRIER_T:.2f}＋ねじの上端まで {SMA920_THREAD_TOP:g}−ねじの半径（軸は EV2 の上面の {SMA920_ABOVE_EV2:.2f} 上）"),
+        ("n", f"⑥ の高さ z {USB_Z:.2f}＝台の上面 {CARRIER_TOP:g}＋受け口の下面まで {USBC_BOTTOM_UP:g}＋厚み {USBC_H:g} の半分"),
+        ("n", f"胴の高さは実測 {BODY_H_MEAS:g}（図面 {BODY_H:g}）＝パネルの中心を間の z {PANEL_CZ:.2f} に置いた（誤差 ±{PANEL_CZ_TOL:.2f}）"),
+        ("n", f"窓は左右が弧＝狭い所 {WIN_W:g}×{WIN_H:g} の長方形とみなす。③ の LED は窓の縁まで余り {info['win3']:.2f}"),
+        ("n", f"② の中継線の SMA はねじが丸（D カット無し）・ナット {SMA_NUT_AF:g}・内の胴 Φ{2 * SMA24_BODY_R:g}×{SMA24_BODY_L:g}"),
+        ("w", f"⚠️ EV2 の SMA の六角は正面パネルの内面に接する（すきま {info['hex_gap']:.2f}）＝蓋が浮くなら六角の前を確かめる"),
         ("h2", "自動の検査"),
     ] + wrap(checks)
     nx, ny = tx, ty + 6
@@ -581,7 +599,7 @@ def template_a4() -> str:
         "2. 外形の線で切り抜き、取付の穴 4 つ（Φ3）をパネルの穴に合わせて貼る",
         "3. 十字の中心にポンチを打つ。⑥ は四隅の Φ2 の十字に打ち、下穴の間を切ってやすりで仕上げる",
         "破線の四角＝枠の窓（ここより外は枠に隠れる）",
-        "⚠️ ①② の高さ・⑥ の高さは組み込み済みの 1 台目で測ってから開ける（加工図の「実物で当てる値」）",
+        "①② の高さ・⑥ の高さは組み込み済みの 1 台目の実測から出した（2026-12-06）",
     ]
     ny = 238.0
     for i, s in enumerate(notes):

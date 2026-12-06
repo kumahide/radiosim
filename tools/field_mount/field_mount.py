@@ -45,9 +45,9 @@ CLAMP_DOWN = 40.0         # 雲台の受け台＝板の縁より GNSS の側へ�
 NUT14_AF = 11.11          # 1/4-20 六角ナット 二面幅 7/16"
 NUT14_H = 5.56            # 同 厚さ 7/32"
 BOX_X = (82.0, 126.0)     # 箱 EXPE7-4-6 の枠 44（x）×69（y）・背面を下に
-BOX_HW = 34.5
-BODY_SHOULDER = 4.5       # 胴 60×35＝枠の肩が各辺 4.5
-FRAME_H = 12.0            # 枠（コーナーガード）の高さ
+BOX_HW = 34.5             # 実測 68.9×44.0（角のゴム込み・2026-12-06）＝受けは図面の 69 で作る（2 台目の個体差の側）
+BODY_SHOULDER = 4.2       # 枠の肩＝実測の小さい方（44 の向き (44.0−35.6)/2＝4.2・69 の向き 4.45・図面は 4.5）
+FRAME_H = 12.1            # 枠（コーナーガード）の高さ＝実測（図面 12）
 BOX_H = 60.0              # 縦置きの全高（パネル間 46＋枠）
 WIN_HX, WIN_HY = 15.0, 22.5   # 背面の枠の窓 約 30（x）×45（y）＝床の窓の大きさ（USB が通れば足りる＝はめ合いに効かない）
 USB_PLUG = (12.0, 6.8)    # UGREEN の USB-C の胴（実測）
@@ -177,6 +177,10 @@ def envelopes() -> list[tuple[str, Manifold]]:
         ("箱（据えた位置）", block(bx0, bx1, -BOX_HW, BOX_HW, 0, FRAME_H)
          + block(bx0 + sh, bx1 - sh, -BOX_HW + sh, BOX_HW - sh, FRAME_H, BOX_H - FRAME_H)
          + block(bx0, bx1, -BOX_HW, BOX_HW, BOX_H - FRAME_H, BOX_H)),
+        # 滑り込ませた箱は奥（-x）の壁に当たって止まる＝すきま C の分だけ据えた位置より奥（返しと胴が近づく側）
+        ("箱（奥の壁に押し当てた位置）", block(bx0 - C, bx1 - C, -BOX_HW, BOX_HW, 0, FRAME_H)
+         + block(bx0 - C + sh, bx1 - C - sh, -BOX_HW + sh, BOX_HW - sh, FRAME_H, BOX_H - FRAME_H)
+         + block(bx0 - C, bx1 - C, -BOX_HW, BOX_HW, BOX_H - FRAME_H, BOX_H)),
         ("箱を +x から滑り込ませる道", block(bx0, 400, -BOX_HW, BOX_HW, 0, FRAME_H)
          + block(bx0 + sh, 400, -BOX_HW + sh, BOX_HW - sh, FRAME_H, BOX_H)),
         ("USB-C の胴とケーブル（溝を通る道・箱がどちら向きでも）",
