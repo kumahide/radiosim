@@ -259,7 +259,7 @@ class TestRepoHygiene:
 
     def test_venvゲート_壊れ方2_毎回鳴る_ことがない(self, tmp_path):
         """②venv でないディレクトリでは沈黙すること。"""
-        for name in ("views", "tests", "terrain_cache"):
+        for name in ("webui", "tests", "terrain_cache"):
             (tmp_path / name).mkdir()
         (tmp_path / "requirements.txt").write_text("numpy\n", encoding="utf-8")
         assert venv_dirs_in_root(tmp_path) == []
@@ -299,8 +299,8 @@ _LINE_LIMIT_EXEMPT = {
     "core/i18n.py": "UI 文字列の辞書＝データ表。分割しても読む単位は変わらない",
 }
 
-# アプリの層（2.7 スライス H・I-058）。直下は入口（main.py）だけ。
-_LAYERS = ("core", "report", "views")
+# アプリの層（2.7 スライス H・I-058）。旧画面（views/）と入口の main.py は 4.0 ステージ11a で撤去した。
+_LAYERS = ("core", "report", "webui")
 
 
 # ============================================================
@@ -480,7 +480,7 @@ def test_pyright_finds_no_type_errors_in_app_modules():
     targets = _ci_pyright_targets()
     # 3 層とも入っていること。**件数ではなく層で見る**（2.7 スライス H で対象が
     # ファイル 43 件からディレクトリ 3 つ＋α になった＝件数の下限は意味を失った）。
-    missing = {"core", "report", "views"} - set(targets)
+    missing = set(_LAYERS) - set(targets)
     assert not missing, (
         f"ci.yml の pyright が層を取りこぼしている: {sorted(missing)}（対象={targets}）"
     )
@@ -523,8 +523,8 @@ def test_pyright_finds_no_type_errors_in_app_modules():
 # （[[feedback-promote-recurring-checks]] 実証10）。**読んでよい側を挙げる。**
 _CONFIG_READ_ALLOWED = {
     "core/config.py":     "定義そのもの",
-    "main.py":            "起動時の読み込み（アプリの入口）",
-    "views/launcher.py":  "凍結の出所＝ランチャーが読んで子ウィンドウへ渡す",
+    "webui/__main__.py":  "新しい画面の入口＝起動時に 1 度読んで AppState とサーバーへ渡す"
+                          "（4.0 ステージ8）",
     "core/env_facts.py":  "環境事実の収集層＝いまの設定そのものを事実として読む"
                           "（画面の凍結一貫性とは別の関心・3.2 ステージ5）",
 }
@@ -599,9 +599,9 @@ class TestConfigHasOneSource:
         知らなくても検出できることの両方を示す。
         """
         code = "cfg = config.load_config()\n"
-        assert direct_config_reads("views/launcher.py", code) == []
-        assert direct_config_reads("main.py", code) == []
-        assert direct_config_reads("views/まだ存在しないウィンドウ.py", code)
+        assert direct_config_reads("webui/__main__.py", code) == []
+        assert direct_config_reads("core/config.py", code) == []
+        assert direct_config_reads("webui/まだ存在しない面.py", code)
 
     def test_許可リストが実在する(self):
         missing = [n for n in _CONFIG_READ_ALLOWED if not (ROOT / n).exists()]
@@ -694,7 +694,7 @@ class TestAsyncWaitsAreConditional:
         「何を渡すか」の側を実在のファイル名で確かめる。
         """
         rels = [rel for rel, _ in _test_modules_with_text()]
-        assert "tests/test_theme.py" in rels            # テストは見る
+        assert "tests/test_smoke.py" in rels            # テストは見る
         assert "tests/conftest.py" not in rels          # 禁止例を説明する側は見ない
         assert not [r for r in rels if not r.startswith("tests/")]   # 製品は見ない
 
@@ -803,9 +803,66 @@ class TestTkRootsGoThroughConftest:
         仕事）なので、走査面に入れてはいけない。
         """
         rels = [rel for rel, _ in _test_modules_with_text()]
-        assert "tests/test_map_window.py" in rels       # テストは見る
+        assert "tests/test_smoke.py" in rels            # テストは見る
         assert "tests/conftest.py" not in rels          # 建てる側は見ない
         assert not [r for r in rels if not r.startswith("tests/")]   # 製品は見ない
+
+
+# ============================================================
+# Bandit と公開文書の課題 ID（2026-11-03・O-021 で新設）
+# ============================================================
+# 🔴 **ruff・pyright と同じ穴が、Bandit と文書の検査に残っていた。** 4.0 ステージ2 の
+# 試作（`experiments/` だけを触るコミット）で 2 回踏んだ＝①公開文書に非公開の課題 ID を
+# 書いたのを、コミット前の部分テストが拾わず push の前のフルで初めて赤 ②レジストリの
+# `"0.0.0.0"` との比較を Bandit が B104 と読み、**CI で初めて赤**（`c3d7be3`）。
+# ⇒ **このファイルは毎回のコミットで走る**（`gate-scope.json` の `always_tests`）ので、
+#    ここから同じ検査を呼ぶ。設定は pyproject の [tool.bandit] と文書の試験の本体の
+#    1 か所のまま（写さない）。
+def _bandit_targets() -> list[str]:
+    """CI の `bandit -r .` が見る .py＝次のコミットに入り得るもの（`tracked_paths`）から
+    pyproject の `exclude_dirs` を除いたもの。
+
+    ⚠️ **`-r .` を手元で回さない**＝git の外の `.claude/` などを読み、CI に無い指摘で
+    毎回鳴る（壊れ方②）。
+    """
+    import tomllib
+    conf = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    excluded = set(conf["tool"]["bandit"]["exclude_dirs"])
+    return [p for p in tracked_paths()
+            if p.endswith(".py") and not excluded & set(p.split("/")[:-1])]
+
+
+def test_bandit_finds_nothing_at_medium_or_above():
+    """`bandit -ll` が通ること（CI の Bandit ステップと同じ設定・同じ重さの線）。
+
+    ⚠️ **`sys.executable -m bandit` で呼ぶ**（ruff の試験と同じ理由＝PATH に頼ると
+    一度も鳴らないゲートになる）。
+    """
+    proc = subprocess.run(
+        [sys.executable, "-m", "bandit", "-c", "pyproject.toml", "-ll", "-q",
+         *_bandit_targets()],
+        cwd=ROOT, capture_output=True, text=True, errors="replace",
+    )
+    if "No module named bandit" in proc.stderr:
+        pytest.skip("bandit が入っていない（requirements-dev.txt）")
+    assert proc.returncode == 0, (
+        "Bandit の指摘がある（CI の Bandit ステップが同じ内容で落ちる）:\n"
+        + proc.stdout + proc.stderr
+    )
+
+
+def test_bandit_targets_follow_the_ci_scope():
+    """③ 見る範囲が CI と同じであること＝製品と実験は見る・除外と git の外は見ない。"""
+    targets = _bandit_targets()
+    assert "webui/__main__.py" in targets
+    assert any(p.startswith("experiments/") for p in targets)
+    assert not [p for p in targets if p.startswith(("tests/", ".claude/"))]
+
+
+def test_public_docs_do_not_cite_issue_ids_on_every_commit():
+    """公開文書の課題 ID の検査を、毎回のコミットでも走らせる（本体は文書の試験の側）。"""
+    from tests import test_docs_consistency as docs
+    docs.test_public_docs_do_not_cite_issue_ids()
 
 
 # --- pre-commit フックからの呼び出し口 ---------------------------------------

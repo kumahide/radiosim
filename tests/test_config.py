@@ -14,7 +14,6 @@ import sys
 import types
 import unittest.mock as mock
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -365,55 +364,6 @@ class TestPartialConfigSave:
         monkeypatch.setattr(config.json, "dump", mock.Mock(side_effect=OSError("read-only")))
         assert config.save_app({"lang": "en"}, path) is False
         assert config.save_sim({"freq": "900.0"}, path) is False
-
-
-# ============================================================
-# 言語を選んだ操作は、保存が通ったときだけ種を消費済みにする（B-299）
-# ============================================================
-class TestLangChoiceConsumesSeed:
-    """画面の 2 つの口（言語メニュー・アプリ設定の読込）を、偽の `self` で直に呼ぶ。"""
-
-    @pytest.fixture
-    def calls(self, monkeypatch):
-        pytest.importorskip("tkinter")
-        from views import launcher_menu                        # noqa: PLC0415
-        log: list[str] = []
-        monkeypatch.setattr(launcher_menu.config, "consume_lang_seed",
-                            lambda *a, **kw: log.append("consume"))
-        return log
-
-    @staticmethod
-    def _fake(**extra) -> Any:   # 画面の Mixin が見る属性だけを持つ偽物＝型は合わせない
-        alerts: list[str] = []
-        return types.SimpleNamespace(config={"lang": "ja", "theme": "system"},
-                                     alerts=alerts,
-                                     _alert=lambda title, _msg: alerts.append(title), **extra)
-
-    @pytest.mark.parametrize("saved, expected", [(True, ["consume"]), (False, [])])
-    def test_lang_menu(self, calls, monkeypatch, saved, expected):
-        from views import launcher_menu                        # noqa: PLC0415
-        monkeypatch.setattr(launcher_menu.config, "save_app", lambda _c: saved)
-        launcher_menu._MenuMixin._on_lang_select(self._fake(), "en")
-        assert calls == expected
-
-    @pytest.mark.parametrize("payload, expected", [
-        ({"lang": "en"}, ["consume"]),
-        ({"theme": "dark"}, []),        # 言語を取り込んでいない＝印を書かない
-    ])
-    def test_load_app_settings(self, calls, monkeypatch, tmp_path, payload, expected):
-        from views import launcher_menu                        # noqa: PLC0415
-        settings = tmp_path / "settings.json"
-        settings.write_text(json.dumps(payload), encoding="utf-8")
-        monkeypatch.setattr(launcher_menu.filedialog, "askopenfilename",
-                            lambda **_kw: str(settings))
-        monkeypatch.setattr(launcher_menu.config, "save_app", lambda _c: True)
-        fake = self._fake(root=None, _theme_var=types.SimpleNamespace(set=lambda _v: None),
-                          _lang_var=types.SimpleNamespace(set=lambda _v: None),
-                          _on_theme=lambda _m: None)
-        launcher_menu._MenuMixin._on_load_app_settings(fake)
-        # 例外を握って警告に変える関数なので、偽の self の不備で素通りしていないことを先に見る。
-        assert launcher_menu.i18n.t("dlg_error") not in fake.alerts
-        assert calls == expected
 
 
 # ============================================================
@@ -812,6 +762,18 @@ def _fake_ctypes(langid: int = 0, boom: bool = False):
     return mod
 
 
+#: `.iss` を読む試験がかけるインストーラ定義（I-144・4.0 ステージ8d）。旧画面の
+#: `radiosim.iss` は 4.0 ステージ11a で撤去した＝いまは Link の 1 つだけ。
+_ISS_FILES = (ROOT / "installer" / "link.iss",)
+
+
+@pytest.fixture(params=_ISS_FILES, ids=lambda p: p.stem)
+def _each_iss(request):
+    """クラスの `self.ISS` を 2 つの `.iss` で差す（クラスに `usefixtures` で付ける）。"""
+    request.instance.ISS = request.param
+
+
+@pytest.mark.usefixtures("_each_iss")
 class TestInstallerLangSeedContract:
     """インストーラ（.iss）とアプリ（config.py）の**言語名の写し**が一致すること。
 
@@ -819,7 +781,7 @@ class TestInstallerLangSeedContract:
     その言語を選んだ人だけが黙って英語で起動する（実害が出るまで気づけない）。
     """
 
-    ISS = ROOT / "installer" / "radiosim.iss"
+    ISS: Path  # `_each_iss` が差す
 
     def _iss(self) -> str:
         return self.ISS.read_text(encoding="utf-8-sig")
@@ -828,7 +790,7 @@ class TestInstallerLangSeedContract:
         names = set(re.findall(r'^Name:\s*"([^"]+)";\s*MessagesFile:',
                                self._iss(), re.MULTILINE))
         assert names == set(config._INSTALLER_LANG_CODES), (
-            "installer/radiosim.iss の [Languages] と "
+            f"installer/{self.ISS.name} の [Languages] と "
             "config._INSTALLER_LANG_CODES がずれている")
 
     def test_installer_writes_the_seed_app_reads(self):
@@ -869,6 +831,7 @@ _ISS_FONT_OPTIONS = {
 }
 
 
+@pytest.mark.usefixtures("_each_iss")
 class TestInstallerJapaneseDialogFont:
     """日本語ウィザードを**日本語グリフを自前で持つフォント**で描くこと（B-192 / B-193）。
 
@@ -889,7 +852,7 @@ class TestInstallerJapaneseDialogFont:
     見た目も正常）＝ここで留めないと配布物になるまで気づけない。
     """
 
-    ISS = ROOT / "installer" / "radiosim.iss"
+    ISS: Path  # `_each_iss` が差す
 
     def _iss(self) -> str:
         return self.ISS.read_text(encoding="utf-8-sig")
@@ -901,7 +864,7 @@ class TestInstallerJapaneseDialogFont:
         m = re.search(rf"^japanese\.{option}\s*=\s*(.+?)\s*$",
                       iss, re.MULTILINE)
         assert m, (
-            f"installer/radiosim.iss の [LangOptions] に japanese.{option} が"
+            f"installer/{self.ISS.name} の [LangOptions] に japanese.{option} が"
             f"無い＝{where}が Inno の既定（Segoe UI）で描かれ、フォントリンクの"
             f"無い環境でトーフになる（B-192 / B-193）")
         assert m.group(1) in _JA_CAPABLE_UI_FONTS, (
@@ -927,6 +890,7 @@ _INNO_EVENT_FUNCTIONS = {
 }
 
 
+@pytest.mark.usefixtures("_each_iss")
 class TestInstallerCodeIsReachable:
     """`.iss` の [Code] に書いたルーチンが本当に呼ばれること（B-186）。
 
@@ -937,7 +901,7 @@ class TestInstallerCodeIsReachable:
     出ないまま出荷しかけた＝**テストが無ければ実機でしか気づけない**。
     """
 
-    ISS = ROOT / "installer" / "radiosim.iss"
+    ISS: Path  # `_each_iss` が差す
 
     def test_iss_is_utf8_with_bom(self):
         """ISCC は BOM が無い `.iss` を**システムの ANSI コードページ**で読む。
@@ -948,7 +912,7 @@ class TestInstallerCodeIsReachable:
         """
         head = self.ISS.read_bytes()[:3]
         assert head == b"\xef\xbb\xbf", (
-            "installer/radiosim.iss に UTF-8 BOM が無い＝日本語メッセージが "
+            f"installer/{self.ISS.name} に UTF-8 BOM が無い＝日本語メッセージが "
             "CP932 として読まれて文字化けする")
 
     def test_every_uncalled_routine_is_a_real_event_name(self):
@@ -965,20 +929,33 @@ class TestInstallerCodeIsReachable:
                 f"[Code] の {name} は Inno のイベント名でもなく、"
                 "どこからも呼ばれていない＝黙って死んでいる")
 
-    #: I-139 の選択肢（[CustomMessages] のキー名）と、それぞれが消す実体の目印。
-    #: 目印は core/config.py の保存先解決と 1 対 1 に対応する＝どちらかを動かしたら
-    #: 対がずれる（インストーラだけ古い場所を消しに行く事故を止める）。
-    _UNINSTALL_CHOICES = {
-        "UninstDataSettings": "{userappdata}\\RadioSim\\radiosim_conf.json",
-        "UninstDataCache":    "{localappdata}\\RadioSim",
-        "UninstDataResults":  "{userdocs}\\RadioSim",
-        "UninstDataLang":     "{userappdata}\\RadioSim\\lang",
+    #: I-139 の選択肢（[CustomMessages] のキー名）と、それぞれが消す実体（`.iss` の
+    #: 名前ごと）。実体は core/config.py の保存先解決と 1 対 1 に対応する＝どちらかを
+    #: 動かしたら対がずれる（インストーラだけ古い場所を消しに行く事故を止める）。
+    #: 旧画面（`radiosim`）の対は 4.0 ステージ11a で外した。Link（`link`）は 4.0 ステージ8e
+    #: で設定・ログ・結果を `RadioSim\\Link` の下へ分け、3.9 と共有の地形キャッシュを
+    #: 別の選択肢にした（`test_write_locations.py::TestWriteBaseSwitchesOnPortability`）。
+    _UNINSTALL_CHOICES_BY_ISS = {
+        "link": {
+            "UninstDataSettings":    "{userappdata}\\RadioSim\\Link\\radiosim_conf.json",
+            "UninstDataLogs":        "{localappdata}\\RadioSim\\Link",
+            "UninstDataSharedCache": "{localappdata}\\RadioSim\\terrain_cache",
+            "UninstDataLang":        "{userappdata}\\RadioSim\\Link\\lang",
+        },
     }
 
-    @staticmethod
-    def _flatten_path_expr(line: str) -> str:
-        """[Code] のパス式を素の文字列へ潰す（`ConfigBase + '\\lang'` → 実体）。"""
-        line = line.replace("ConfigBase", "ExpandConstant('{userappdata}\\RadioSim')")
+    @property
+    def _UNINSTALL_CHOICES(self) -> "dict[str, str]":
+        return self._UNINSTALL_CHOICES_BY_ISS[self.ISS.stem]
+
+    def _flatten_path_expr(self, line: str) -> str:
+        """[Code] のパス式を素の文字列へ潰す（`ConfigBase + '\\lang'` → 実体）。
+
+        `ConfigBase` の値は `.iss` 自身の代入から読む（本体と Link で違う）。"""
+        code = self.ISS.read_text(encoding="utf-8-sig").split("[Code]", 1)[1]
+        m = re.search(r"ConfigBase := (ExpandConstant\('[^']*'\));", code)
+        assert m, "ConfigBase の代入が見つからない"
+        line = line.replace("ConfigBase", m.group(1))
         # `ExpandConstant('...')` を中身へ、`' + '` の連結を消す
         line = re.sub(r"ExpandConstant\('([^']*)'\)", r"'\1'", line)
         return line.replace("' + '", "")
@@ -1011,7 +988,19 @@ class TestInstallerCodeIsReachable:
             line = next((ln for ln in code.splitlines() if f"'{key}'" in ln), None)
             assert line is not None, key
             flat = self._flatten_path_expr(line)
-            assert marker in flat, f"{key} の削除対象が {marker} ではない: {line!r}"
+            # 引用符ごと比べる＝`{localappdata}\\RadioSim` が `…\\RadioSim\\Link` の前方に
+            # 部分一致して通る（親ごと消す取り違えを見逃す）のを止める
+            assert f"'{marker}'" in flat, f"{key} の削除対象が {marker} ではない: {line!r}"
+
+    def test_lang_seed_marker_sits_next_to_the_settings_file(self):
+        """B-272 の印（`lang_seed_consumed.txt`）は設定ファイルと同じフォルダ＝
+        `core/config.py::_lang_seed_consumed_file`。設定の置き場を動かしたのに印の
+        削除だけ古い場所を指すと、「設定を消す」を選んでも印が残る。"""
+        code = self.ISS.read_text(encoding="utf-8-sig").split("[Code]", 1)[1]
+        m = re.search(r"DeleteFile\(ExpandConstant\('([^']*lang_seed_consumed\.txt)'\)\)", code)
+        assert m, "lang_seed_consumed.txt を消す行が無い"
+        settings = self._UNINSTALL_CHOICES["UninstDataSettings"]
+        assert m.group(1).rsplit("\\", 1)[0] == settings.rsplit("\\", 1)[0]
 
     def test_choice_count_fits_the_checkbox_array(self):
         """選択肢の数が、ダイアログのチェックボックス配列の上限を超えないこと。
@@ -1026,6 +1015,13 @@ class TestInstallerCodeIsReachable:
         assert m, "チェックボックス配列の宣言が見つからない"
         assert choices <= int(m.group(1)) + 1, (
             f"選択肢 {choices} 件に対し Boxes の上限が {int(m.group(1)) + 1} 件しかない")
+
+    def test_documents_are_never_offered_for_deletion(self):
+        """B-381＝Link はドキュメントの下へ書かない＝アンインストールでそこを消させない
+        （使わない場所を選ばせると、利用者が自分で置いたファイルが巻き添えになる）。"""
+        code = self.ISS.read_text(encoding="utf-8-sig").split("[Code]", 1)[1]
+        live = [ln for ln in code.splitlines() if "ExpandConstant(" in ln or "+ '" in ln]
+        assert not [ln for ln in live if "{userdocs}" in ln or "Documents" in ln], live
 
     def test_settings_and_lang_are_not_deleted_via_their_parent(self):
         """設定と追加言語は同じ親（%APPDATA%\\RadioSim）にいる＝親ごと消さないこと。
@@ -1129,7 +1125,7 @@ class TestInstallerCodeIsReachable:
     #: ISCC が section tag として読む見出し（このファイルが実際に使うもの）。
     _ISS_SECTIONS = frozenset({
         "[Setup]", "[Languages]", "[LangOptions]", "[CustomMessages]",
-        "[Files]", "[Icons]", "[Tasks]", "[Run]", "[UninstallDelete]",
+        "[Files]", "[Icons]", "[Tasks]", "[Run]", "[InstallDelete]", "[UninstallDelete]",
         "[Code]",
     })
 
@@ -1166,6 +1162,13 @@ class TestInstallerCodeIsReachable:
         assert "%APPDATA%" in body and "%LOCALAPPDATA%" in body
 
 
+def _iss_routine(iss: str, head: str) -> str:
+    """`.iss` の [Code] から、`head` で始まるルーチンの本体だけを切り出す。"""
+    body = iss.split("[Code]", 1)[1].split(head, 1)[1]
+    return re.split(r"\n(?:procedure|function) ", body, maxsplit=1)[0]
+
+
+@pytest.mark.usefixtures("_each_iss")
 class TestInstallerVersionCompare:
     """上書きインストールで版を比べ、上げる・同じ・下げるを知らせること（I-176）。
 
@@ -1173,11 +1176,12 @@ class TestInstallerVersionCompare:
     3.6 の上に 3.4 を入れても何も言わずに置き換わる。
 
     ⚠️ ここは配線だけを縛る。上げる・同じ・下げる（止まる／`/ALLOWDOWNGRADE` で
-    進む）の動きそのものは、pytest に ISCC が無いので実機で確かめた（2026-09-26・
-    3.5／3.6RC2／3.6 の本物の exe で組んだ試験用インストーラ 3 本・7 通り）。
+    進む）の動きそのものは、pytest に ISCC が無いので実機で確かめた（本体＝2026-09-26・
+    3.5／3.6RC2／3.6 の本物の exe で組んだ試験用インストーラ 3 本・7 通り。Link＝
+    2026-11-07・作業用フォルダへサイレントで新規／同じ／上げる／下げる／`/ALLOWDOWNGRADE`）。
     """
 
-    ISS = ROOT / "installer" / "radiosim.iss"
+    ISS: Path  # `_each_iss` が差す
 
     #: [CustomMessages] のキーと、[Code] が FmtMessage へ渡す引数の数。
     _MESSAGES = {
@@ -1194,8 +1198,7 @@ class TestInstallerVersionCompare:
         return self._iss().split("[Code]", 1)[1]
 
     def _routine(self, head: str) -> str:
-        body = self._code().split(head, 1)[1]
-        return re.split(r"\n(?:procedure|function) ", body, maxsplit=1)[0]
+        return _iss_routine(self._iss(), head)
 
     @pytest.mark.parametrize("key", sorted(_MESSAGES))
     def test_message_is_translated_with_the_same_placeholders(self, key):
@@ -1240,25 +1243,11 @@ class TestInstallerVersionCompare:
         assert "'/ALLOWDOWNGRADE'" in body
         assert "Result := False" in body
 
-    def test_both_versions_come_from_the_exe_file_version(self):
-        """新旧とも exe のファイルバージョン（4 数字）で比べる＝同じ出どころ。
-
-        今から入れる側は [Files] が同梱する exe から、前回の側はアンインストール
-        情報の App Path の exe から読む。AppVersion の文字列（3.6RC2 など）を
-        比べると、Pascal で version_tuple() を書き直すことになる。
-        """
-        iss = self._iss()
-        m = re.search(r'^#define NewVerNums GetVersionNumbersString\(AddBackslash\(SourcePath\)'
-                      r' \+ "([^"]+)" \+ AppExeName\)', iss, re.MULTILINE)
-        assert m, "NewVerNums が同梱の exe から読まれていない"
-        src = re.search(r'^Source:\s*"([^"]+)\*";\s*DestDir:\s*"\{app\}"', iss, re.MULTILINE)
-        assert src and src.group(1) == m.group(1), (
-            "NewVerNums を読む exe と [Files] が同梱するフォルダが違う")
-        code = self._code()
-        assert "StrToVersion('{#NewVerNums}'" in code
+    def test_both_versions_are_compared_as_packed_numbers(self):
+        """新旧とも 4 数字を packed にして比べる（出どころは `TestInstallerVersionSource`）。"""
+        assert "StrToVersion('{#NewVerNums}'" in self._code()
         detect = self._routine("procedure DetectPreviousVersion")
         assert "'Inno Setup: App Path'" in detect
-        assert "GetPackedVersion" in detect
         assert "ComparePackedVersion(NewPacked, PrevPacked)" in detect
 
     def test_previous_install_is_looked_up_by_the_same_app_id(self):
@@ -1270,3 +1259,37 @@ class TestInstallerVersionCompare:
         assert '{#SetupSetting("AppId")}_is1' in body
         detect = self._routine("procedure DetectPreviousVersion")
         assert detect.count("RegQueryStringValue(HKA, UninstallRegKey") == 2
+
+
+class TestInstallerVersionSource:
+    """版の 4 数字の**出どころ**（I-176）＝ここだけは本体と Link で違う。
+
+    新旧を同じ出どころから読まないと、比べている数字の意味がずれる（片方だけ
+    AppVersion の文字列〔3.6RC2 など〕にすると、Pascal で version_tuple() を
+    書き直すことになる）。
+    """
+
+    @staticmethod
+    def _read(name: str) -> str:
+        return (ROOT / "installer" / name).read_text(encoding="utf-8-sig")
+
+    def test_link_both_versions_come_from_the_trees_version_txt(self):
+        """Link＝自前の exe が無い＝新旧とも木の `version.txt`（build_link.py が書く）。
+
+        今から入れる側は [Files] が同梱する `LinkDir` の `version.txt` を ISPP で読み、
+        前回の側はアンインストール情報の App Path の `version.txt` を [Code] で読む。
+        """
+        iss = self._read("link.iss")
+        assert re.search(r'^#define VerFile AddBackslash\(LinkDir\) \+ "version\.txt"$',
+                         iss, re.MULTILINE), "NewVerNums の元が LinkDir の version.txt でない"
+        assert re.search(r"^#define VerHandle FileOpen\(VerFile\)$", iss, re.MULTILINE)
+        assert re.search(r"^#define NewVerNums Trim\(FileRead\(VerHandle\)\)$",
+                         iss, re.MULTILINE)
+        src = re.search(r'^Source:\s*"([^"]+)\\\*";\s*DestDir:\s*"\{app\}"', iss, re.MULTILINE)
+        assert src and src.group(1) == "{#LinkDir}", (
+            "NewVerNums を読む木と [Files] が同梱する木が違う")
+        detect = _iss_routine(iss, "procedure DetectPreviousVersion")
+        assert re.search(r"LoadStringFromFile\(AddBackslash\(PrevDir\) \+ 'version\.txt',"
+                         r"\s*PrevNums\)", detect), "前回の側が App Path の version.txt を読んでいない"
+        assert "StrToVersion(Trim(String(PrevNums)), PrevPacked)" in detect
+        assert "GetPackedVersion" not in detect, "Link の木に exe は無い"

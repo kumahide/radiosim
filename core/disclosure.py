@@ -21,10 +21,13 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+from core import calc_profile
 from core import dem_sources
 from core import i18n
 from core import models
 from core import terrain_grid
+from core import verdict
+from core.sensitivity import VEG_PERTURB_FRAC
 
 
 def _m(value: float) -> str:
@@ -70,6 +73,7 @@ def _scope_args(key: str) -> dict:
         "gas_zeroed":        {"lo": _ghz(gas_lo)},
         "gas_extrapolated":  {"lo": _ghz(gas_lo), "hi": _ghz(gas_hi)},
         "veg_extrapolated":  {"lo": _ghz(veg_lo), "hi": _ghz(veg_hi)},
+        "veg_discontinuous": {"hi": _ghz(veg_hi)},
         **{
             f"resolution_{level}": _resolution_args(level, coarse)
             for level in spacing
@@ -97,6 +101,28 @@ def _resolution_args(level: str, coarse: dict) -> dict:
         "px_lo": f"{terrain_grid.pixel_size_m(hi, zoom):.1f}",
         **coarse,
     }
+
+
+def scope_keys(params, overrides=None) -> tuple[str, ...]:
+    """1 回線（条件探索は 1 条件）の結果に付く刻印のキー（B-393）。
+
+    🔑 **Link の 2 つの口（判定の帯・成果物 CSV の `scope_notes` 列）が引く 1 本**＝帳票の無い
+    Link でも、DISCLOSED（`core/assumptions.py`）の前提をどこかで名乗る。
+
+    Args:
+        params:    その行の `SimParams`（条件探索はベース）。回折の方式の旧名（`deygout`）は
+            `models.scope_notes` が受ける。
+        overrides: 条件探索の上書き（`ScenarioPoint.overrides`）。周波数・回折・降雨・植生・解像度を差し替える。
+    """
+    o = overrides or {}
+    return models.scope_notes(
+        o.get("freq_mhz", params.freq_mhz),
+        diff_method=o.get("diff_method", params.diff_method),
+        rain_rate=o.get("rain_rate", params.rain_rate),
+        veg_h=o.get("veg_h", params.veg_h),
+        resolution=o.get("resolution", params.resolution),
+        profile=params.calc_profile,
+    )
 
 
 def handling_lines(note_keys) -> list[str]:
@@ -146,7 +172,7 @@ def data_source_line(dem_source_ids=None) -> str:
     出所（`dem_sources.resolve()`）は同じだが、**組み込みソース（国土地理院）
     の文字列は表示言語で訳す**（B-227）＝`display_name` は Japanese 固定文字列
     のため、英語帳票では地形断面図を描く matplotlib のフォント（英語モードでは
-    日本語フォントを適用しない＝`report/mpl_fonts.py`）に日本語グリフが無く
+    日本語フォントを適用しない＝Pro の `radiosim_pro/mpl_fonts.py`）に日本語グリフが無く
     豆腐化していた。`report.txt` は素のテキストなのでこの問題が起きず、
     宣言そのままの `display_name` を刻む（利用者が宣言したソースは訳しようが
     ないので、そちらは HTML 側もそのまま出す）。
@@ -179,7 +205,83 @@ def data_source_line(dem_source_ids=None) -> str:
     return f'{i18n.t("html_elev_source_prefix")}: {value}'
 
 
-def handling_text(note_keys, dem_source_ids=None) -> str:
+def _hash_text(hashes: list[str]) -> str:
+    """ハッシュの欄の値（1 件はそのまま・複数は畳んだ値と件数）。"""
+    if len(hashes) == 1:
+        return hashes[0]
+    return i18n.t("html_hash_combined").format(
+        value=calc_profile.combined_hash(hashes), n=len(hashes))
+
+
+def provenance_line(calc_profiles, input_hashes, terrain_hashes) -> str:
+    """計算プロファイルと 2 つのハッシュの 1 行（4.0 ステージ3）。
+
+    `data_source_line` と同じ扱い＝条件に依らず常に出る事実なので、刻印の列
+    （`html_scope_*`）に混ぜない。⚠️ **1 行に収める**＝帳票は A4 1 枚。
+
+    🔑 **帳票の刻印は N 本を 1 つの値へ畳む**＝行ごとの値は CSV の `input_hash` が持つ。
+    地形は CSV に列が無いので帳票のこの値だけが手がかり（判断点 ③）。
+
+    Args:
+        calc_profiles:  帳票に載る計算のプロファイル。**異なるものが混じれば並べて書く**
+            （1 つを代表に選んで嘘をつかない）。
+        input_hashes:   `calc_profile.input_hash` の値（CSV の行の順）。
+        terrain_hashes: `calc_profile.terrain_hash` の値。空なら地形の欄を出さない
+            （地形を取れなかった実行）。
+    """
+    fields = [
+        f'{i18n.t("html_calc_profile")}: {", ".join(sorted(set(calc_profiles)))}',
+        f'{i18n.t("html_input_hash")}: {_hash_text(list(input_hashes))}',
+    ]
+    terrains = list(terrain_hashes)
+    if terrains:
+        fields.append(f'{i18n.t("html_terrain_hash")}: {_hash_text(terrains)}')
+    return " / ".join(fields)
+
+
+def flipped_list_text(names) -> str:
+    """裏返る前提の名前（`Verdict.flipped_by`）を語で並べる＝並びは `verdict.AXES` の順。
+
+    帳票（`verdict_lines`）と新しい画面の判定の帯（`webui/worker.py`）が同じ 1 本を引く。
+    """
+    listed = "、".join if i18n.current_lang() == "ja" else ", ".join
+    return listed(i18n.t(f"html_verdict_axis_{a}") for a in verdict.AXES if a in names)
+
+
+def verdict_lines(verdicts) -> list[str]:
+    """判定の語の意味と、裏返る前提・DEM の事情の点数（4.0 ステージ6・判断点 ①）。
+
+    🔑 **OK は「評価した前提の範囲で成立」**＝振った前提と振っていない前提（解像度
+    〔B-231〕・DEM 標高の誤差〔B-232〕）を帳票に名乗る。受け取った人は語の定義を見ない。
+    振り幅の数字は `core/verdict.py` が使う定数（`VEG_PERTURB_FRAC`）を差し込む。
+
+    Args:
+        verdicts: 帳票に載る行の `verdict.Verdict`（`None` は数えない）。前提を振って
+            いない行（v1）だけなら空＝3.9 の帳票のまま。
+
+    Returns:
+        1 行ずつの素の字（刻印の列の頭に並べる）。
+    """
+    vs = [v for v in verdicts if v is not None and v.reviewed]
+    if not vs:
+        return []
+    lines = [i18n.t("html_verdict_scope").format(pct=f"{VEG_PERTURB_FRAC * 100:g}")]
+    reviews = [v for v in vs if v.word == verdict.REVIEW]
+    if reviews:
+        text = flipped_list_text(set().union(*(v.flipped_by for v in reviews)))
+        lines.append(
+            i18n.t("html_verdict_flipped").format(list=text) if len(vs) == 1
+            else i18n.t("html_verdict_flipped_n").format(list=text, n=len(reviews)))
+    no_tile = sum(v.dem_no_tile for v in vs)
+    if no_tile:
+        lines.append(i18n.t("html_verdict_no_tile").format(n=no_tile))
+    invalid = sum(v.dem_invalid_pixel for v in vs)
+    if invalid:
+        lines.append(i18n.t("html_verdict_invalid_pixel").format(n=invalid))
+    return lines
+
+
+def handling_text(note_keys, dem_source_ids=None, provenance="", verdicts=()) -> str:
     """「結果の取扱に関する補足」セクションの**素のテキスト**（`report.txt` 用）。
 
     見出しは英字の角括弧＝`report.txt` の他のセクション（`[LINK BUDGET]` 等）と同じ字面に
@@ -188,12 +290,16 @@ def handling_text(note_keys, dem_source_ids=None) -> str:
     Args:
         dem_source_ids: `data_source_line()` へそのまま渡す（B-216）。渡さないと
             国土地理院と表示される。
+        provenance: `provenance_line()` の 1 行。空なら出さない。
+        verdicts: `verdict_lines()` へ渡す判定（刻印の列の頭に並ぶ）。
     """
-    body = "\n".join(f"- {line}" for line in handling_lines(note_keys))
+    body = "\n".join(
+        f"- {line}" for line in verdict_lines(verdicts) + handling_lines(note_keys))
     return (
         "[NOTES ON HANDLING THIS RESULT]\n"
         f"{i18n.t('html_handling_title')}\n"
         f"{body}\n"
         f"- {calibration_line()}\n"
         f"- {data_source_line(dem_source_ids)}\n"
+        + (f"- {provenance}\n" if provenance else "")
     )

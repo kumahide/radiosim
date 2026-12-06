@@ -1,9 +1,9 @@
-# RadioSim Pro 3.9.1
+# RadioSim Link 1.0
 
 > **Intended reader**: developers who run it from source or work on the code.
 > If you only want to know how to use the app, see [manual_en.md](manual_en.md).
 
-> 📣 **Development of RadioSim Pro ends with 3.9.1. Its successor is a separate app, "RadioSim Link".** The changes planned after 3.x (this guide's "Advance notice") arrive in Link 1.0 instead of a 4.0. Until Link 1.0 is officially released, 3.9.x receives fixes for critical bugs only. `.rsproj` files saved by 3.x open in Link 1.0 (calculated with the same method as 3.9.x — see [manual_en.md](manual_en.md#project-files-rsproj)).
+> 📣 **RadioSim Link is the successor to RadioSim Pro 3.x.** `.rsproj` files saved by 3.x open in Link 1.0, and are then calculated with the same method as 3.9.x (see [manual_en.md](manual_en.md#project-files-rsproj)).
 
 A desktop simulator for screening radio link propagation characteristics before field surveys.
 Automatically retrieves DEM (Digital Elevation Model) data from the Geospatial Information Authority of Japan (GSI) and visualizes terrain profiles, diffraction loss, vegetation attenuation, and link budgets in real time.
@@ -17,16 +17,16 @@ Automatically retrieves DEM (Digital Elevation Model) data from the Geospatial I
 3. [Requirements](#requirements)
 4. [File Structure](#file-structure)
 5. [Installation &amp; Launch (from source)](#installation--launch-from-source)
-6. [Menus](#menus)
+6. [The Settings panel](#the-settings-panel)
 7. [Map](#map)
-8. [Usage — Single Mode](#usage--single-mode)
+8. [The Shared Parts of the Screen (Left Column, Top Bar, Profile)](#the-shared-parts-of-the-screen-left-column-top-bar-profile)
 9. [Usage — Multiple Paths](#usage--multiple-paths)
 10. [Usage — Condition Explorer](#usage--condition-explorer-compare--sweep)
 11. [Usage — Relay Path](#usage--relay-path)
 12. [Input Parameters](#input-parameters)
 13. [Calculation Models](#calculation-models)
 14. [DEM Retrieval Logic](#dem-retrieval-logic)
-15. [Save Package](#save-package)
+15. [Saving — where and what](#saving--where-and-what)
 16. [Project Files (.rsproj)](#project-files-rsproj)
 17. [Architecture](#architecture)
 18. [Development Environment](#development-environment)
@@ -39,25 +39,26 @@ Automatically retrieves DEM (Digital Elevation Model) data from the Geospatial I
 
 ## Overview
 
-RadioSim Pro is a tool designed specifically for **pre-survey screening** in radio link design.
+RadioSim Link is a tool designed specifically for **pre-survey screening** in radio link design.
 Enter the coordinates, antenna heights, and radio settings for the TX (transmitter) and RX (receiver) stations, and the tool automatically retrieves GSI elevation data, draws a terrain cross-section, and determines link budget viability within seconds.
 
 ### Key Features
 
-#### Execution flows (four)
+#### Execution flows (three)
 
-Also **the unit of class review** — when fixing a defect, always ask whether it applies to all four plus the map (five faces).
+Also **the unit of class review** — when fixing a defect, always ask whether it applies to all three plus the map (four faces).
 
 | Flow | Implementation | Source of truth for input |
 | --- | --- | --- |
-| **Single Mode** | `simulation.py` | The launcher's input fields |
-| **Multiple Paths** | `batch.py` | The batch table (CSV I/O) |
+| **Multiple Paths** | `batch.py` | The table on the workspace (CSV I/O). At startup it holds one default path, so a single link is that one row (Link 1.0 stage 11j dropped the Single Link workspace) |
 | **Condition Explorer (compare / sweep)** | `scenario.py` | A pinned path plus a condition list. **One DEM fetch + N pure computations** (leaning on the pipeline being two-phase) |
 | **Relay Path** | `multihop.py` | The waypoint list; sections are derived. Regenerative relay model, so **the overall verdict is the min** (the tightest section), reported alongside the per-section breakdown |
 
+The screen is `webui/` (a local HTTP server opened in Edge's app mode). The three workspaces are switched at the top right, and `webui/worker.py` runs the calculations on a background thread.
+
 #### Map
 
-- **Map** (`views/map_window.py`, a single app-wide instance, 4 modes): pick coordinates / place waypoints / continuously add paths into Multiple Paths / visualize, prefetch, and delete DEM cache
+- **Map** (`webui/static/app.js`, Leaflet): one, at the top right. Drag the end-point pins (T, R) to enter coordinates (one calculation is requested when you let go); switch the background map at its top right; hover over the profile and that point shows on the map
 
 #### Calculation models (`models.py` — pure functions, zero side effects)
 
@@ -68,45 +69,44 @@ Also **the unit of class review** — when fixing a defect, always ask whether i
 - Environmental loss (4 categories: Urban / Suburban / Rural / LoS)
 - Rain attenuation (ITU-R P.838-3) and gaseous attenuation (ITU-R P.676-13 Annex 2)
 
-#### Output and reports (`report_*.py` — all headless)
+#### Output (`report/` builds the content and the screen writes it where you choose — all headless)
 
-- **A4 reports (v2)**: per-path / summary in a print-ready A4 portrait frame (`@page A4` + Ctrl+P for zero-dependency PDF; self-identifying header/footer). ⚠️ **Only the per-path report is guaranteed to fit one page** — the ledger paginates (the per-path shrink-to-fit cannot be applied to it, as it cuts the table across a page break)
-- **Antenna initial aim (AZ/EL)**: true azimuth/elevation to the far end, shown for both ends in per-path reports (geometry from existing data = initial values)
-- Automatic path map in HTML reports (TX/RX, path, and distance overlaid on a map)
-- **All-paths overview map** in the summary report (color-coded by verdict)
-- **Everything concatenated**: `report_all.html` carries the summary plus every path (for relays, every section)
-- Save results as a package (PNG / CSV / JSON / HTML / KML)
+- The workspace's results CSV (`summary.csv`, `hops.csv`, `scenario.csv`). Columns follow the output contract (`core/output_contract.py`)
+- KML (`summary.kml` for every row of Multiple Paths, `path.kml` for the row selected in the table)
+- PNG images of the map and the profile
+- No results folder is created (each artifact is saved, one at a time, where you choose). Link has no A4 reports (a RadioSim Pro feature)
 
 #### Reusing input
 
-- **Project files (`.rsproj`)**: coordinates, all parameters, project info, batch rows, explorer conditions and the waypoint list bundled into one file (**never results, never app settings**)
-- **Project info (name + free note)**: entered in the launcher and inherited by both Single and Multiple Paths reports
+- **Project files (`.rsproj`)**: coordinates, all parameters, batch rows, explorer conditions and the waypoint list bundled into one file (**never results, never app settings**)
+- **Project info (name + free note)**: the new screen has no fields for it. The project info of an opened `.rsproj` is carried over when you save it again
 
 #### Interface
 
-- Real-time antenna height and rain rate sliders in the graph window
+- The verdict band (the verdict word, its details, and the range from varying the assumptions) and the breakdown (link budget) in the left column, for the row selected in the table
+- The terrain profile (`webui/profile.py` builds what is drawn). Hovering over it is linked to the map
 - Switchable coordinate notation (DD / DMS; `coords.py` is pure)
-- Japanese / English UI — switchable from the menu bar (`i18n.py` is the single source) — plus **user-supplied languages** (`lang/<code>.json`). `t()` has always fallen back to English per key, so an external table takes effect **only as far as it overrides**. ⛔ No plugin mechanism (one JSON shape, nothing else). ⚠️ **Artifact keys (`html_*` / `pl_*`) are not opened** — that would make the output contract vary per user. **A key whose placeholders (`{n}` …) differ from English is not applied, and the app says so at startup** (applying it would make `str.format` raise `KeyError` and take that screen down — nothing breaks silently)
-- System-aware dark mode (Light / Dark / System auto)
+- Japanese / English UI (`i18n.py` is the single source) — plus **user-supplied languages** (`lang/<code>.json`). `t()` has always fallen back to English per key, so an external table takes effect **only as far as it overrides**. ⛔ No plugin mechanism (one JSON shape, nothing else). ⚠️ **Artifact keys (`html_*` / `pl_*`) are not opened** — that would make the output contract vary per user. **A key whose placeholders (`{n}` …) differ from English is not applied, and the app says so on screen at startup** (applying it would make `str.format` raise `KeyError` and take that screen down — nothing breaks silently)
+- Theme (Light / Dark / System auto), switched in the Settings panel (⚙)
 
 ### Accuracy Statement
 
-The horizontal resolution of the built-in GSI DEM is 5–10 m, giving a practical accuracy of **±5–15 dB** for diffraction loss. ⚠️ **That range does not cover paths where several obstacles overlap** — the combined loss has not been checked against measurements or a reference implementation (described below).
+The horizontal resolution of the built-in GSI DEM is 5–10 m. The calculations are not calibrated against measurements, so no error range ("±N dB") is claimed for diffraction loss. Where varying the assumptions (vegetation height, environment class, diffraction method and so on) flips the verdict, the verdict reads `REVIEW` (a site check is recommended) — that shows how much the result depends on the assumptions, not an error range. ⚠️ **Terrain resolution and DEM elevation error are not varied.** The combined loss of several overlapping obstacles has not been checked against measurements or a reference implementation either (described below).
 This tool is intended solely for screening purposes — determining whether a field survey is necessary — and must not be used as the basis for final link design decisions.
 
 ---
 
 ## Building the Windows Binary
 
-Uses PyInstaller to produce a self-contained EXE folder (onedir mode) that requires no Python installation on the target machine.
+The build lays out a distribution folder with python.org's **embeddable Python**, the dependencies and the product's sources. No exe of our own is produced: the app starts with `pythonw.exe -m webui`, which carries the Python Software Foundation's signature (Link 1.0 switched to this after Smart App Control blocked the PyInstaller-built exe twice). All the checks and steps live in `buildtools/build_link.py`; `build.bat` is its entry point.
 
 ### Prerequisites
 
-- Python 3.12 or later (developed and CI-tested on 3.15). ⚠️ **A release build needs a Python that ships Tk 9** (since 3.9; the Windows build of Python 3.15 ships Tk 9.0). The release is built and verified with Tk 9, and Tk 8.6 changes how the bundle is laid out, so `build.bat` checks the Tk version and stops. Patch releases of the same 3.14 line ship different Tk versions (3.14.4 has 8.6, 3.14.7 has 9.0), so the Python version number alone does not tell you (check it with `python -c "import tkinter; print(tkinter.TkVersion)"`)
-- **`RADIOSIM_PYTHON`** must point at the `python.exe` of the same virtual environment the tests run in (**required**). → [Development Environment](#development-environment)
-- PyInstaller and all dependencies are installed at their pinned versions by `build.bat`
+- **`RADIOSIM_PYTHON`** (**required**): the `python.exe` of the virtual environment the tests run in. Dependencies are copied from this Python's site-packages, so what ships is what was verified. → [Development Environment](#development-environment)
+- **`RADIOSIM_EMBED_ZIP`** (**required**): python.org's embeddable zip, for the same version as `RADIOSIM_PYTHON` (the extension modules in `vendor\` are built for that version, so a different version stops the build)
+- ⚠️ **The Python used for the build needs Tk 9**, because the icon is drawn from `webui/static/brand.svg` with Tk 9's SVG loading (the Windows build of Python 3.15 ships Tk 9.0; check it with `python -c "import tkinter; print(tkinter.TkVersion)"`). The distribution itself does not use Tk
 
-> **Why declare it instead of discovering it**: `build.bat` used to build with whatever Python was on `PATH`, so the binary shipped with transitive dependencies that differed from the ones pytest had verified — including the TLS CA bundle. Any search-or-fallback logic would make that mismatch succeed silently, so a missing `RADIOSIM_PYTHON` **stops the build**.
+> **Why declare it instead of discovering it**: `build.bat` used to build with whatever Python was on `PATH`, so the binary shipped with transitive dependencies that differed from the ones pytest had verified — including the TLS CA bundle. Any search-or-fallback logic would make that mismatch succeed silently, so a missing declaration **stops the build**.
 
 ### Build Steps
 
@@ -114,42 +114,45 @@ Uses PyInstaller to produce a self-contained EXE folder (onedir mode) that requi
 build.bat
 ```
 
-`build.bat` performs the following steps automatically:
+`buildtools/build_link.py` goes through these steps in order and aborts the build at the first mismatch:
 
 | Step | Action |
 | --- | --- |
-| 1 | Validate `RADIOSIM_PYTHON` (abort if unset or missing) and report the Python version |
-| 2 | Install pinned dependencies (`pip install -r requirements.txt -r requirements-dev.txt` — PyInstaller is pinned there too) |
-| 3 | Remove old build artifacts (`build/RadioSimPro/` and `dist/RadioSimPro/` under the output root) |
-| 4 | Run `python -m PyInstaller radiosim.spec --noconfirm --distpath … --workpath …` |
-| 5 | **Check the bundle for missing imports** (`buildtools/check_bundle_imports.py`). **Aborts the build** if the exe excludes a module that bundled code imports unconditionally |
-| 6 | Create `terrain_cache/` and `results/` in the output folder |
+| 1 | Confirm it is running under `RADIOSIM_PYTHON`, and check that `RADIOSIM_EMBED_ZIP` exists and has the right version |
+| 2 | Extract the embeddable Python, and limit `python3XX._pth` to the standard library, `vendor` and `app` |
+| 3 | Copy the runtime dependencies into `vendor\`. Abort if a version differs from the pin in `requirements.txt`, or if the dependencies of a dependency are not closed within what is copied |
+| 4 | Copy `core/`, `report/` and `webui/` into `app\` and compile `.pyc`; add the bundled documents (the `.md` files and images reachable from the Japanese and English manuals), `LICENSE`, `icon.ico` and `version.txt` |
+| 5 | **Check for missing modules**: import every product module with the built tree's `python.exe`, and abort if any fails (the development machine has everything installed, so running from source never shows what is missing) |
+| 6 | Add `portable.txt` and the launcher `RadioSimLink.cmd`, and pack the zip |
 
 `build.bat clean` removes regenerable artifacts, caches, logs, and distribution zips.
 
 - **Kept**: the virtual environment and the **repo-root** `terrain_cache/`, `results/`, `basemap_pale/` (data from source runs — expensive to refetch, or user-owned)
-- **Removed**: everything under the build output root. ⚠️ **That includes the `terrain_cache/` and `results/` the built exe created next to itself** — they are part of the build output and a normal build recreates them anyway.
+- **Removed**: **everything** under the build output. ⚠️ **That includes the `terrain_cache/` and `results/` the app created next to itself when started from the distribution folder** — they are part of the build output and a normal build recreates them anyway.
 
 ### Output
 
-`dist/` next to the sources.
+`dist/` at the repository root.
 
 ```
 dist/
-└── RadioSimPro/
-    ├── RadioSimPro.exe   ← launch this
-    ├── _internal/        ← Python runtime and dependencies
-    ├── terrain_cache/
-    └── results/
+├── RadioSimLink/                  ← the distribution folder
+│   ├── python.exe / pythonw.exe   ← embeddable Python (standard library in a zip)
+│   ├── vendor/                    ← runtime dependencies
+│   ├── app/                       ← core / report / webui
+│   ├── docs/                      ← bundled documents
+│   └── LICENSE / icon.ico / version.txt
+├── RadioSimLink-<version>.zip     ← the portable build
+└── RadioSimLink-Setup-<version>.exe  ← with build.bat installer
 ```
+
+The version is read at run time from `core/version.py`'s `APP_VERSION` (do not copy it into this guide — a copy goes stale on the day the version is raised).
 
 ### Creating a Distribution Package
 
-`build.bat` (no arguments) **builds the ZIP itself**: compressing the `RadioSimPro/` output folder into `dist\RadioSimPro-<version>.zip` is now part of what `[SUCCESS]` means. The version comes from `core/version.py`'s `APP_VERSION` at build time (do not copy it into this document — a copy goes stale on the next release). There is no longer a separate `Compress-Archive` step for a human to run.
+`build.bat` (no arguments, or `build.bat link`) **builds the ZIP itself**: adding `portable.txt` and `RadioSimLink.cmd` to the distribution folder and packing it into `dist\RadioSimLink-<version>.zip` is part of the build. Users who extract the zip start the app from `RadioSimLink.cmd`.
 
-> ⚠️ **The ZIP name carries the version** — the published assets are named `RadioSimPro-<version>.zip` (for example `RadioSimPro-2.7.zip`). `build.bat` names it this way automatically.
-
-By default, `build.bat` produces the **portable ZIP layout** (a `portable.txt` marker bundled inside `RadioSimPro/`). `core.config.is_portable()` branches on whether this file exists (its absence means "the install location may be read-only", so the app writes to OS-standard locations such as `%APPDATA%` instead).
+`core.config.is_portable()` branches on whether `portable.txt` exists (its absence means "the install location may be read-only", so the app writes to OS-standard locations such as `%APPDATA%` instead).
 
 ### Building the Installer (Inno Setup)
 
@@ -157,32 +160,26 @@ By default, `build.bat` produces the **portable ZIP layout** (a `portable.txt` m
 build.bat installer
 ```
 
-Runs the same build as `build.bat`, then wraps it with [installer/radiosim.iss](../installer/radiosim.iss) (Inno Setup) to produce `RadioSimPro-Setup-<version>.exe`. **`portable.txt` is not bundled** — the install is always treated as non-portable (settings, cache, logs, and results go to OS-standard locations).
+Builds the same distribution folder, then produces `RadioSimLink-Setup-<version>.exe` with `installer/link.iss` (Inno Setup) (`build.bat link-installer` does the same). **`portable.txt` is not bundled** — the install is always treated as non-portable (settings, cache, logs, and results go to OS-standard locations).
 
 - **Prerequisites**: [Inno Setup 7](https://jrsoftware.org/isinfo.php) installed (`winget install JRSoftware.InnoSetup.7`) and the environment variable `RADIOSIM_ISCC` pointing at the full path to `ISCC.exe`. A per-user install puts it in `%LOCALAPPDATA%\Programs\Inno Setup 7\ISCC.exe`, a machine-wide one in `C:\Program Files (x86)\Inno Setup 7\ISCC.exe` (set it with `setx RADIOSIM_ISCC "C:\...\ISCC.exe"` in cmd, or `setx RADIOSIM_ISCC "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe"` in PowerShell — **`%LOCALAPPDATA%` is not expanded by PowerShell**, so pasting it there stores the literal string). The build aborts if it is unset or points at a nonexistent file.
-  - **Released installers are built with Inno Setup 7** — `build.bat` checks the compiler's major version and stops if it is not 7. `radiosim.iss` still compiles unchanged under 6.7.x (it uses none of the features 7 removed), so the check exists to stop a 6-built installer from shipping unnoticed (upstream development moved to 7 after 6.7.3, 2026-05-26). Declare `RADIOSIM_ISCC_ANY_VERSION=1` to build with another major version on purpose.
-- **Default install location**: `{autopf}` (`PrivilegesRequired=lowest` — falls back to the user's own profile without admin rights, or lets an admin choose).
-- **Output**: same `dist/` folder as the regular build (`RadioSimPro-Setup-<version>.exe`).
-- **Signing**: if `RADIOSIM_SIGNTOOL` is defined, the same single call point signs the installer as well as the exe itself (left unsigned otherwise). Released builds are currently unsigned. ⚠️ **An unsigned build actually being blocked was confirmed on 2026-09-07** — Windows 11 Smart App Control (⚠️ **not limited to clean installs**; offered in certain regions only) refuses to run the setup body that the installer extracts into `%TEMP%` (see the troubleshooting table above). **Obtaining a certificate was declined (2026-09-11)**: a self-signed certificate does not help (Smart App Control requires a trusted signer or established reputation), and while free OV-class services (SignPath Foundation) and EV certificates both appear to clear the gate on paper, the ongoing external dependency was judged not worth it for a solo developer. The portable ZIP is the permanent guidance. ⚠️ **The ZIP is not a guaranteed way out, though**: the extracted `RadioSimPro.exe` goes through the same check, and on 2026-10-24 Smart App Control on the development machine blocked it as well (the guidance in that case is to ask the IT administrator — same section of the user manual).
+  - **Released installers are built with Inno Setup 7** — the build checks the compiler's version and stops if it is not 7. The gate exists to stop a 6-built installer from shipping unnoticed (upstream development moved to 7 after 6.7.3, 2026-05-26). Declare `RADIOSIM_ISCC_ANY_VERSION=1` to build with another version on purpose.
+- **Default install location**: `{autopf}\RadioSim Link` (`PrivilegesRequired=lowest` — falls back to the user's own profile without admin rights, or lets an admin choose).
+- **Output**: the same `dist/` as the distribution folder (`RadioSimLink-Setup-<version>.exe`).
+- **Signing**: if `RADIOSIM_SIGNTOOL` is defined, the installer is signed (left unsigned otherwise). Released builds are currently unsigned. ⚠️ **An unsigned build actually being blocked was confirmed on 2026-09-07** — Windows 11 Smart App Control (⚠️ **not limited to clean installs**; offered in certain regions only) refuses to run the setup body that the installer extracts into `%TEMP%` (see the troubleshooting table below). **Obtaining a certificate was declined (2026-09-11)**: a self-signed certificate does not help (Smart App Control requires a trusted signer or established reputation), and while free OV-class services (SignPath Foundation) and EV certificates both appear to clear the gate on paper, adding an external dependency to every release was judged not worth it for a solo developer. The portable ZIP is the permanent guidance. In 3.x the exe of our own extracted from the ZIP was blocked as well (confirmed on the development machine on 2026-10-24). From Link 1.0 the app starts with the signed `pythonw.exe`; if it is still blocked, users are told to ask their organization's administrator (same section of the user manual).
 
-### Key `radiosim.spec` Settings
+### Product name and outside packages
 
-| Setting | Details |
-| --- | --- |
-| `icon.png` → `icon.ico` | Auto-converted at build time; skipped if `icon.png` is absent |
-| EXE file properties | Auto-generated from `APP_VERSION` / `COPYRIGHT` in `version.py` |
-| `console=False` | No console window shown to the user |
-| UPX compression | Enabled only when UPX is installed |
-| `docs/manual_*.md` / `docs/developer_*.md` / `docs/glossary.md` / `docs/images/` / `logo.png` / `LICENSE` | Bundled into the binary; accessed via `sys._MEIPASS`. Documents reachable from the manual are bundled too — otherwise those links break only in the packaged build |
+A private layer on top borrows this tool to build its own distribution. `--product` changes the distribution's name (folder, zip, installer, the launcher `.cmd`, Start menu), and `--license` adds its license next to `LICENSE`. `--package name=folder` and `--entry name` add a package from outside this repository to `app\` and point the launcher at it (the public code does not know the names of the layers on top). ⛔ The installer's AppId and install location do not change, so that it replaces Lite in the same place and keeps its settings and cache.
 
 ### Troubleshooting
 
 | Symptom | Fix |
 | --- | --- |
-| `ModuleNotFoundError` on launch | Remove the module from `excludes`, or add it to `hiddenimports` in `radiosim.spec`, then rebuild |
-| Error messages not visible | Change `console=False` to `console=True` in `radiosim.spec` and rebuild |
-| SmartScreen warning on target machine | Expected for unsigned executables — click "More info" → "Run anyway" |
-| Installer aborts with "Error 4551: This file is blocked by application control policy" on target machine | **Not SmartScreen — an outright execution block, with no way to continue.** Windows 11 Smart App Control (⚠️ **not limited to clean installs** — there are several ways it ends up on, and we deliberately do not enumerate them; all that matters here is whether it is on right now on that machine) or an organization's application control policy is rejecting the unsigned `setup.tmp` that Inno Setup extracts into `%TEMP%`. **It is not a Mark-of-the-Web issue, so "Unblock" does nothing.** Point the user at the portable ZIP — this is the permanent guidance (code signing was evaluated and declined). ⚠️ The extracted exe goes through the same check, so it is not guaranteed to run either (if it is blocked too, the user should ask their IT administrator). See "When Windows blocks the installer" in `docs/manual_en.md` |
+| `ModuleNotFoundError` on launch | The build's missing-module check does not read imports inside functions. Add the missing distribution to the dependency list in `buildtools/build_link.py` (or `--runtime-dist` for an outside package) and rebuild |
+| Error messages not visible | Start `python.exe -m webui` from a command prompt in the distribution folder and the exception shows there (`pythonw.exe` has no console) |
+| SmartScreen warning on target machine | Expected for an unsigned installer — click "More info" → "Run anyway" |
+| Installer aborts with "Error 4551: This file is blocked by application control policy" on target machine | **Not SmartScreen — an outright execution block, with no way to continue.** Windows 11 Smart App Control (⚠️ **not limited to clean installs** — there are several ways it ends up on, and we deliberately do not enumerate them; all that matters here is whether it is on right now on that machine) or an organization's application control policy is rejecting the unsigned `setup.tmp` that Inno Setup extracts into `%TEMP%`. **It is not a Mark-of-the-Web issue, so "Unblock" does nothing.** Point the user at the portable ZIP — this is the permanent guidance (code signing was evaluated and declined). If that is blocked too, the user should ask their organization's administrator. See "When Windows blocks the installer" in `docs/manual_en.md` |
 | Checking whether this is happening on a given machine | `Get-WinEvent -LogName Microsoft-Windows-CodeIntegrity/Operational` records the blocked file and policy ID under EventID `3033` / `3077`. Smart App Control state lives in `HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy` under `VerifiedAndReputablePolicyState` (`0`=off / `1`=on and enforcing / `2`=evaluation) |
 
 ---
@@ -203,17 +200,14 @@ python -m pip install -r requirements.txt
 
 **[`requirements.txt`](../requirements.txt) is the single source of versions** (pinned, so a source run gets what the binary ships). Installing by name leaves the versions floating and duplicates the table below.
 
-| Library    | Purpose                                                                                     |
-| ---------- | ------------------------------------------------------------------------------------------- |
-| numpy      | Vector computation for terrain and propagation calculations                                 |
-| matplotlib | Terrain profile graph and slider rendering                                                  |
-| requests   | HTTP retrieval of GSI DEM tiles                                                             |
-| Pillow     | PNG tile image decoding                                                                     |
-| sv-ttk     | Windows 11-style UI theme                                                                   |
-| darkdetect | System dark mode detection                                                                  |
-| markdown   | Documentation viewer (optional — the app works without it)                                        |
+| Library    | Purpose |
+| ---------- | ------- |
+| numpy      | Vector computation for terrain and propagation calculations |
+| matplotlib | Charts in the Pro reports (the public app does not use it; it stays listed because Pro uses the same pinned version) |
+| requests   | HTTP retrieval of GSI DEM tiles and the update check |
+| Pillow     | PNG tile image decoding and drawing the map images in the outputs |
+| markdown   | Turns the document into HTML for "Open Documentation" in the settings panel (optional — without it the `.md` file opens as is) |
 | truststore | SSL certificate verification in corporate proxy environments (optional — works without it) |
-| tkintermapview | Map window tile display (GSI pale map; the map feature degrades gracefully if absent) |
 
 ---
 
@@ -221,9 +215,7 @@ python -m pip install -r requirements.txt
 
 ```
 radiosim/
-├── main.py               # Entry point (belongs to no layer — it just starts and wires the UI)
-│
-│   # Layers are directories. Dependencies run one way: views -> report -> core.
+│   # Layers are directories. Dependencies run one way: webui -> report -> core.
 │   # Anything used by two layers goes to the lower one (no `shared/` catch-all).
 │
 ├── core/                 # Foundation: calculation, data, config. Pulls neither tkinter nor matplotlib
@@ -247,6 +239,9 @@ radiosim/
 │   ├── output_contract.py # Column spec of the artifact CSVs = single source of the output contract (pure data)
 │   ├── batch_csv_schema.py # Column spec of the batch input CSV (names/order/required-optional) = single source (pure data)
 │   ├── disclosure.py     # Wording of the "Notes on handling this result" section in the reports (assumptions, scope notes, pure functions)
+│   ├── calc_profile.py   # Calculation profile ID and the input-settings and terrain hashes (pure functions)
+│   ├── verdict.py        # The single verdict point (OK / REVIEW / NG / ERROR from every combination of varied assumptions, aggregation and counts)
+│   ├── engine.py         # The entry points into the calculation core (cancellable terrain fetch, calculation, one-item-at-a-time run of a workspace)
 │   ├── runtime_env.py    # Runtime facts (frozen or not, bundle root, resolved write targets)
 │   ├── env_facts.py      # Environment-facts collection layer (version, config, recent log, cache stats, env info; coordinates redacted)
 │   ├── diagnostics.py    # Builds the diagnostic-package zip (usernames masked in paths; artifacts opt-in)
@@ -254,46 +249,32 @@ radiosim/
 │   ├── failure.py        # The shape of failure messages (what happened / what to do next / details)
 │   ├── update_check.py   # Check for Updates (asks GitHub Releases; picking what to announce is a pure function)
 │   └── version.py        # Version information
-├── report/               # The layer that produces output: engines and artifacts (headless)
-│   ├── batch.py          # Batch execution engine (CSV I/O, validation, run)
-│   ├── multihop.py       # Relay path engine (A-3; waypoints to hops, min aggregation)
+├── report/               # The layer that produces output: workspace row types and deliverables (CSV, KML, map PNG, .rsproj), headless. The reports live in Pro (Link 1.0 stage 11b)
+│   ├── batch.py          # Multiple Paths row types and checks (PathRow, PathResult, reading one row, conversion to SimParams)
+│   ├── multihop.py       # Relay path (A-3) input types and checks (waypoints to hops, min aggregation, hops.csv)
 │   ├── project.py        # Project file (.rsproj) I/O — bundles the whole input set
-│   ├── residuals.py      # Extracts PathResult rows into core/residuals.py's residual samples (report → core, one direction)
-│   ├── report_common.py  # Shared report parts (A4 skeleton CSS, header/footer, document shell; pure)
-│   ├── report_path.py    # Per-path output generation (PNG/HTML/KML)
-│   ├── report_summary.py # Batch summary output generation (CSV/HTML/KML, all-pages document)
-│   ├── report_scenario.py # Condition explorer output (A4 line chart + table, CSV)
-│   ├── report_multihop.py # Relay path output (route sheet + per-hop sheets, hops.csv)
-│   ├── report_map.py     # Headless path-overlay map generation for reports
-│   ├── map_graphics.py   # Pure-PIL map overlay drawing (shared by UI and reports)
-│   └── mpl_fonts.py      # matplotlib Japanese font application (shared by graph/report)
-├── views/                # Screens (tkinter)
-│   ├── launcher.py       # Launcher window (core: input form, run, progress)
-│   ├── launcher_menu.py  # Launcher menu bar and its actions (mixin)
-│   ├── launcher_project.py # Project (.rsproj) collect / save / load (mixin)
-│   ├── launcher_windows.py # Child windows and cross-window notifications (mixin)
-│   ├── tooltip.py        # Input hint tooltip (standalone widget)
-│   ├── graph.py          # Graph window (matplotlib + tkinter)
-│   ├── map_window.py     # Map window (core: mode switching, map widget)
-│   ├── map_picks.py      # Picking sites and drawing paths (mixin)
-│   ├── map_cache.py      # DEM cache selection, download and overlay (mixin)
-│   ├── map_adapter.py    # Sole dependency point on tkintermapview (fire door, 3.3 stage 2)
-│   ├── map_style.py      # Single source of map drawing constants (colors, margins, zoom)
-│   ├── dialogs.py        # Shared modal dialogs centered on the parent window
-│   ├── errors.py         # Single sink that routes unhandled GUI exceptions to the log and a dialog
-│   ├── progress.py       # Progress transport (worker thread -> main thread)
-│   ├── theme.py          # Theme colors and UI fonts for plain tk widgets (sourced from sv_ttk)
-│   ├── title_bar.py      # Declares the title bar / window frame colors (drawn by Windows) to DWM
-│   ├── window_fit.py     # Single implementation of window size and position (clipping / off-screen guard)
-│   ├── window_scroll.py  # Scroll escape for windows whose content is larger than the screen
-│   ├── scenario.py       # Condition explorer window (compare / sweep)
-│   ├── multihop.py       # Relay path window (waypoints are the input surface; hops are derived)
-│   ├── multihop_map.py   # Relay path <-> map handoff (waypoint copy, append/move from the map; mixin)
-│   ├── frozen_common.py  # Single source for what the frozen "common settings" band shows
-│   ├── batch_builder.py  # Multiple Paths window (core: common settings, project info)
-│   ├── batch_table.py    # Batch input table (add/duplicate/remove/reorder rows) (mixin)
-│   ├── batch_io.py       # Batch CSV import/export and template (mixin)
-│   └── batch_run.py      # Batch execution and progress (mixin)
+│   ├── report_common.py  # Shared deliverable parts (CSV cell sanitizing and the two trailing columns, text size burned into figures; pure)
+│   ├── report_path.py    # path.kml for a single link
+│   ├── report_summary.py # summary.csv and summary.kml for Multiple Paths
+│   ├── report_scenario.py # scenario.csv for the condition explorer
+│   ├── report_map.py     # Headless path-overlay map PNG and its attribution text
+│   └── map_graphics.py   # Pure-PIL map overlay drawing (single source of the verdict colors)
+├── webui/                # The screen (local HTTP + Edge app mode). Entry point: `python -m webui`
+│   ├── __main__.py       # `python -m webui` entry (starts Edge first; `core/dem.py` injects truststore just before the first request; settings are read only)
+│   ├── state.py          # Input set and headline (never shows a result from an older input version)
+│   ├── sheets.py         # Workspace inputs (batch, scenario, relay held as screen strings; typed only to run or save)
+│   ├── project_io.py     # .rsproj save and open (screen inputs <-> ProjectDoc; the file format stays in report/project.py)
+│   ├── exports.py        # Workspace deliverable bodies (CSV, KML, map PNG; the screen writes the file)
+│   ├── worker.py         # The single calculation thread (terrain fetch is cancellable; workspaces run item by item)
+│   ├── profile.py        # Terrain profile data (same lines as the report; thinned to 1200 points)
+│   ├── settings.py       # The Settings panel (language, theme, coordinate notation, proxy, update check at startup, background map)
+│   ├── files.py          # The panel's three File items (load parameters, load app settings, clear all caches) and the translation template
+│   ├── support.py        # The panel's Help items (check for updates, diagnostic package)
+│   ├── docs.py           # The panel's Open Documentation (turns the Markdown into HTML and opens it in the default browser)
+│   ├── notices.py        # Notices at startup (languages or declaration files that failed to load, a new version; a dismissible band over the map)
+│   ├── server.py         # HTTP bound to 127.0.0.1 only (per-launch token, Host check, static files)
+│   ├── edge.py           # Opens Edge in app mode with a dedicated profile
+│   └── static/           # Screen shell (HTML, JS, CSS, Leaflet)
 │
 │   # Applications other than the main one live here. `apps/*` may import core/ only
 │   # (never another app). The main application still sits at the repository root.
@@ -313,15 +294,22 @@ radiosim/
 │       │   ├── dialect.py # Reads the definition XML and builds the wire field order and CRCs
 │       │   ├── reader.py  # Splits a UART log into frames and turns them into received samples
 │       │   └── gen_c.py   # Generates the firmware's C header (with golden frames) from the definition XML
-│       └── firmware/     # Transmitter/receiver firmware (XIAO ESP32C6, ESP-IDF)
+│       └── firmware/     # Transmitter/receiver firmware (XIAO ESP32C6, ESP-IDF; steps in README.md)
 ├── docs/                 # Documentation (both developer- and user-facing; only README.md stays at the root)
 │   ├── developer_ja.md   # Japanese developer documentation
 │   ├── developer_en.md   # This file
 │   ├── manual_ja.md      # Japanese user manual (bundled into the exe; opened by Help → Open Documentation)
 │   ├── manual_en.md      # English user manual (same)
 │   ├── glossary.md       # Glossary of on-screen terms, bilingual (enforced by tests/test_i18n_glossary.py)
-│   ├── screenshots.md    # How to shoot the screenshots (coordinates, conditions, expected values)
+│   ├── screenshots.md    # How to shoot the screenshots (coordinates, conditions, expected values, where they go)
 │   └── images/           # Those screenshots and the figures (architecture_*.svg = the layer diagram); also bundled into the exe
+├── buildtools/           # Build and development tools (belong to no layer)
+│   ├── build_link.py     # Assembles the distribution (embeddable Python, vendor, zip, installer); called by `build.bat`
+│   ├── architecture_figure.py # Generates the layer diagram (docs/images/architecture_*.svg)
+│   ├── dev_check.py      # One command for post-change verification (see "Testing")
+│   └── deploy_qa_fixtures.py # Deploys the manual-verification config files (qa_fixtures/)
+├── installer/
+│   └── link.iss          # Installer definition (Inno Setup)
 ├── README.md             # Repository entry point (the one read first on GitHub)
 │
 │   # Tests are listed by **name only** — the "Testing" table is the source of truth
@@ -338,11 +326,10 @@ radiosim/
     ├── test_p526_reference.py  # Reference-case corpus (diffraction formulas vs. P.526 exact values and hand calculations)
     ├── test_sensitivity.py    # Perturbation re-run engine (3.4 step 4)
     ├── test_residuals.py      # Residual-vs-measurement calculation (3.4 step 5)
-    ├── test_report_residuals.py  # PathResult → residual sample extraction (3.4 step 5)
-    ├── test_report_sensitivity.py  # Sensitivity/residual table wiring in the reports (3.4 step 6)
     ├── test_simulation.py
     ├── test_config.py
     ├── test_dem.py
+    ├── test_dem_bilinear.py
     ├── test_dem_sources.py
     ├── test_tile_sources.py
     ├── test_batch.py
@@ -361,33 +348,31 @@ radiosim/
     ├── test_field_ppk.py
     ├── test_project.py
     ├── test_report_map.py
-    ├── test_map_window.py
-    ├── test_cache_notify.py
     ├── test_coords.py
     ├── test_terrain_grid.py
     ├── test_units.py
     ├── test_version.py
     ├── test_update_check.py
     ├── test_output_contract.py
-    ├── test_mpl_fonts.py
-    ├── test_progress.py
+    ├── test_calc_profile.py
+    ├── test_verdict.py
+    ├── test_engine.py
     ├── test_runner_logging.py
-    ├── test_theme.py
-    ├── test_title_bar.py
-    ├── test_window_fit.py
-    ├── test_errors.py
     ├── test_failure_messages.py
-    ├── test_bundle_imports.py
-    ├── test_ui_consistency.py
+    ├── test_build_link.py
     ├── test_i18n_glossary.py
     ├── test_i18n_key_duplication.py
-    ├── test_i18n_no_hardcoded_ui_text.py
     ├── test_i18n_external.py
     ├── test_layers.py
     ├── test_paths.py
     ├── test_write_locations.py
-    ├── test_legacy_leftover_notice.py
     ├── test_smoke.py
+    ├── test_webui.py
+    ├── test_webui_docs.py
+    ├── test_webui_workspace.py
+    ├── test_webui_exports.py
+    ├── test_webui_project.py
+    ├── test_webui_review_contract.py
     ├── test_docs_consistency.py
     ├── test_env_consistency.py
     ├── test_experiments_probes.py
@@ -411,7 +396,7 @@ radiosim/
 ## Installation & Launch (from source)
 
 ```bash
-# Move into the repository (requirements.txt and main.py live here)
+# Move into the repository (requirements.txt and webui/ live here)
 cd radiosim
 
 # Install dependencies (requirements.txt is the single source of versions —
@@ -423,206 +408,181 @@ python -m pip install -r requirements.txt
 # so skip its C extension — same as "Development Environment" below)
 PYYAML_FORCE_LIBYAML=0 python -m pip install -r requirements-dev.txt
 
-# Launch
-python main.py
+# Launch (the screen opens in Microsoft Edge's app mode)
+python -m webui
 ```
 
-The following directories are created automatically in the project root on first launch:
+The following directory is created automatically in the project root on first launch:
 
 | Directory          | Contents                              |
 | ------------------ | ------------------------------------- |
 | `terrain_cache/` | Disk cache for DEM tiles              |
-| `results/`       | Output destination for saved packages |
+
+Link does not write into a results folder (`results/`). Each artifact is written, one at a time, where you choose when saving. So the Settings panel has no "Open Results Folder", and the uninstaller does not offer anything under Documents for deletion.
 
 ---
 
-## Menus
+## The Settings panel
 
-Three menus — **File / Settings / Help** (built in `_build_menu`, [views/launcher_menu.py](../views/launcher_menu.py)). Labels come from the `i18n.py` dictionaries as the single source. Every item is listed below.
+There is no menu bar. The **Settings button (gear)** at the right end of the top band opens a small panel with three groups: **Settings / File / Help**. The server hands over the panel's content (current values, choices, labels) in `webui/settings.py`'s `payload`, and the screen (`webui/static/app.js`) builds the panel from that alone. Labels come from the `i18n.py` dictionaries as the single source. Every item is listed below.
 
-### File
-
-Home for operations that **reach out of the app** (moved here from the launcher button row). ⚠️ Do not add buttons here — the button row already spends the FHD 100% (1080px screen) height budget and is a recurring source of clipping.
-
-| Item                | Description                                                              |
-| ------------------- | -------------------------------------------------------------------------- |
-| Open Project...     | Loads a `.rsproj` and restores the whole input set → [Project Files (.rsproj)](#project-files-rsproj) |
-| Save Project As...  | Writes the current input set to a `.rsproj` → same                        |
-| Load Parameters...  | Imports **simulation parameters only** from a settings file              |
-| Open Results Folder | Opens `results/` in Explorer (creates it first if missing)               |
+- **Each change is saved at once** (`settings.apply` checks it, then calls `config.save_app`). The panel's OK only closes it.
+- The outcome of a click, and the reason for a failure, come back as one sentence at the bottom of the panel (no dialogs).
+- **The background map** (`basemap_layer`) is switched not in the panel but in the box at the map's top right (it is saved through the same `settings.apply`) → [Map](#map).
+- **Opening and saving a project** are not in the panel either, but tools at the top of the right column (next to the workspace switch) → [Project Files (.rsproj)](#project-files-rsproj).
 
 ### Settings
 
-Selections are persisted to `radiosim_conf.json`.
+Selections are persisted to `radiosim_conf.json` (implemented in `webui/settings.py`; the keys it handles are `KEYS`).
 
 | Item                 | Options                     | Description                                                     |
 | -------------------- | --------------------------- | ----------------------------------------------------------------- |
-| Theme                | System / Light / Dark       | Window color theme                                                |
-| Language             | English / 日本語 (plus your own) | UI language (requires restart)                               |
-| Export Translation Template... | —                 | Item inside the Language submenu. Writes every translatable key and its English value as JSON → [Adding your own UI language](../docs/manual_en.md#adding-your-own-ui-language) |
-| Coordinate Display         | Decimal Degrees (DD) / Degrees Minutes Seconds (DMS) | How coordinates are **displayed** (`coords.py`) → below |
-| Proxy Settings...    | URL entry                   | Explicit HTTP proxy URL (blank = OS proxy settings) → below       |
-| Load App Settings... | —                           | Imports **only** theme, language and proxy from a settings file                     |
-| Delete All Cache...  | —                           | Deletes all downloaded DEM / map tiles (with confirmation)        |
+| Language             | English / 日本語 (plus your own) | UI language. Changing it reloads the screen (the screen's text is built from the table at startup) |
+| Export Translation Template... | —                 | Writes every translatable key and its English value as `_template.json` (`webui/files.py`'s `write_lang_template`). The browser's save dialog cannot choose its initial folder, so it writes straight into `USER_LANG_DIR` and never overwrites → [Adding your own UI language](../docs/manual_en.md#adding-your-own-ui-language) |
+| Theme                | System / Light / Dark       | The screen's light or dark look                                   |
+| Coordinate Display   | Decimal Degrees (DD) / Degrees Minutes Seconds (DMS) | How coordinates are **displayed** (`coords.py`) → below |
+| Proxy URL            | URL entry                   | Explicit HTTP proxy URL (blank = OS proxy settings) → below       |
+| Check for Updates at Startup | Checkbox | Off by default (only when `update_check_auto` is `"on"`). At startup, `webui/notices.py`'s `start_update_check` looks at `update_check.auto_due()` on a background thread; if true, the attempt date (`update_check_last`) is saved **before** the query, so a failure never causes a second query the same day. Only a newer version is announced, in the band over the map; up to date and failures go to the log only |
+| Include Pre-releases | Checkbox | `update_check_prerelease`: `"on"` / `"off"` is the user's choice; the default `""` means "decided by the current version" (`update_check.want_prerelease()`: off on a final release, on on RC/a/b). The check mark shows that resolved value. Toggling it fixes `"on"`/`"off"` from then on. Applies to both the manual and the startup check |
+
+### File
+
+Home for operations that **reach out to files or the OS** (implemented in `webui/files.py`).
+
+| Item                | Description                                                              |
+| ------------------- | -------------------------------------------------------------------------- |
+| Load Parameters...  | Turns **simulation parameters only** from a settings file into input changes (`sim_changes`; app keys are discarded) |
+| Load App Settings... | Imports **only** the app keys the Settings panel holds (language, theme, coordinate display, background, proxy) from a settings file (`settings.apply_many`) |
+| Delete All Cache... | Deletes all downloaded DEM / map tiles (confirmed inside the panel). Only when there are two or more DEM sources does it ask which sources to delete |
+
+> **"Load Parameters" and "Load App Settings" are mutually exclusive in scope** — the former covers simulation parameters, the latter the Settings panel's items. **Neither writes the other's territory** (so opening someone else's file never flips your display language or network settings).
 
 ### Help
 
 | Item        | Description                          |
 | ----------- | -------------------------------------- |
-| Open Documentation | Opens this document in a browser       |
-| Save Diagnostic Package... | `core/diagnostics.py` builds the zip (environment facts selected by default; `results/` artifacts opt-in) → [Help section of the user manual](../docs/manual_en.md#help) |
-| Check for Updates... | `core/update_check.py` asks GitHub Releases only when clicked (follows the proxy setting; one daemon thread + `post_to_ui`). If a newer version exists, asks whether to open the release page. Never downloads or replaces anything |
-| Check for Updates at Startup | Off by default (only when `update_check_auto` is `"on"`). At startup, if `update_check.auto_due()` is true, the attempt date (`update_check_last`) is saved **before** the query, so a failure never causes a second query the same day. Only a newer version is shown (the same confirmation as the manual check, plus a line on how to turn it off); up to date and failures go to the log only. Clicking the manual item while it is pending shows that answer as a manual check |
-| Include Pre-releases | `update_check_prerelease`: `"on"` / `"off"` is the user's choice; the default `""` means "decided by the current version" (`update_check.want_prerelease()`: off on a final release, on on RC/a/b). The check mark shows that resolved value. Toggling it fixes `"on"`/`"off"` from then on. Read on the UI thread and passed to `check(include_pre=...)` for both the manual and the startup check |
-| About       | Shows the version from `version.py`    |
+| Open Documentation | `webui/docs.py`. Turns the manual (in the distribution) or this document (running from source) into HTML with `markdown` and opens it in the default browser (if it cannot, the `.md` opens in the OS's default app) |
+| Save Diagnostic Package... | `webui/support.py` lists in the panel what will go in before saving (environment facts selected by default; `results/` artifacts not), and `core/diagnostics.py` builds the zip. Names sent from the screen are accepted only if they are in that list → [Help section of the user manual](../docs/manual_en.md#help) |
+| Check for Updates... | `core/update_check.py` asks GitHub Releases only when clicked (follows the proxy setting). Up to date, a newer version and failures all come back as one sentence at the bottom of the panel. Never downloads or replaces anything |
+| About       | Shows the version from `version.py` as one sentence at the bottom of the panel |
 
-> **"Load Parameters" and "Load App Settings" are mutually exclusive in scope** — the former covers simulation parameters, the latter theme, language and proxy. **Neither writes the other's territory** (so opening someone else's file never flips your display language or network settings).
+### Notices at startup
 
-> **The Map is not in the menus** — it opens from the **"Map" button** at the bottom of the launcher (→ [Map](#map)).
+`webui/notices.py`. Reports on translations and declaration files that failed to load, and a newer version found by the update check at startup, appear in **a dismissible band over the map** (they do not stop work and appear at every startup). The functions that build the text are pure, and the tests call them directly.
 
 ### Coordinate Format (DD / DMS)
 
 **A notation (display) setting, not an input mode.** `coords.parse_pair` accepts both DD and DMS leniently and everything is normalised to DD before the calculation (values reaching `simulation.SimParams` are always DD).
 
-Fields are reformatted on startup, on a notation switch, on settings/project load, and **on entry commit** (Enter / focus-out). ⚠️ **All three editable coordinate fields reformat on commit** (launcher `views/launcher.py`, Multiple Paths table `views/batch_table.py`, Multi-hop `views/multihop.py` — aligned in 2.7): **the reformat itself is the acknowledgement that the parse succeeded**, and unreadable input is left as typed. ⚠️ The coordinates in Scenario Sweep (`views/scenario.py`) are **read-only** (a frozen snapshot of the launcher), so they are outside this rule — they are only reformatted when `_update_path_label` redraws them.
+The screen owns the rewriting of the fields (`reformatCoords` in `webui/static/app.js`), and it runs **on a notation switch, on loading app settings, and when a map pin is moved (written back in the chosen notation)**. Only the TX and RX end-point fields are rewritten, and **unreadable input is left as typed** (not being reformatted is itself the sign that it was not read). ⚠️ Coordinates in the Multiple Paths, Condition Explorer and Relay Path tables are not rewritten (they are kept as typed, and `webui/sheets.py` converts them to types when running and saving).
 
 ### Proxy Settings
 
-If DEM tile retrieval requires an HTTP proxy (e.g. on a corporate network), open **Settings > Proxy Settings** and enter the proxy URL:
+If DEM tile retrieval requires an HTTP proxy (e.g. on a corporate network), enter it in **Proxy URL** in the Settings panel:
 
 ```
 http://proxy.example.com:8080
 ```
 
-- Changes take effect immediately — no restart required
-- Leaving the field blank and clicking OK reverts to OS proxy settings (system settings / environment variables)
+- It takes effect as soon as it is confirmed (`dem.set_proxy`, and the remembered terrain is dropped) — no restart required
+- Leaving it blank reverts to OS proxy settings (system settings / environment variables)
 - `truststore` integration with the Windows certificate store is also active to handle corporate SSL inspection
-- If the elevation server is entirely unreachable, the run **aborts on consecutive failures** and asks the user, instead of quietly finishing on flat terrain
+- If the elevation server is entirely unreachable with no proxy set, the run **aborts on consecutive failures** and says so, instead of quietly finishing on flat terrain
 
 ---
 
 ## Map
 
-<img src="images/shot_map.png" width="600" alt="Map view with the transmit point, the receive point and the path between them; clicking the map picks up coordinates">
+<img src="images/shot_map.png" width="600" alt="Map with pins on the transmit and receive points and the path between them; dragging an end pin enters its coordinates">
 
-The **"Map" button** in the launcher (`views/map_window.py`) opens an auxiliary window over the GSI pale map. The **map is a single app-wide instance owned by the launcher**, with a four-mode selector at the top. The core simulation works without the map; the map is a convenience layer. On opening it auto-zooms/centers to fit the path length of the current TX/RX. ⚠️ **The batch window can also open the map** ("Pick on map" opens it in the continuous-add mode; added in 2.7 — previously the flow could only be started from the map side).
+There is exactly one map, at the top right of the screen, shared by all three workspaces (`webui/static/app.js`, Leaflet). No separate window opens. The core simulation works without the map; the map is a convenience for entering input and looking at results.
 
-**All four modes draw by one rule**: a **line, endpoint icons (TX = filled / RX = hollow / relay = diamond) and a horizontal-distance badge at the midpoint**. ⚠️ **Modes do not get their own look** (unified on 2026-08-14 after user feedback). Append mode used to draw RX as a bearing arrowhead — an exception that existed so TX and RX stayed distinguishable *at identical coordinates*, from the era when Multiple Paths doubled as a relay. The Relay Path window took that use over, and only the now-groundless exception was left as an inconsistency. ⚠️ Only Pick Coordinates mode prints the `TX`/`RX` text labels: elsewhere there are N paths, and a label on every endpoint fills the map with text (identification is carried by the path ID on the distance badge, and by waypoint names).
+- **Path lines and pins**: each item in the workspace's table is drawn as a line from its transmit point to its receive point, colored by its verdict. The item selected in the table is drawn thicker, and clicking a line on the map selects that row in the table. Condition Explorer draws a single line, since every item shares the same path. Once every item is in and the set of coordinates has changed, the map zooms to fit them all (after a point was placed from the map, only when they no longer fit in view: `shouldFit`). Lines use `bubblingMouseEvents: false`, so clicking one only selects its row and does not reach the map click below. Pins built from the workspace input (`draftPins`, `makeDraftPin`) show placed points before the calculation finishes and can be dragged. **One computation is requested when you let go** (terrain is fetched only once an endpoint is settled): while dragging, the cell text (table cells are found with `cellInputOf`) and the result lines ending at the grabbed point move (in Multiple Paths only the selected item's line, told apart by `line.item`); on release a table posts with `markDirty(0)` and the Condition Explorer's Base row (the input set) with `placeEnd`. During a drag `drawSheetLines` does not redraw and `sheetBusy` stops the poll from swapping in the workspace input, so the row or point being dragged never becomes a stale copy
+- **Placing points from the map** (`onMapClick` dispatches by workspace): Condition Explorer writes the table's Base row endpoints (`placeOnBase`, i.e. the input set's `start` / `end`). Multiple Paths writes the selected row (`placeOnRow`); with no row selected it adds and selects a row, and when both ends are set the menu also offers "Add a row with TX here" (`webui_map_new_row`). Rows added from the map take the `h_tx` / `h_rx` of the last row in the table (or of the input set when there is none) (an empty height turns the row into ERROR at once and no line is drawn; rows added with the button stay empty). Relay Path (`placeWaypoint`) fills the first point with empty coordinates, otherwise appends one; an empty height becomes the input set's `h_tx` for the first point and `h_rx` for the others. At the limit (`MAX_WAYPOINTS`) it shows `webui_map_point_limit` in `#sheet-note`. Writes to a table post the whole workspace input, the same way as typing (`markDirty(0)`)
+- **Linked with the profile**: hovering over the profile marks that spot on the map. The other way round, hovering over a line on the map (the line of the item selected in the table) shows that spot on the profile
+- **Basemap**: switched in the box at the top right (pale map, aerial photo, and any basemap added through a declaration file). The choice is saved in the `basemap_layer` setting, and the saved map PNG uses the same background. Tiles are fetched through the local server (`/tile/` in `webui/server.py`) and kept in the cache. Attribution that must be shown appears at the bottom right of the map
 
-- **Pick Coordinates mode (default)**: click the map to fill **whichever site is still empty** (TX, then RX) and write it back to the launcher's TX / RX coordinate fields (the numeric fields are the source of truth). **Once both are set a plain click writes nothing** — from there you select a point and move it (below). Wired via `apply_map_pick` / `current_path_coords`, and edits to the fields (clearing, typing, loading a project) reach the map through `on_single_coords_changed` — the pick layer is a mirror of the numeric fields, like the other two layers. Without that notification, clearing a field left the marker on the map and the map kept believing both sites were set, so plain clicks stopped writing.
-- **Append to Multiple Paths mode**: selecting it opens (or raises) the Multiple Paths window; each TX→RX pair placed on the map appends one batch row and auto-resets (no "add row" needed). RF (frequency, gains, antenna heights) is frozen from the launcher at the moment of adding. The distance badge of a committed path **carries its path ID**, so a path on the map can be traced back to its row in the batch. Path row edits (delete, edit-commit, import, etc.) reflect on the map in real time. Wired via `append_path` / `existing_paths` (plus `update_path_point` for moving an endpoint).
-- **Add waypoints mode**: opened from the Relay Path window; every click places one waypoint (this is not the alternating TX/RX pick). Blank points are filled first, top to bottom; once none is blank, the click inserts a relay before the receiver (the same `_add_waypoint` contract as "Add point" in the waypoint table). Draws a polyline through the waypoints plus a **horizontal-distance badge per section**. ⚠️ **That distance appears nowhere else on screen** — the section table holds frequency, gains and results but no distance, and the report carries the *slant* distance (a separate term in the glossary). The map is a copy and not the source of truth, so it is redrawn from the window's waypoint list every time. Wired via `append_waypoint` / `waypoint_markers` (plus `update_waypoint` for moving a point); implemented in `views/multihop_map.py`.
-**Moving a point goes through a selection**: clicking a marker selects it (an amber ring, plus its name in the status bar), and **the next click on the map moves it there** (Esc cancels; a selection is spent by one move). ⛔ **Dragging is deliberately not used** — a plain drag is already the pan gesture, and taking it over would create the "I grabbed the map and a point moved" failure, i.e. input rewritten silently. One rule: **a plain click adds, a click after a selection edits**. ⚠️ **The marker must not be the only way in**: pan far enough and that single entry point sits off-screen, killing the whole re-placement flow. In Pick Coordinates and Append modes, **right-clicking the map** ("Place TX here" / "Place RX here") is an entry point that does not depend on where the marker is — you name the site, so nothing is rewritten silently. ⚠️ tkintermapview's own right-click menu (English, copy-coordinates) is **replaced**, not extended.
-
-What the map hands back to a window is a **position in the copy** (the index within `existing_paths()` / `waypoint_markers()`), never the window's row number — rows with unreadable coordinates never make it into the copy. The window resolves that position by the same rule and **checks the name (path ID / waypoint name) before writing**, refusing the move when they disagree (the same "is this really that input?" check used when results are written back into a row). ⚠️ **When the move is smaller than the terrain mesh (5 m) the status bar says so**, because a finer nudge can sample the same grid cell: the marker moves but the result may not change (where samples are placed is set by the terrain resolution level).
-
-- **Cache Management mode**: follows pan/zoom and shades cached areas by highest accuracy (green = 5 m LiDAR / yellow = 5 m photogrammetry / cyan = 10 m). Gestures: drag = pan / Ctrl + drag = download / Ctrl + Alt + drag = force re-download / Shift + Ctrl + drag = delete area, each with a confirmation dialog. Built on `dem_prefetch.prefetch_tiles` and related public APIs (moved out of `dem` in 3.0); a normal range download never re-downloads tiles that are already present and readable (unreadable ones are fetched again; since 3.0), while force re-download fetches existing tiles too. A GSI force re-download also removes 5b and 10 m tiles that are no longer read because the refetched upper layer has no voids left (since 3.7; a 10 m tile is removed only where all four of its 5 m children were refetched — a 10 m tile at the edge of the range is kept, since the area outside the range may still need it). Clear everything via **Settings > Delete All Cache**.
+Fetching the DEM tiles of an area ahead of time still lives in `core/dem_prefetch.py` (the new screen does not call it). Tiles already present and **readable** are not fetched again (out of consideration for the external servers). To delete the whole cache, use File (Delete All Cache...) in the Settings panel.
 
 ---
 
-## Usage — Single Mode
+## The Shared Parts of the Screen (Left Column, Top Bar, Profile)
 
-<img src="images/shot_profile.png" width="720" alt="Terrain profile chart: the line of sight and the first Fresnel zone drawn over the terrain, with the obstructed span, the RX level and the margin shown">
+<img src="images/shot_profile.png" width="720" alt="Multiple Paths screen: the radio and environment fields and the link budget of the row selected in the table in the left column, the verdict in the top bar, the map at upper right, and the terrain profile of the selected row at lower right">
 
-### 1. Launcher Window
+The **Multiple Paths** workspace opens at startup, with one default path in its table (`empty` in `webui/sheets.py`: a row copying the input set's endpoints and antenna heights, `default_row`). Link 1.0 stage 11j dropped the Single Link workspace (a single link gives the same result as one row of Multiple Paths). A `.rsproj` saved from Single Link (a file without a table) is opened by `project_io.load` as one Multiple Paths row built from the file's endpoints. **There is no Run button.** When you change a field in the left column, the screen waits a moment (`DEBOUNCE_MS`) and sends only the changed field to the server (`/api/inputs`); an edit to a table sends the whole workspace input; the computation thread (`webui/worker.py`) then recomputes with that version of the input. This section covers the parts shared by the three workspaces.
 
-An input form is displayed on startup.
+### 1. The input fields in the left column
 
-#### Site Info
+The order and wording of the fields have one source, `_FORM` in `webui/server.py`; the screen (`webui/static/app.js`) only lays them out.
 
-| Field                   | Description                                                   |
-| ----------------------- | ------------------------------------------------------------- |
-| TX Coords (Lat, Lon)    | TX station latitude and longitude (e.g.`34.5429, 132.4118`) |
-| RX Coords (Lat, Lon)    | RX station latitude and longitude                             |
-| TX Antenna Height (m)   | TX antenna height above ground                                |
-| RX Antenna Height (m)   | RX antenna height above ground                                |
+| Group | Fields |
+| --- | --- |
+| Radio Settings | Frequency (MHz), TX power (dBm), TX / RX antenna gain (dBi), sensitivity (dBm) |
+| Environment | Environment category (Urban / Suburban / Rural / LoS), vegetation height (m), rain rate (mm/h) |
+| Details | Diffraction model, terrain resolution, DEM source (shown only when two or more sources can be chosen) |
 
-#### Radio Settings
+- The endpoints and antenna heights are not in the left column (not in `_FORM`): the table rows, the relay points and the Condition Explorer's Base row carry them. The Base row's four cells (`base_ends` in `sheet_spec`) write the input set's `start` / `end` / `h_tx` / `h_rx` (`baseCell`, the same path as a left-column field). Coordinate cells accept decimal degrees or degrees-minutes-seconds ([Coordinate Format (DD / DMS)](#coordinate-format-dd--dms)); the coordinate columns show a format example in faint text only while empty (the column's `hint` in `sheet_spec`)
+- Each field's tooltip gives its range. A value outside it does not go on to the computation; the top bar shows "Waiting for input" with a one-sentence reason (the check is `config.validate_config`; ranges are in [Input Parameters](#input-parameters))
+- There is no Rician K field. The value stays in the input set (`webui/state.py`) and is kept when a project file is read or written
+- **Terrain resolution** has three levels: High ~4 m px / Medium ~8 m px / Low 20 m spacing. ⚠️ **The level names the size of the pixel the samples are placed on**, not *which elevation data is read* (elevations always come from **the finest layer available**, whichever level you pick). The pixel is 3.3-4.4 m across depending on latitude, hence the "~". **You pick only the level; the app resolves the points.** "High" and "Medium" place a sample at **each edge of every DEM pixel the path crosses**, so the samples are **not evenly spaced** and the count follows from the path's length, bearing and latitude ("Low" alone keeps a 20 m even spacing and, as the *coarse but fast* level, skips pixels). On an extremely long path whose count hits the upper limit, "High" and "Medium" fall back to even spacing too. Default: Medium
 
-| Field                    | Description                                  |
-| ------------------------ | -------------------------------------------- |
-| Frequency (MHz)          | Frequency (1–100,000 MHz)                   |
-| TX Power (dBm)           | Transmit power                               |
-| TX/RX Antenna Gain (dBi) | Antenna gain                                 |
-| Sensitivity (dBm)        | Receiver sensitivity (minimum receive level) |
+The **Link Budget** table under the fields lists, **for the row selected in the table**, the terms from EIRP through total loss, RX level and sensitivity to margin, in the order they are added and subtracted (rows are `_BREAKDOWN`; values are the numbers of the same name in each workspace item, `worker._item_fields`; a Condition Explorer item uses the RX gain and sensitivity with that condition's overrides applied). The Distance table is the selected row's too (`showRowReadouts` in `app.js`). Both are empty until a row is selected; while computing, the previous values are drawn faded, to show they are not those of the current input.
 
-#### Environment
+### 2. Fetching terrain and computing
 
-| Field                 | Description                                                                             |
-| --------------------- | --------------------------------------------------------------------------------------- |
-| Env Type              | Environment category (Urban / Suburban / Rural / LoS)                                   |
-| Vegetation Height (m) | Average height of vegetation or buildings along the path                                |
-| Rician K-Factor (initial) | LOS/scatter power ratio. Display only — does not affect link budget calculation (default = 10.0) |
-| Terrain Resolution    | One of High ~4 m px / Medium ~8 m px / Low 20 m spacing. Note that the label names **the size of the pixel the samples are placed on**, not which elevation data is read: elevations always come from the finest layer available, whichever level you pick. The pixel is 3.3-4.4 m across Japan, hence the "~". **You pick the level; the app resolves the points.** "High" and "medium" place a sample at each edge of every DEM pixel the path crosses, so the samples are **not evenly spaced** and the count follows from the path's length, bearing and latitude ("low" alone keeps a 20 m even spacing and skips pixels by design). On an extremely long path whose count hits the upper limit, "high" and "medium" fall back to even spacing too. The resolved count and **the size of one pixel** are shown right below it. Default: Medium |
+There is one computation thread. One pass is: "take a copy of the version, check it, terrain, compute, publish it as that version's headline".
 
-### 2. The "Run" Button (Single Mode)
+1. **Terrain**: when the key built from the endpoints, samples, level and DEM source (`engine.terrain_key`) matches the terrain on hand, nothing is fetched again. Otherwise `engine.fetch_terrain` fetches an elevation for each sample (fetched tiles stay in the disk cache). If an input that changes the terrain key arrives during a fetch, the old fetch is cancelled; when only fields that do not affect terrain change, the fetch finishes and the computation uses the latest input
+2. **Computation**: `engine.calculate` is pure computation on top of the terrain and never touches the network. Changing an antenna height or the transmit power does not fetch terrain again, so the verdict comes back at once
 
-Clicking the button runs data retrieval in two phases.
+When the elevation server cannot be reached, the top bar shows "No terrain" with a one-sentence reason (the app does not quietly compute over flat terrain).
 
-1. **DEM tile prefetch**: All tiles within the TX/RX bounding box are downloaded to the disk cache (up to 8 threads). Already-cached tiles are skipped, so subsequent runs complete instantly. ⚠️ **This phase runs only while the built-in GSI source is selected** — for any other source the run path in `views/launcher.py` skips it and goes straight to the calculation. With a DEM source added through a declaration file, only the points the elevation fetch needs are downloaded. To load an area into the cache ahead of time, use a range download in the map's Cache Management mode, which works for added DEM sources too from 3.6 (`_prefetch_generic` behind `dem_prefetch.prefetch_tiles`).
-2. **Terrain elevation fetch**: Elevation is retrieved in parallel for each sample point (up to 8 threads). If the same TX/RX coordinates, sample count, resolution level and DEM source were used previously, cached data is loaded instantly.
+> **Date of the terrain data**: cached tiles are not fetched again, so the acquisition date carried on the terrain (`TerrainProfile.dem_acquired`) is not the run date but **the date the tiles the elevations were read from were saved on this PC** (the cache file's modification time, `dem.tile_acquired_date`). When the path spans several dates it is a range from oldest to newest. Computing this value never touches the network. To recompute with fresh tiles, delete them with Delete All Cache in the Settings panel and let it compute again.
 
-> **Date of the terrain data**: cached tiles are not downloaded again, so the `DEM Acquired` line in `report.txt` records **the date the tiles the elevations were read from were saved on this PC** (the cache file's modification time, `dem.tile_acquired_date`), not the run date (since 3.3; a range from oldest to newest when the path spans several dates, and no line at all when no date is known). Computing this value never touches the network. To recompute with fresh tiles, force re-download that area in Cache Management mode.
+### 3. The verdict in the top bar
 
-### 3. Graph Window
+Once every item is in, the bar at the top of the screen shows the overall word (OK / REVIEW / NG / ERROR) and the count for each word (`verdict.aggregate`, `verdict.counts`). Select a row in the table and it shows that row's margin at the default assumptions, its spread across the assumptions and the assumptions that would flip a REVIEW (the server writes the text; `worker._item_fields` copies them from `_verdict_fields`). If any samples had no elevation data and were computed as 0 m (at sea or outside Japan), or fell on invalid DEM pixels, the bar also gives their count. The calculation profile in use (normally `v2`; `v1` when a 3.x file is open) is always shown on the right of the bar. 🔑 **The verdict in the bar is only ever one computed from the input now on screen.** While computing, it shows "Updating the verdict…" with the fetch progress, and no old verdict is left standing.
 
-After retrieval completes, the terrain cross-section graph is displayed.
+### 4. The profile
 
-#### Reading the Graph
+The terrain profile of the row selected in the table is drawn on a canvas at the bottom right (`drawProfile` in `app.js`; the shapes come from the server's `webui/profile.py`, built from the same lines as the report).
 
-| Element             | Description                                              |
-| ------------------- | -------------------------------------------------------- |
-| Brown fill          | Terrain (with earth curvature correction applied)        |
-| Green fill          | Vegetation layer (terrain elevation + vegetation height) |
-| Red dashed line     | Line of Sight (LoS)                                      |
-| Cyan band           | 1st Fresnel Zone                                         |
-| Black vertical bars | TX / RX antennas                                         |
+| Element | Description |
+| --- | --- |
+| Terrain | The ground with earth curvature correction (filled from the bottom) |
+| Vegetation | The vegetation height above the ground |
+| Line of sight | A dashed line joining the tips of the TX and RX antennas |
+| 1st Fresnel zone | A band of ±F1 around the line of sight at each sample |
+| Bars at both ends | The TX and RX antennas (from the foot to the tip) |
 
-#### Sliders
+Hovering shows the distance and ground elevation at that spot, and marks the same spot on the map ([Map](#map)).
 
-| Slider    | Range       | Description                           |
-| --------- | ----------- | ------------------------------------- |
-| TX Height | 0–150 m    | Adjust TX antenna height in real time |
-| RX Height | 0–150 m    | Adjust RX antenna height in real time |
-| Rain Rate | 0–100 mm/h | Adjust rain rate in real time         |
+### 5. Carrying input around
 
-Moving a slider triggers automatic recalculation after a 50 ms debounce delay.
-
-#### The "SAVE PACKAGE" Button
-
-Saves the current display state to `results/YYYYMMDD_HHMMSS/` (see [Save Package](#save-package)).
-
-### 4. Automatic Saving of Input Values
-
-Input values are saved to `radiosim_conf.json` every time Single Mode runs, and restored on the next launch (no explicit save step).
-
-Importing from a file, and carrying an input set between machines, is done from the [File menu](#file) (**Load Parameters...** / **Open Project... / Save Project As...**).
+Input is **not written back** to `radiosim_conf.json` (it is only read at startup, so you start from the last 3.x input). To keep your work, use **Save Project As...** at the top of the right column ([Project Files (.rsproj)](#project-files-rsproj)); to take only the conditions from another settings file, use [File](#file) in the Settings panel (**Load Parameters...**). For saving results, see [Saving — where and what](#saving--where-and-what).
 
 ---
 
 ## Usage — Multiple Paths
 
-<img src="images/shot_batch.png" width="720" alt="Multiple Paths input table, one path per row, with the verdict (OK / NG) and the horizontal distance returned to each row after the run">
+<img src="images/shot_batch.png" width="720" alt="Multiple Paths screen: a table with one path per row, each returning its verdict (OK / REVIEW / NG), margin and RX level after the run; the selected row's line is drawn thicker on the map and its profile is shown below">
 
-Click the **Multiple Paths** button in the launcher to open the dedicated window.
+Choose **Multiple Paths** in the workspace switch at the top right and a table appears under the map. Editing the table waits a moment, then sends the workspace's whole input (`sheets` in `/api/inputs`); every row is fetched and computed one at a time (`engine.run_paths`). Results come back to the three columns right after the first column (verdict, margin, RX level) as each row finishes, and once every row is in, the top bar shows the overall word and the count for each word. Select a row and the top bar also shows that row's margin at the default assumptions, its range across the assumptions and the assumptions that flip it (the table's Margin is the value at the default assumptions).
 
-### Design: refine in Single, finalize in Multiple Paths
+### Design: one set of common input, rows carry only the paths
 
-**Single (the launcher) is where you refine conditions; Multiple Paths is where you produce deliverables from finalized conditions.** The launcher is the single source of truth, and each batch row is a **finalized link frozen by copying the launcher fields at the moment the row is added**.
+The radio and environment fields are one set shared by all three workspaces (the left column). The left column has no endpoint or antenna height fields (each row carries its own), and its fields are the common settings for every row. A row whose frequency or gains are blank inherits the common settings. The table keeps the text exactly as typed (`webui/sheets.py`) and converts it to types only when running and saving.
 
 ### Input Methods
 
-**Manual entry**: Type IDs, coordinates, antenna heights, frequencies, and TX/RX gains directly into the table. Rows can be added, deleted, reordered by drag and drop, and cells edited in place.
+**Manual entry**: type the ID, coordinates, antenna heights, frequency, TX / RX gains and note into the table's cells. The table shows the 9 CSV columns (`_BATCH_SHOWN`); the measurement columns are kept but not shown.
 
-The **Dist(m)** column on the right is read-only and is computed from the TX/RX coordinates (refreshed whenever coordinates are committed). A mistyped coordinate shows up as an absurd distance, so the error is visible before you run the batch.
+- **+ Add Row**: adds a blank row at the end (its ID follows the numeric IDs already present)
+- **× Delete**: deletes the selected row (the last one if none is selected)
+- **Import CSV**: reads a CSV and replaces the table (`/api/batch_csv`). A header error is shown in one sentence above the table
 
-- **+ Add Row**: adds a row frozen from the current launcher fields (coordinates, frequency, gains, antenna heights).
-- **Right-click a row**: opens the per-row menu.
-  - **→ Send to Single**: loads that row's coordinates + RF into the launcher for adjustment.
-  - **⟳ Update RF from Launcher**: writes the launcher's current RF back into that row (**coordinates are preserved**).
-  - Duplicate / Delete.
-
-**CSV import**: Click the Template button to save a sample CSV, edit it, then import.
+⚠️ **An error in a row makes only that row ERROR**; the other rows are computed (`sheets.batch_plan`). The one-sentence error is kept on the row, and selecting the row shows it where the profile goes.
 
 #### CSV Format
 
@@ -636,66 +596,51 @@ path01,"34.54, 132.41","34.53, 132.40",30.0,10.0,2400,12.5,8.0,Main link,-78.5,s
 path02,"34.55, 132.42","34.52, 132.39",20.0,15.0,,,,Sub link,,,,
 ```
 
-- `start` / `end` must be quoted because they contain a comma
-- `freq` / `gain_tx` / `gain_rx` fall back to the Common Settings value when omitted (they are **per-link identifying attributes** that may differ per path). Env type, rain rate, and diffraction model are set globally in Common Settings and apply to all paths
-- Legacy CSVs without `gain_tx` / `gain_rx` columns still load (backward compatible; gains inherit Common Settings)
-- Column names are **case-insensitive and ignore surrounding spaces** (`ID,Start,…` loads fine). `id` values must be unique **case-insensitively** (`p01` and `P01` would map to the same output folder, so they are rejected as duplicates)
-- `meas_dbm` / `meas_method` / `feeder_loss_db` / `env_class` are optional columns for matching field measurements; the single source of the columns is `CSV_COLUMNS` in `core/batch_csv_schema.py`, and the values read land on `batch.PathRow` attributes. Once at least one path in the batch has `meas_dbm` set, `core/residuals.py` computes layered residual statistics (by environment class × band × distance band) and `report/residuals.py` extracts the samples from `PathResult` for the Multiple Paths summary table. `meas_method` is expected to be `spot` or `mean`. The Multiple Paths window's "Exclude spot measurements from stats" checkbox drops `spot` rows from the aggregate (`core/residuals.py`'s `compute_layered_stats(exclude_spot=True)`). **These can only be recorded at measurement time**, so see the manual's ["Recording field measurements"](manual_en.md#recording-field-measurements) for the user-facing procedure
+- `start` / `end` take the form "lat, lon" and must be enclosed in double quotes
+- `freq` / `gain_tx` / `gain_rx` fall back to the common settings when omitted (they are **per-link identifying attributes** that may differ per path). Environment category, rain rate and diffraction model are set once in the common settings
+- Older CSVs without `gain_tx` / `gain_rx` columns still load as they are (backward compatible; gains inherit the common settings)
+- Column names are **case-insensitive and ignore surrounding spaces** (`ID,Start,…` loads fine). `id` values must be unique **case-insensitively** (`p01` and `P01` are rejected as duplicates)
+- `meas_dbm` / `meas_method` / `feeder_loss_db` / `env_class` are optional columns for matching field measurements (the single source of the columns is `CSV_COLUMNS` in `core/batch_csv_schema.py`; the values read land on `batch.PathRow` attributes). `core/residuals.py` computes the layered residual statistics (environment class × band × distance band); the report that tabulates them is Pro's Multiple Paths summary report (Pro also uses `compute_layered_stats(exclude_spot=True)`, which leaves spot measurements out of the statistics). `meas_method` is expected to be `spot` or `mean`. **These can only be recorded at measurement time**, so see the manual's ["Recording field measurements"](manual_en.md#recording-field-measurements) for the user-facing procedure
 
-### Common Settings (a snapshot of the launcher)
+### Map and profile
 
-The **Common Settings** panel at the top defines default values used whenever a per-path override is not specified. It is **read-only** — a snapshot of the launcher (the source of truth). Use the **↻ From Launcher** button to pull in the launcher's current values.
+The map draws a line from each row's transmit point to its receive point in the verdict's color, and selecting a row draws it thicker. Clicking a line on the map selects that row, and the profile of the selected row alone is fetched from the server (`/api/profile`; the profiles of all rows are not carried in the headline).
 
-### Running and Results
+### Cancelling a run
 
-Click **Run** to process paths sequentially. The bar shows progress (done / total), and **each verdict is returned to the row that produced it**.
-
-On completion, the following are saved to `results/batch_YYYYMMDD_HHMMSS/`:
-
-| File                         | Contents                                                         |
-| ---------------------------- | ---------------------------------------------------------------- |
-| `summary.html`             | Summary report for all paths (a ledger, one row per path)        |
-| `summary.csv`              | Numerical results for all paths (spreadsheet-compatible)         |
-| `summary.kml`              | Google Earth KML with OK / NG / Error color coding               |
-| `report_all.html`          | Summary + every path in one document (Ctrl+P prints them all)    |
-| `{id}/report.html`         | Per-path detailed report (terrain graph + path map embedded)     |
-| `{id}/profile.png`         | Terrain cross-section graph                                      |
-| `{id}/path.kml`            | 3D KML with terrain, LoS, Fresnel zone, and obstruction segments |
-| `{id}/settings.json`       | Per-path input parameters                                        |
-| `{id}/terrain_profile.csv` | Terrain profile data                                             |
-| `{id}/report.txt`          | Text-format link budget report                                   |
+🔑 **When the input version moves on during a run, every running item is cancelled and the run starts again on the new version** (even a one-character edit to the table would leave every running item with a result from the old input). This is a different rule from the Condition Explorer terrain fetch's "cancel only when the terrain key differs".
 
 ---
 
 ## Usage — Condition Explorer (Compare / Sweep)
 
-<img src="images/shot_scenario.png" width="620" alt="Condition Explorer comparison view: one path under four conditions of differing frequency and gain, with the RX level and margin side by side and only the last condition NG">
+<img src="images/shot_scenario.png" width="620" alt="Condition Explorer comparison view: one path under four conditions of differing frequency and gain, with the verdict and margin side by side and only the last condition NG">
 
-Open it with the **Condition Explorer** button in the launcher (`views/scenario.py`). It **takes one fixed path and digs into it under different conditions**; the computation lives in `core/scenario.py`. For the step-by-step operation see [manual_en.md](manual_en.md) — what follows is the implementation side.
+Choose **Condition Explorer** in the workspace switch at the top right. It is the workspace that **takes one fixed path and digs into it under different conditions**; the path is the table's Base row endpoints and antenna heights (the input set's `start` / `end` / `h_tx` / `h_rx`, which `SimParams(inputs)` picks up as they are), and the computation lives in `core/scenario.py`. For the step-by-step operation see [manual_en.md](manual_en.md) — what follows is the implementation side.
 
-- **Terrain is fetched once.** `run_scenario()` walks FETCH → CALC (→ RENDER), and the fetch happens once at the front. `_fetch_sync()` goes through `fetch_elevations_cached()`, so re-running the same path with different conditions never re-downloads DEM — which is exactly how this screen is used.
-- **A condition is a delta.** `Condition` is an override dict on top of the base params, and `scenario.OVERRIDABLE` is the single source of what may be overridden. **Coordinates and terrain resolution are not in it** (comparing paths themselves is what Multiple Paths is for). Compare mode allows up to `MAX_COMPARE_CONDITIONS` columns.
-- **Compare and sweep share one computation path.** A sweep is turned into conditions first: `linspace_values()` → `sweep_conditions(axis, values)` → `evaluate()`. Axes are `SWEEP_AXES`, point count is capped by `MAX_SWEEP_POINTS`. **Only the input construction branches**; evaluation and the result types (`ScenarioRun` / `ScenarioPoint`) are single.
-- **Progress is declared as phases.** `Phase` / `Phases` (`FETCH`, `CALC`, `RENDER`) carry relative weights, and report generation runs inside the worker thread as the RENDER phase via `artifacts`. **Do not generate reports in the View after completion** — it freezes the GUI and that time never shows up in the progress bar (a defect this project has shipped twice).
-- **Validation precedes the fetch.** `validate_base()` rejects bad base values before any download (failing after the fetch throws away the user's wait). Conditions validate themselves in `Condition`.
-- **The window's own values are canonical.** Launcher values are frozen when the window opens and are **only pulled in when ↻ is pressed** — every window that takes its conditions from the launcher and computes them uses the values you can see. The map is an input tool and follows the launcher's coordinate fields as they change.
+- **Terrain is fetched once.** Condition Explorer runs `scenario.evaluate()` on the terrain of the base endpoints. When the terrain key is the same nothing is fetched again, so re-running the conditions never re-downloads DEM (which is exactly how this workspace is used). Evaluation is pure computation, so every item is gathered and published in one go
+- **A condition is a delta.** `Condition` is an override dict on top of the base, and `scenario.OVERRIDABLE` is the single source of the fields that may be overridden. **Coordinates and terrain resolution are not in it** (comparing paths themselves is what Multiple Paths is for). Compare allows up to `MAX_COMPARE_CONDITIONS` items
+- **The base endpoints are the table's Base row**. On the "Base" row at the top of the compare table you type the TX / RX coordinates and the TX / RX antenna heights (written to the input set); its other cells only mirror the left column. The sweep table carries the same Base row at its top (not an item, so its result cells stay empty). A blank in a condition follows the base, and the blank shows the base value in faint text
+- **Compare and sweep share one computation path.** The switch above the table picks compare (base plus conditions) or sweep (one axis, N points). A sweep holds only the axis, start, end and point count; `conditions` in `webui/sheets.py` lowers it into a list of `Condition`s via `linspace_values()` → `sweep_conditions(axis, values)` and passes that to `evaluate()`. Axes are `SWEEP_AXES`; the point count is capped by `MAX_SWEEP_POINTS`. **Only the input construction branches**; evaluation and the result types (`ScenarioRun` / `ScenarioPoint`) are single
+- **Validation precedes the fetch.** `validate_base()` rejects bad base values before the fetch (failing after the fetch throws away the user's wait). Conditions validate themselves in `Condition`
+- **One line on the map.** Every item shares the same path, so the map draws a single line (in the selected item's word color, or the overall word's color when nothing is selected). Every profile shares the same terrain; only an antenna height override changes the lines
+- `run_scenario()`, which runs from the fetch through to the reports (declaring the weights of fetch, computation and deliverables with `Phase` / `Phases` to report progress), still lives in `core/scenario.py`. The new screen does not use it
 
 ---
 
 ## Usage — Relay Path
 
-<img src="images/shot_multihop.png" width="620" alt="Relay Path window: three waypoints (transmit, relay, receive) with the RX level, margin and verdict returned per section in the table">
+<img src="images/shot_multihop.png" width="620" alt="Relay Path screen: three waypoints (transmit, relay, receive) with the verdict, margin and RX level returned per section in the table">
 
-Open it with the **Relay Path** button in the launcher (`views/multihop.py`). It assumes **regenerative relaying** (receive, then transmit again), so each section gets its own independent link budget. The model and the runner live in `report/multihop.py`.
+Choose **Relay Path** in the workspace switch at the top right. It assumes **regenerative relaying** (receive, then transmit again), so each section gets its own independent link budget. The model lives in `report/multihop.py` and the run in `webui/worker.py` (computes the sections one at a time and gathers them into a `MultiHopRun`). The route ID and note sit above the tables; below them are the waypoint table (name, coordinates, height) and the per-section settings table (frequency, TX / RX gains; blanks inherit the common settings).
 
-- **A route is a point list plus a connection rule.** `MultiHopPath` holds `Waypoint`s and a per-section `HopRF`; sections are derived by `links(path)` so the meaning of the ordering is not re-spelled at every call site. **Height belongs to the waypoint only** — a relay has one antenna, so there is deliberately no way to give "RX height of the previous section" and "TX height of the next" different values. The cap is `MAX_HOPS`.
-- **Topology is declared in one place.** `TOPOLOGIES` lists chain and star, but **only `SUPPORTED_TOPOLOGIES` may actually run**; the read, write and run layers all consult that one tuple, and `require_runnable()` is the gate. The aggregates (`ok` / `worst` / `overall_margin`) carry **chain semantics**, so for anything else they refuse rather than quietly return a number (a min over a star means nothing).
-- **The runner reuses batch.** `hop_rows(path)` lowers sections into `batch.PathRow`, and `run_multihop()` takes the same callback shape as `batch.run_batch()` (same `ProgressPump` usage). ⚠️ **One section = one DEM fetch**, so download volume scales with section count (adjacent sections share an endpoint, so tile caching does help).
-- **`batch.PathResult.status` is the single source of the verdict.** Not only a section whose computation failed but also **a section whose artifacts are missing** drops out of OK. The overall verdict is the tightest section — **losses are never summed**.
-- **`overall_display()` owns the wording of the summary card.** The same number is labelled "overall margin (smallest headroom)" when OK and "largest shortfall" when NG (sign flipped). Screen and report both take the wording from that one function.
-- **`overall_status()` owns the overall state word.** It returns the same **three values** a section does (`OK` / `NG` / `ERROR`), and it is `ERROR` whenever any section is. ⛔ Do not build the word out of the `run.ok` boolean — `ok` can only answer "did the chain close", so "could not be judged" collapses into "did not close" and the screen summary and the report card end up contradicting the section table and the ERR count inside the same deliverable (which is exactly how they were broken). Judge with `ok`; show `overall_status()`.
-- **Inserting and deleting a waypoint are each other's inverse.** The `＋` on a row inserts "the section **leaving** that point" as blank; the `×` drops the same section. Section variables are **reused by position**, so moving waypoints alone shifts the frequency and gains after the edit by one — **the screen still looks natural while a different section's settings are used for the computation**. A round trip (insert, then delete at the same position) is required by test to return exactly to the previous state.
-- **Relay points are meant to be placed, not dragged around to explore.** Moving one triggers a fresh fetch; sweeping heights or conditions is the Condition Explorer's job.
+- **A route is a point list plus a connection rule.** `MultiHopPath` holds a list of `Waypoint`s and a per-section `HopRF`; sections are derived by `links(path)` (so the meaning of the ordering is not re-spelled everywhere). **Height belongs to the `Waypoint` only** — a relay has one antenna, so there is deliberately no way to give the RX height of the previous section and the TX height of the next different values. The cap is `MAX_HOPS` (waypoints: `MAX_WAYPOINTS` in `webui/sheets.py`)
+- **Topology is declared in one place.** `TOPOLOGIES` lists chain and star, but **only `SUPPORTED_TOPOLOGIES` may actually run**. The read, write and run layers all consult that one declaration, and `require_runnable()` is the gate. The aggregates (`ok` / `worst` / `overall_margin`) carry **chain semantics**, so for anything other than a chain they stop rather than quietly return a number (a min over a star means nothing)
+- **The run layer is the same as Multiple Paths.** `hop_rows(path)` lowers the sections into `batch.PathRow`s, and the computation thread feeds them to the same `engine.run_paths()` as Multiple Paths. ⚠️ **One section = one DEM fetch**, so the volume fetched scales with the number of sections (adjacent sections share an endpoint, so the tile cache does help). A malformed waypoint puts the whole chain into "Waiting for input" (unlike the per-row ERROR of Multiple Paths)
+- **`batch.PathResult.status` is the single source of the verdict.** A section whose computation failed drops out of OK here. The overall verdict is the tightest section — **losses are never summed**
+- **`verdict.aggregate()` returns the overall word.** It uses the same words as a section, NG > REVIEW > OK, and **if any section is `ERROR`, so is the whole**. ⛔ Do not build the word out of the `run.ok` boolean — `ok` can only answer "did the chain close", so "could not be judged" collapses into "did not close" and disagrees with the section table and the way the counts are tallied
+- **Adding or removing a waypoint must not shift the section settings.** "+ Add point" appends at the end; "- Remove relay" drops the focused waypoint (the last one if none has focus) **together with the settings of the section coming into it**. Section settings are held by position, so removing only the waypoint would shift the frequency and gains of the later sections by one — **the screen would still look natural while computing with another section's settings**
+- **Relay points are meant to be placed, not moved around to explore.** Every move triggers a fresh fetch; sweeping heights or conditions is Condition Explorer's job
 
 ---
 
@@ -786,11 +731,21 @@ Veg Loss           = min(effective length × coeff, 45 dB)
 > blocking the line of sight, which the diffraction loss already accounts for.
 > **A vegetation height of 0 m therefore always yields 0 dB** (corrected in 3.0).
 
-| Frequency band | coeff         |
-| -------------- | ------------- |
-| Below 1 GHz    | 0.12 × f^0.5 |
-| 1–6 GHz       | 0.20 × f^0.7 |
-| Above 6 GHz    | 0.35 × f^0.9 |
+| Frequency band  | coeff (`v2`, the Link 1.0 method) | coeff (`v1`, the 3.9.x method) |
+| --------------- | --------------------------------- | ------------------------------ |
+| Below 1 GHz     | 0.20 × f^0.7                     | 0.12 × f^0.5                  |
+| 1–6 GHz        | 0.20 × f^0.7                     | 0.20 × f^0.7                  |
+| 6 GHz and above | 0.35 × f^0.9                     | 0.35 × f^0.9                  |
+
+> ⚠️ **Link 1.0 (calculation profile `v2`) changed the coefficient below 1 GHz.** The separate branch below 1 GHz
+> (`0.12 × f^0.5`) was dropped; the 1–6 GHz formula is used below 1 GHz as well. The ITU-R P.833 measurements
+> (106 MHz–2.1 GHz) fall on a single curve (`0.194 × f^0.70`) that is practically the 1–6 GHz formula, so there was no basis
+> for switching formulas at 1 GHz (the switch made the coefficient jump by a factor of 1.67 across 1 GHz).
+> **Vegetation loss below 1 GHz is larger**: running the 32 verification paths at 922 MHz with a 3 m vegetation height,
+> the 15 paths with vegetation loss gain +0.00 to +14.87 dB (median +6.04 dB); the 2 paths at the 45 dB cap do not move.
+> ⚠️ **The 6 GHz boundary is unchanged** (there are no measurements on the far side of it). Links at 6 GHz and above with a
+> vegetation height entered carry the report note "the value jumps at that boundary (unverified)". Project files saved by
+> 3.x open with `v1` and keep the 3.9.x coefficients.
 
 ### Environmental Loss
 
@@ -833,7 +788,8 @@ FSPL       = 20×log₁₀(d) + 20×log₁₀(f) - 147.55   [dB]
 Total Loss = FSPL + Diff + Veg + Env + Rain + Gas   [dB]
 P_rx       = EIRP + G_rx - Total Loss               [dBm]
 Act Margin = P_rx - Sensitivity                     [dB]
-Status     = OK (≥ 0 dB) / NG (< 0 dB)
+Status     = OK (≥ 0 dB) / NG (< 0 dB)                 ← v1 (the 3.9 method)
+             v2: REVIEW if varying the assumptions flips it; ERROR if any terrain sample failed to download
 ```
 
 ---
@@ -859,53 +815,22 @@ Layers are tried in order: `dem5a_png` → `dem5b_png` → `dem_png`. If a highe
 
 ---
 
-## Save Package
+## Saving — where and what
 
-### Single Mode
+Link does not write to a results folder (`results/`). Each press of a save tool writes one file to the place chosen in Edge's save dialog (`showSaveFilePicker`); when the save dialog is not available, it is written as a download. The content is built on the Python side (`webui/exports.py`, `webui/project_io.py`), and the screen (`saveTextFile` in `webui/static/app.js`) only writes it through the file API. The saved name, or the reason a save failed, appears in the notice area at the top of the right column.
 
-Saves to `results/YYYYMMDD_HHMMSS/`:
+| Tool | Where | File written (default name) | Built by |
+| --- | --- | --- | --- |
+| **Open Project...** / **Save Project As...** | Top of the right column (from any workspace) | `.rsproj` (the default name comes from the project name) | `webui/project_io.py` → [Project Files (.rsproj)](#project-files-rsproj) |
+| **Save Results CSV** | Right end of the table's tools | Multiple Paths: `summary.csv` (a single link is one row); Relay Path: `hops.csv`; Condition Explorer: `scenario.csv` (columns in the output contract below) |
+| **Save KML** | Right end of the Multiple Paths table's tools | `summary.kml` of every row. Relay Path and Condition Explorer have no KML |
+| **Save selected row KML** | Right end of the Multiple Paths table's tools | `path.kml` of the row selected in the table (terrain, line of sight, Fresnel zone, obstructed spans) via `/api/sheet/kml` with `{"item": n}` (`item` of `exports.sheet_kml`). A row that could not be computed, or a number outside the table, gives 409 + `webui_no_path_kml` |
+| **Save Map Image** | Top of the right column | `map.png` (north up, lines in the verdict's color) | `exports.map_png` (Leaflet's picture does not hold its tiles in a canvas and cannot become a PNG, so the server renders it; nothing is saved if the background tiles cannot be fetched) |
+| **Save Profile Image** | Top of the right column | `profile.png` (the on-screen profile plus a line with the word and the margin, and a legend; the hover line is not drawn) | `saveProfilePng` in `app.js` (from the on-screen canvas) |
 
-| File                    | Contents                                                 |
-| ----------------------- | -------------------------------------------------------- |
-| `profile.png`         | Terrain cross-section graph (150 dpi)                    |
-| `report.html`         | Detailed report with the terrain graph and a path map embedded |
-| `path.kml`            | 3D KML for Google Earth                                  |
-| `settings.json`       | Complete input parameters (reloadable via File > Load Parameters) |
-| `terrain_profile.csv` | Terrain profile data                                     |
-| `report.txt`          | Text-format link budget report                           |
-
-### Multiple Paths
-
-Saves to `results/batch_YYYYMMDD_HHMMSS/`:
-
-| File             | Contents                                         |
-| ---------------- | ------------------------------------------------ |
-| `summary.html` | All-path summary ledger                          |
-| `summary.csv`  | Numerical results for all paths                  |
-| `summary.kml`  | Google Earth KML for all paths                   |
-| `report_all.html` | Summary + every path in one printable document |
-| `{id}/`        | Per-path package (same structure as Single Mode) |
-
-### Condition Explorer (compare / sweep)
-
-Saves to `results/scenario_YYYYMMDD_HHMMSS/`:
-
-| File              | Contents                                                     |
-| ----------------- | ------------------------------------------------------------ |
-| `scenario.html` | Single-page A4 (compare = difference table with in-cell deltas / sweep = chart + table) |
-| `scenario.csv`  | Numbers for every condition / point (machine-readable)        |
-
-### Relay Path
-
-Saves to `results/multihop_YYYYMMDD_HHMMSS/`:
-
-| File | Contents |
-| --- | --- |
-| `route.html` | Combined sheet (overall verdict = min, per-section breakdown, overview map) |
-| `report_all.html` | Combined sheet + every section in one printable document |
-| `hops.csv` | **One row per section** (a separate contract from the batch `summary.csv`; the file name and column names stay `hop*`) |
-| `{id}/` | Per-section package (same structure as Single Mode) |
-
+- **CSV, KML and the map image can be saved once the results for the input now on screen are all in.** While computing, while waiting for input, or before every item is in, nothing is saved and the notice area gives the reason in red (the server returns 409). For the profile image in a workspace, select a row first.
+- Just before saving, any half-typed input (the 300 ms wait) is sent first, so that what is saved matches the values visible on screen.
+- The diagnostic package (ZIP) is saved from [Help](#help) in the Settings panel.
 
 ### Output column specification (the output contract) and its change policy
 
@@ -918,22 +843,52 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 
 ⚠️ **This policy is not a promise never to change anything** — it is the road a change has to travel.
 
-> 📣 **Advance notice (coming in the successor, RadioSim Link 1.0 — nothing changes in RadioSim Pro 3.x)**:
-> - **The `status` column becomes multi-valued.** Today, `status` in `summary.csv` / `hops.csv` / `scenario.csv` is a 3-value field: **OK** (margin ≥ 0 dB) / **NG** (< 0 dB) / **ERROR** (the calculation or an artifact failed, so no verdict could be given; written by `report/batch.py` and `report/multihop.py`). In Link 1.0, the sensitivity calculation introduced in 3.4 (`core/sensitivity.py` — a recalculation across pessimistic/optimistic assumptions for vegetation height, environment class, diffraction model, and so on) will feed into the verdict, giving four values: **OK** (holds even under pessimistic assumptions) / **NG** (fails even under optimistic assumptions) / **REVIEW** (flips depending on assumptions — a site visit is recommended) / **ERROR** (unchanged — no verdict could be given; **not renamed**). This replaces `core/models.py`'s `status = "OK" if actual_margin >= 0 else "NG"`. The column name, its position, and the 0 dB margin line between OK and NG do not change. What changes is which margin is held against that line (today a single margin under the default assumptions; in Link 1.0 both the pessimistic and the optimistic one — OK if the link holds under both, NG if it fails under both, REVIEW if they disagree). The new values and the conditions for each will be spelled out in the Link 1.0 changelog.
-> - **Two columns will be appended (end of file only).** A calculation profile ID (distinguishing the current calculation method from a compatibility mode that reproduces the method used when an older project file was created) and a hash of the input settings. Existing columns are unaffected.
-> - **The on-screen/report "Rice K factor" (`current_k` = `initial_k − diff_loss / 3`, display-only) will be reconsidered.** The "3" in that formula has no cited basis. After measuring how much it actually matters in 3.4/3.5/3.6/3.7/3.8/3.9, Link 1.0 will decide whether to leave it as is, change how it's computed, or drop the field. **Nothing changes about it right now.**
-> - ⚠️ **This notice follows change policy 2** (published in both the CHANGELOG and this manual). **3.4/3.5/3.6/3.7/3.8/3.9 shipped with no such change. Development of 3.x ends with 3.9.1, and these changes arrive in the successor, Link 1.0, instead of a 4.0** (the notice in 3.9.1 is the last one before the change).
+> 📣 **What changed in RadioSim Link 1.0 (announced in 3.4–3.9.1, change policy 2)**:
+> - **The `status` column now has four words** (`OK` / `NG` / `REVIEW` / `ERROR`). The column name, its position, and the 0 dB margin line between `OK` and `NG` are unchanged. What changed is which margin is held against that line. The notice said "OK if it holds even under pessimistic assumptions, NG if it fails even under optimistic ones"; in practice the verdict is decided from the margins of **every combination** of the varied assumptions. `OK` means **the link closes within the assumptions evaluated**; terrain resolution and DEM elevation error are not varied. A sample whose terrain fetch failed on the network makes the row `ERROR` (samples with no elevation tile — at sea or outside Japan — are computed at 0 m, and the report states how many). The words are defined under "The four `status` words" below. **`ERROR` is not renamed.** If your code reads `status == "OK"` as a yes/no, handle `REVIEW` separately as "needs review" (treating everything other than `OK` as a failure drops links that a site check would confirm).
+> - **Two columns were appended** (the calculation profile ID `calc_profile` and the input-settings hash `input_hash`). No existing column moved.
+> - **A `scope_notes` column (the assumption stamps) was appended to `summary.csv`, `hops.csv` and `scenario.csv`** (an addition outside the advance notice; columns are only ever appended at the end, as the rules say). Its values are listed under "Assumption stamps (`scope_notes`)" below.
+> - **The on-screen/report "Rice K factor" (current value) was removed.** It was a display-only estimate computed from the diffraction loss as `initial_k − diff_loss / 3`; the "3" had no cited basis, and with the product default (initial value 10) it read 0 on every path whose diffraction loss exceeded 30 dB (measured in 3.4). It was never used in the calculation, so no other number moves.
+> - **Vegetation loss below 1 GHz is now larger.** This was not in the notice (the column contract does not change, so change policy 2 does not apply), but numbers move, so it is stated here. What changed and by how much is under [Vegetation Attenuation](#vegetation-attenuation). The way terrain elevation is read (interpolated between samples) and the ground-reflection range on terrain-blocked paths (no longer shown on paths that carry diffraction loss) changed as well.
+> - **How much the numbers moved**: the 31 verification paths were run with the 3.9.x method (calculation profile `v1`) and the Link 1.0 method (`v2`). 13 paths moved to `REVIEW` (9 from `OK`, 4 from `NG`); none flipped between `OK` and `NG`. The margin moved on 28 paths, by more than 1 dB on 9 (the largest drop −13.32 dB from vegetation loss, the largest rise +11.62 dB from diffraction loss).
+> - Project files saved by 3.x open with the 3.9.x method (`v1`) (→ [Project Files (.rsproj)](#project-files-rsproj)).
 
 > 🔴 **Changed in 3.9 (announced in 3.8)**: **The minimum supported Python version, for running from source, rose from 3.11 to 3.12.** This has no effect if you use the packaged exe. `numpy` moved from 2.4.4 to 2.5.3 at the same time. We compared the calculation results and the output CSVs before and after the update and confirmed that not a single value changed (the comparison is `experiments/numeric_parity_probe.py`).
 
 ⚠️ **Free-text columns (`note` / `error` / `label`) are prefixed with `'` when the value starts with `=` `+` `@` and similar**, so spreadsheets do not evaluate them as formulas. Values that read as numbers (a negative margin, for instance) are written as they are.
+
+**The four `status` words** (calculation profile `v2`): the status is decided not by the single margin computed under the default assumptions, but by the margins of every combination of varied assumptions. What is varied: vegetation height (±30% of the value entered), area class (up to the neighbouring class), the diffraction method (single and Bullington) and how diffraction loss and vegetation loss are combined (their sum or the larger of the two), in every combination; plus the swing of the ground reflection (from the cancelling side to the reinforcing side), and one more run with missing land pixels of the elevation data filled from their neighbours.
+
+- `OK` = **the link closes within the assumptions evaluated** (margin ≥ 0 dB in every combination). Terrain resolution and the error of the DEM elevations are not varied, so they are not covered.
+- `NG` = margin < 0 dB in every combination.
+- `REVIEW` = **the result flips with the assumptions** (it closes under the default assumptions but fails in the worst combination, or fails under the defaults but closes in the best one). A site check is recommended.
+- `ERROR` = no status could be given (the calculation or the artifacts failed, or some terrain samples are missing because fetching them failed).
+- `margin_db` and the other numbers are always the values under the default assumptions, whatever the word.
+- Code that reads everything other than `OK` as a failure will also drop the `REVIEW` links. Treat `REVIEW` separately, as “check”.
+- Calculation profile `v1` (the 3.9.x method, used when an older project without a calculation profile is opened) decides `OK` / `NG` from the default margin alone, as 3.9.x did, and never gives `REVIEW`.
+
+**Assumption stamps (`scope_notes`)**: the assumptions and scope that apply to the row's result, written as the names below joined with `;` (for example `dem_surface;env_empirical;ground_reflection;earth_k_fixed;resolution_low`). The names are the same in every display language. They carry the same content as "Assumptions and scope of this result" in the verdict band on screen. Empty on rows where the calculation did not run.
+
+| Name | Meaning |
+| --- | --- |
+| `dem_surface` | Elevations are a bare-earth model (no buildings or trees). Always present |
+| `veg_uniform` | The vegetation height entered is applied as one value along the whole path (when the vegetation height is above 0) |
+| `env_empirical` | Environment loss is an empirical figure for the chosen area class. Always present |
+| `ground_reflection` | The received level leaves out ground reflection (two-ray interference). Always present |
+| `earth_k_fixed` | The effective earth-radius factor is fixed at the standard-atmosphere 4/3. Always present |
+| `diff_bullington` | Diffraction uses Bullington (reads low where ridges are well separated; no spherical-earth term) |
+| `resolution_high` / `resolution_medium` / `resolution_low` | The terrain resolution step ("low" uses 20 m spacing and skips DEM pixels) |
+| `rain_zeroed` / `rain_extrapolated` | Rain attenuation taken as 0 dB below 1 GHz / extrapolated beyond the coefficient table (40 GHz) |
+| `gas_zeroed` / `gas_extrapolated` | Gas attenuation taken as 0 dB below 1 GHz / outside its valid range (1-350 GHz) |
+| `veg_extrapolated` | The vegetation coefficient is extrapolated outside its defined range (1-6 GHz) (calculation profile `v1`) |
+| `veg_discontinuous` | The vegetation coefficient switches to a different formula at 6 GHz and above, and the value jumps at that boundary (calculation profile `v2`; unverified) |
+| `diff_veg_serial` | Shadowed stretches are charged both diffraction loss and vegetation attenuation (the total reads high; unverified) |
 
 #### `summary.csv` (Multiple Paths — **one row per path**)
 
 | Column | Unit | Meaning |
 | --- | --- | --- |
 | `id` | — | Path ID (the `id` of the input CSV) |
-| `status` | — | Status (`OK` / `NG` / `ERROR`) |
+| `status` | — | Status (`OK` / `REVIEW` / `NG` / `ERROR`; see “The four `status` words” above) |
 | `freq_mhz` | MHz | Frequency |
 | `gain_tx_dbi` | dBi | TX antenna gain |
 | `gain_rx_dbi` | dBi | RX antenna gain |
@@ -956,6 +911,9 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | `samples` | points | How many terrain samples were taken for this link. It is **derived per row** from the resolution level and the path, so it differs from row to row within one CSV. Note that on "high" and "medium" the samples are **not evenly spaced** (they sit on DEM pixel edges, except when the count hits the upper limit; "low" keeps a 20 m even spacing), so **the individual spacings cannot be derived from this count** (only the average spacing can be approximated, as `horiz_m ÷ (samples − 1)`); the pixel size that actually applies is stated in the report's handling notes |
 | `horiz_m` | m | Horizontal distance between the two ends (integer). `slant_m` includes the antenna-height and elevation difference, so use this — not `slant_m` — for effective spacing (`horiz_m ÷ (samples − 1)` is still only an approximation for resolution levels whose samples are not evenly spaced) |
 | `dem_fail_pct` | % | Share of terrain samples where the DEM fetch failed because of a network problem or an unexpected error (such as a tile that could not be decoded) (**not capped**). Legitimate sea-level (0 m) values and points where GSI simply has no data (404 — sea, outside Japan) are not counted |
+| `calc_profile` | — | Calculation profile ID (`v2` is the Link 1.0 calculation method, `v1` the 3.9.x one). Empty on rows whose input could not be resolved |
+| `input_hash` | — | Hash of the input settings (text starting with `i1-`). The same value means the same inputs that determine the calculation. It leaves out the calculation profile and the terrain (the same settings can give different numbers once the elevation data is re-fetched). Empty on rows whose input could not be resolved |
+| `scope_notes` | — | The names of the assumptions and scope that apply to the row's result, joined with `;` (see "Assumption stamps (`scope_notes`)" above). Empty on rows where the calculation did not run |
 
 ⚠️ **A row may carry numbers even when `status` is `ERROR`** — the calculation went through and only the artifacts (graph, report) failed to be written. The `error` column says what is missing.
 
@@ -968,7 +926,7 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | `hop_id` | — | Section ID |
 | `from` | — | Name of the waypoint the section starts at |
 | `to` | — | Name of the waypoint the section ends at |
-| `status` | — | Status of the section (`OK` / `NG` / `ERROR`) |
+| `status` | — | Status of the section (`OK` / `REVIEW` / `NG` / `ERROR`; see “The four `status` words” above) |
 | `freq_mhz` | MHz | Frequency |
 | `gain_tx_dbi` | dBi | TX antenna gain |
 | `gain_rx_dbi` | dBi | RX antenna gain |
@@ -982,8 +940,11 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | `f1_depth_x` | ×F1 | F1 intrusion depth — how many F1 radii the obstruction reaches into the zone (**not capped**). When `f1_pct` reads 100, `1.00` means *exactly* full obstruction while `2.50` means it reaches 2.5 F1 radii past the line of sight |
 | `samples` | points | How many terrain samples were taken for this section. It is **derived per section** from the resolution level and the section (its length, bearing and latitude), so it differs between sections of one route |
 | `dem_fail_pct` | % | Share of terrain samples where the DEM fetch failed because of a network problem or an unexpected error (such as a tile that could not be decoded) (**not capped**). Each section fetches its own terrain, so this differs between sections |
+| `calc_profile` | — | Calculation profile ID (`v2` is the Link 1.0 calculation method, `v1` the 3.9.x one). Empty on rows whose input could not be resolved |
+| `input_hash` | — | Hash of the input settings (text starting with `i1-`). The same value means the same inputs that determine the calculation. It leaves out the calculation profile and the terrain (the same settings can give different numbers once the elevation data is re-fetched). Empty on rows whose input could not be resolved |
+| `scope_notes` | — | The names of the assumptions and scope that apply to the row's result, joined with `;` (see "Assumption stamps (`scope_notes`)" above). Empty on rows where the calculation did not run |
 
-⚠️ **Losses are never chained across sections** (a regenerative relay receives and transmits anew). The overall status is that of the section with the smallest margin, and it is **`ERROR` whenever any section could not be judged (`ERROR`)** (the screen shows this as `ERR`).
+⚠️ **Losses are never chained across sections** (a regenerative relay receives and transmits anew). The overall status takes the heaviest section status in the order `NG` > `REVIEW` > `OK`, and it is **`ERROR` whenever any section could not be judged (`ERROR`)** (the screen shows `ERROR` as well).
 
 #### `scenario.csv` (Condition Explorer — **one row per condition**, one per point in a sweep)
 
@@ -991,7 +952,7 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | --- | --- | --- |
 | `label` | — | Condition name (the axis value in a sweep) |
 | `axis_value` | — | The condition name in compare mode (same value as `label`), or the axis value in a sweep |
-| `status` | — | Status (`OK` / `NG` / `ERROR`) |
+| `status` | — | Status (`OK` / `REVIEW` / `NG` / `ERROR`; see “The four `status` words” above) |
 | `rx_dbm` | dBm | RX level |
 | `margin_db` | dB | Margin |
 | `total_loss_db` | dB | Total loss |
@@ -1017,6 +978,9 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | `f1_depth_x` | ×F1 | F1 intrusion depth — how many F1 radii the obstruction reaches into the zone (**not capped**). When `f1_pct` reads 100, `1.00` means *exactly* full obstruction while `2.50` means it reaches 2.5 F1 radii past the line of sight |
 | `axis` | — | Name of the sweep axis (e.g. `freq_mhz`); empty in compare mode |
 | `dem_fail_pct` | % | Share of terrain samples where the DEM fetch failed because of a network problem or an unexpected error (such as a tile that could not be decoded) (**not capped**). The condition explorer fetches terrain once and holds it fixed while varying conditions, so **every row carries the same value** |
+| `calc_profile` | — | Calculation profile ID (`v2` is the Link 1.0 calculation method, `v1` the 3.9.x one). Empty on rows whose input could not be resolved |
+| `input_hash` | — | Hash of the input settings (text starting with `i1-`). The same value means the same inputs that determine the calculation. It leaves out the calculation profile and the terrain (the same settings can give different numbers once the elevation data is re-fetched). Empty on rows whose input could not be resolved |
+| `scope_notes` | — | The names of the assumptions and scope that apply to the row's result, joined with `;` (see "Assumption stamps (`scope_notes`)" above). Empty on rows where the calculation did not run |
 
 ⚠️ Sweeping `freq_mhz` / `h_tx` / `h_rx` / `veg_h` still puts a same-named fixed column (e.g. `freq_mhz`) alongside `axis_value` — they mean different things: `axis_value` is the value being swept, while the fixed column is **the actual value used for every parameter in that row**.
 
@@ -1027,6 +991,8 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | `Distance_m` | m | Horizontal distance from the TX site (0.1 m resolution) |
 | `Elevation_m` | m | Elevation, raw — before the earth-curvature correction (0.01 m resolution). **A sample that could not be fetched because of a network problem or an unexpected error (such as a tile that could not be decoded) is an empty cell** (announced in 3.2, applied in 3.3 — rule 2; `dem.get_elevation` returns `nan` only when `network_failed()` is true; the flag is raised on an unexpected exception too). ⚠️ **`0.0` is not always sea level** — a sample where every layer ran out on 404 (sea, outside Japan) and a pixel with missing data also return `0.0`, and `elev_source` still carries that source's `source_id`. The empty cell and `elev_source` distinguish only those failed fetches |
 | `elev_source` | — | Where this sample's elevation came from: the `source_id` returned by `dem_sources.resolve()`. Two values are reserved — `gsi_dem` (the built-in GSI DEM) and `unavailable` (network problem or unexpected error) — and samples from a user-declared external source carry that source's `source_id` (the value set is open) |
+| `calc_profile` | — | Calculation profile ID (`v2` is the Link 1.0 calculation method, `v1` the 3.9.x one). Empty on rows whose input could not be resolved |
+| `input_hash` | — | Hash of the input settings (text starting with `i1-`). The same value means the same inputs that determine the calculation. It leaves out the calculation profile and the terrain (the same settings can give different numbers once the elevation data is re-fetched). Empty on rows whose input could not be resolved |
 
 ⚠️ **The row count is exactly the number of terrain samples taken for that run** (derived from the resolution level and the path).
 
@@ -1036,33 +1002,33 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 
 ## Project Files (.rsproj)
 
-A single JSON file that bundles **the whole input set**. Read and written from **File → Open Project / Save Project** in the launcher (implemented in [`project.py`](../report/project.py) — headless, never imports tkinter).
+A format that bundles **the whole input set** into one JSON file. It is read and written from **Open Project...** / **Save Project As...** at the top of the right column. The file's shape and the rules for reading and writing it belong to [`project.py`](../report/project.py) (headless); moving between it and the screen's input is handled by `webui/project_io.py`. The round trip with the screen is a JSON string, and the screen is what writes the file ([Saving — where and what](#saving--where-and-what)).
 
 ### What it bundles
 
 | Section | Contents |
 | --- | --- |
-| `meta` | Project name and free note |
-| `params` | Launcher sim parameters (coordinates always DD) |
-| `batch` | Batch rows, keyed by `PathRow` attribute names (not CSV column names) |
-| `scenario` | Explorer conditions, **kept as the on-screen strings** |
-| `multihop` | Relay waypoints and per-section RF |
+| `meta` | Project name and free note (Link's screen has no field for them; the values of an opened file are carried over when saving) |
+| `params` | The values of the input fields in the left column (coordinates always DD) |
+| `batch` | Multiple Paths rows (keyed by `PathRow` attribute names, not CSV column names) |
+| `scenario` | Condition Explorer's condition set (**kept as the on-screen strings**) |
+| `multihop` | Relay Path's list of waypoints and per-section RF |
+| `calc_profile` | The calculation profile ID (`v2` / `v1`) |
 
-**Never included**: results (that is what `results/` is for), app settings (theme / language / proxy / coordinate format), window geometry or open/closed state. App settings are excluded so that opening someone else's project cannot silently switch your language or proxy — both the reader and the writer go through `config.select_sim`.
+**Never included**: results (that is the job of the save tools), app settings (theme / language / proxy / coordinate format), window position and size. App settings are excluded so that opening someone else's project cannot switch your language or proxy the moment it opens; both the reader and the writer go through `config.select_sim`.
 
 ### Compatibility rules
 
 - `schema_version` is **a single integer for the whole document** (no per-section versions).
 - **Unknown keys are ignored, missing keys fall back to defaults, and a newer version is rejected** (the same style as `config.load_config`).
-- `app_version` / `saved_at` are provenance stamps and are **never used to decide how to read the file**.
-- **A missing section means "this window's state is unknown"**, not "the window is empty". The reader leaves it alone and the writer carries the previous value forward, so closing the batch window never produces a saved file with the rows deleted.
-- Values that are not readable numbers (NaN / Inf) are never written: that section is skipped and the UI says so, rather than emitting non-standard JSON.
+- `app_version` / `saved_at` are stamps and are **never used to decide how to read the file**.
+- Values that are not readable numbers (NaN / Inf) are never written (no non-standard JSON is produced).
+- **The calculation profile is opened as the file has it and written back as it is.** A 3.x file with no calculation profile opens as `v1` (the 3.9.x method) and stays `v1` when saved again. A newly started input uses the default, `v2`. The method is not a field on screen; it is held separately from the input set.
 
-### How loading works
+### How saving and opening work
 
-Loading **does not close the windows** (changed in 2.7). A `views.dialogs.show_notice` bar appears over each open window, and the contents are replaced by `replace_rows` / `apply_project_spec` / `apply_project_path` **only when its button is pressed**.
-
-⚠️ **This is not wired into the existing `↻ From Launcher` button.** That button touches only the frozen band (common settings / project info) and never the rows or points the user entered; adding the replacement there would cause the accident "I pressed it to refresh the common settings and my rows disappeared".
+- **Saving**: a workspace with unreadable values (Multiple Paths rows, relay waypoints) is left out of the save on its own, and a warning appears in the notice area (being able to save mid-input comes first, and nothing is dropped silently). A table with no rows and a relay with no waypoints are not written as sections at all.
+- **Opening**: the input and the three workspaces are **replaced all together** (nothing of the previous input is left). Input field keys missing from the file get their defaults, and sections missing from the file become empty workspaces. A file that cannot be read changes nothing, and the reason is shown in red in the notice area. Half-typed input from just before opening is discarded (so that old half-typed input does not overwrite the file just opened).
 
 ---
 
@@ -1070,7 +1036,7 @@ Loading **does not close the windows** (changed in 2.7). A `views.dialogs.show_n
 
 ### Layer Structure
 
-![RadioSim Pro layer structure: a one-way dependency from views/ (the screen, tkinter) to report/ (the headless layer that produces output) to core/ (the foundation — calculation, data and configuration), listing the modules of each layer with their role.](images/architecture_en.svg)
+![RadioSim Link layer structure: a one-way dependency from webui/ (the screen — local HTTP and Edge) to report/ (the headless layer that produces output) to core/ (the foundation — calculation, data and configuration), listing the modules of each layer with their role.](images/architecture_en.svg)
 
 **The figure is generated — do not edit the SVG by hand.** Both `docs/images/architecture_en.svg` and `architecture_ja.svg` are written from a single table in `buildtools/architecture_figure.py` (bands → cards → rows of module / Japanese role / English role). Every coordinate, card size and the figure size are computed, and text widths are estimated with an upper bound measured over the candidate fonts, so a long role widens the card instead of running past it. The build tools are not part of the distributed binary; use the repository.
 
@@ -1143,12 +1109,14 @@ Launching with a different interpreter logs a warning (to the log file and stder
 > Python, `tests/conftest.py` stops the run and explains why. **Nothing happens
 > where the variable is unset** (CI, a fresh clone), so `python -m pytest` is fine there.
 
-> 🖥 **Declare `RADIOSIM_HEADLESS=1` where there is no display.** GUI tests stop
-> when Tk cannot start: **with the declaration they skip, without it they fail.**
-> Skipping on a machine that does have a display turns a run in which *no GUI
-> wiring was checked at all* into a green one (observed 2026-08-07: 106 of 112
-> tests skipped, exit code 0). A full run also **fails when more than 25% of the
-> tests skip**, whatever the reason.
+> 🖥 **Declare `RADIOSIM_HEADLESS=1` where there is no display.** The checks that
+> measure the real size of the text baked into figures stop when the Windows fonts
+> cannot be loaded: **with the declaration they skip, without it they fail.**
+> Skipping on a machine where the product should run turns a run that *checked
+> nothing* into a green one (observed in the old-screen era, 2026-08-07: 106 of 112
+> GUI tests skipped, exit code 0). A full run in a declared environment does not
+> leave the display-run stamp either. A full run also **fails when more than 25%
+> of the tests skip**, whatever the reason.
 
 ### One command for post-change verification (`dev-check`)
 
@@ -1224,8 +1192,8 @@ therefore live in `qa_fixtures/` and are deployed after the build**.
 | File                       | Coverage                                                                        |
 | -------------------------- | ------------------------------------------------------------------------------- |
 | `test_models.py`         | Terrain profile, diffraction, vegetation, rain, gas, link budget                |
-| `test_scenario.py`       | Condition explorer (single DEM fetch + N conditions, phase progress, non-mutating overrides, A4 sheet/CSV output) |
-| `test_multihop.py`       | Relay paths (waypoint-to-hop derivation, shared relay height, losses never chained, min aggregation, hops.csv / route sheet) |
+| `test_scenario.py`       | Condition explorer (single DEM fetch + N conditions, phase progress, non-mutating overrides, axis selection) |
+| `test_multihop.py`       | Relay paths (waypoint-to-hop derivation, shared relay height, losses never chained, min aggregation, every layer refusing the same unsupported topologies) |
 | `test_project.py`        | Project files (`.rsproj` round-trip, app settings never imported, missing section means "not held", newer schema rejected, corrupt files) |
 | `test_field_session.py` | Measurement sessions of the field-measurement helper (`apps/field`): header round-trip, samples are append-only, the header is written atomically, endpoint positions accept both a session constant and a time series, time averaging and spatial averaging live in separate fields, raw values are never overwritten with converted ones, feeder loss is not folded into the conversion, a CLAS height is accepted only with a Fix solution, out-of-vocabulary values and an empty measurement-configuration ID are rejected |
 | `test_field_aggregate.py` | Window aggregation and censoring in the field-measurement helper (`apps/field`): windows are cut on sequence numbers, a partly received window yields no value, a window that received nothing still exists as a row, spatial-slot boundaries come from the operator log (what was lost just before a move or the stop does not disappear, a slot that received nothing still gets windows, samples received while moving go into no window), windows never cross a settings or spatial-slot change, the mean is taken in the dB domain, the TX feeder loss is not counted twice, the batch CSV is written atomically |
@@ -1244,49 +1212,46 @@ therefore live in `qa_fixtures/` and are deployed after the build**.
 | `test_p526_reference.py` | Reference-case corpus (a check that is not self-regression). Compares only the diffraction formulas the product uses against values fixed outside the product: the J(ν) approximation against exact Fresnel-integral values at 11 points (tolerance 0.15 dB), and three single knife-edge hand calculations plus four synthetic Bullington (P.526 §4.5.1) profiles (tolerance 0.01 dB). It also checks that typical slips (a constant, the earth bulge, a sign) turn red (4.0 step 1) |
 | `test_sensitivity.py`    | Perturbation re-run engine: every axis brackets the baseline, axes for inputs that are not in use stay absent, the diffraction/vegetation composition swap (sum vs. the larger of the two), multi-hop argmin flipping (3.4 step 4) |
 | `test_residuals.py`      | Residual-vs-measurement calculation: band/distance-band edges, the direction of the feeder-loss correction, per-layer (env class × band × distance band) median/IQR/count, spot-measurement exclusion (3.4 step 5) |
-| `test_report_residuals.py` | `PathResult` → residual sample extraction: rows with no measured value, or a failed calculation, are excluded (3.4 step 5) |
-| `test_report_sensitivity.py` | Sensitivity/residual table wiring in the reports: the ground-reflection disclosure swaps for the sensitivity row only when the envelope is available, the residual table stays hidden with zero samples, and neither the DEM-elevation axis nor the multi-hop argmin note is emitted (3.4 step 6) |
 | `test_simulation.py`     | DEM fetch (parallel, cache, error handling), calculation, save (report coords)  |
 | `test_config.py`         | Input validation, config I/O (app/sim split), i18n key coverage                 |
 | `test_dem.py`            | DEM decoding, tile fetch/prefetch, proxy/session, cache deletion/stats, coverage outline |
+| `test_dem_bilinear.py`   | Calculation profile v2 terrain reading (bilinear, 4 neighbours from the same layer, missing neighbours) plus its sample placement and fetch wiring |
 | `test_dem_sources.py`    | DEM source declarations (URL template, decode-method dispatch, GSI/Terrarium/Mapbox Terrain-RGB formulas) |
 | `test_tile_sources.py`   | Background map tile source declarations (URL/max_zoom/attribution validation, reserved IDs, duplicate display-name rejection) |
-| `test_batch.py`          | CSV parse, validation, _make_params, execution engine (run_batch/_process_one/_fetch_sync), HTML coords |
-| `test_report.py`         | KML generation (per-path/summary, lon-lat order, obstruction, XML escaping), PNG/HTML smoke, combined report (sheet CSS scoping, in-document anchors) |
-| `test_report_map.py`     | Report path-overlay map generation (zoom fit, tile stitch, rotation, crop)      |
-| `test_map_window.py`     | Map window safe teardown (after-loop stop invariants) + static guard that all teardown paths go through close_map_safely |
-| `test_cache_notify.py`   | Cache-change notification after a run (single/batch/scenario/multi-hop complete & error handlers) + static guard on the launcher wiring |
+| `test_batch.py`          | CSV row validation, `_make_params` (per-row overrides and falling back to the base), obstruction segments, guarding CSV cells against formula injection |
+| `test_report.py`         | KML generation (lon-lat order, obstruction), every deliverable face carries the handling section, deliverable text never explains with the "=" form |
+| `test_report_map.py`     | Path map generation (lon/lat to pixel, bounding box, zoom choice within the tile cap) |
 | `test_coords.py`         | Coordinate conversion (DD/DMS parse, format, roundtrip, hemisphere sign, errors)|
 | `test_terrain_grid.py`   | Terrain resolution (level -> sample positions, level ordering, **no DEM pixel skipped in real tile coordinates and both chord edges sampled**, where the ceiling bites, a single place that resolves it, no numeric sample-count input) |
 | `test_units.py`          | Distance display formatting (km -> m, digit grouping, raw values for CSV, arrays)|
 | `test_version.py`        | Version string -> the Windows 4-number version (`core.version.version_tuple`). Checks the **ordering** a -> b -> RC -> final, so a final release never looks numerically older than its own RCs (the conversion used to live inside the spec, out of reach of any test) |
 | `test_update_check.py`   | Check for Updates (`core/update_check.py`). Final-release users hear only of final releases, RC/a/b users also of RCs; drafts, unreadable tags and URLs outside the repository are dropped; rate limit / unreachable / unreadable are told apart; the how-to-install sentence follows the distribution. The startup check is off by default, runs at most once a day (the attempt date is saved before the query), stays silent when up to date or on failure, and a manual click while it is pending shows its answer. Include Pre-releases: untouched follows the current version, a choice wins over it, and it reaches both the manual and the startup query. Splitting the DEM-unreachable message into 3 keys leaves its text unchanged |
+| `test_calc_profile.py`   | Calculation profile and the two hashes (every input accounted for, which inputs move the value and which do not, `.rsproj` read/write and old files, the last two CSV columns, the stamp on the reports) |
+| `test_engine.py`         | The entry points into the calculation core (the synchronous fetch passes only the given arguments, the terrain carries the acquisition dates and per-sample status, items come back one at a time in order, one failure is folded, cancelling or an unreachable DEM stops the whole run) |
+| `test_verdict.py`        | The single verdict point (four words, every combination of varied assumptions, REVIEW in both directions, ground reflection and filled invalid pixels, aggregation and counts, v1 keeps three words, the same colour key in every layer) |
 | `test_output_contract.py`| Column spec of the artifact CSVs (the registry counts every writer, headers come from the contract, one value per column, the variable column of the explorer) |
-| `test_mpl_fonts.py`      | matplotlib Japanese font application (language-aware, priority, no-font fallback)|
-| `test_progress.py`       | Progress transport (start/stop lifecycle, stale poll after stop, latest-only delivery, thread safety) |
-| `test_runner_logging.py` | Background runs (batch / explorer / relay) log their failures **with a traceback** |
-| `test_theme.py`          | Plain tk widget colors (color source from sv_ttk, fg/bg contrast, applied to every menu and re-applied on theme switch) and UI fonts (labels match entries, dynamically created widgets, no hardcoded font families) |
-| `test_title_bar.py`      | Title bar / frame declaration (picking the decorated HWND, dark vs light value, fallback to the legacy attribute number, and **declaring only once the window is mapped** — before that there is no HWND to send to) |
-| `test_ui_consistency.py` | Cross-window consistency gate (run button at the right end of the progress bar, Accent only on "run", verdict colors sourced from theme, **no bold on screen**) |
+| `test_runner_logging.py` | Background runs (explorer) log their failures **with a traceback** |
 | `test_i18n_glossary.py`  | On-screen wording gate (checks the glossary in [glossary.md](glossary.md) — **bilingual: every rule carries its English counterpart, and each row's `定義` cell ends with an English sentence; the `en` column is the wording to use on screen** — against every i18n string: no avoided synonym reaches the screen, every listed term is actually in use, and the table does not contradict itself) |
 | `test_i18n_key_duplication.py` | i18n key gate (**no two keys hold the same on-screen wording**; fixing only one of them would put two words on screen). Artifact wording — report HTML and plot images — is out of scope: aligning screen and artifact names belongs to the output-contract release |
 | `test_i18n_external.py` | Gate for **user-supplied languages** (`lang/<code>.json`). **The rejection side is the point**: keys whose placeholders (`{n}` …) differ from English, keys unknown to English, artifact wording (`html_*` / `pl_*`) and non-string values are not applied, and the bundled `ja` / `en` cannot be overridden. Also checks that untranslated keys fall back to English and that one broken file does not stop the others. Includes **one test that demonstrates the `KeyError` you would get if the check were removed** — if that reason ever disappears, that test fails and says so |
-| `test_i18n_no_hardcoded_ui_text.py` | i18n bypass gate (**no natural language reaches the screen without going through i18n**: literals passed to the four screen-text doors in `views/` — `text=`, `label=`, `.title()`, `dialogs.*()` — fail if they contain English words or kana/kanji. Verdict words, units, symbols and number formats are out of scope — they are identical in both languages) |
-| `test_layers.py`         | Layering gate (dependencies flow one way: views -> report -> core; no import-time cycles; `core/` pulls no GUI toolkit or plotting library; no layer is empty, which would make the checks vacuous) |
-| `test_window_fit.py`     | Cross-window clipping gate (every window fits its content, still fits after content grows, **stays inside the desktop where it is placed**, and **unregistered new windows** are caught statically) |
-| `test_errors.py`         | Unhandled exceptions in GUI callbacks are logged **with a traceback** and surfaced in a dialog naming the log file (no stacked modals when errors repeat; the log survives even if the dialog cannot be shown) |
+| `test_layers.py`         | Layering gate (dependencies flow one way: views -> report -> core; no import-time cycles; `core/` pulls no GUI toolkit or plotting library; no layer is empty, which would make the checks vacuous; public code never names the private layer on top (`radiosim_pro`), not even through string imports, and never holds its folder) |
 | `test_failure_messages.py` | Failure dialogs are built from the shared **shape** (what happened / what to do next / details); the "what to do next" vocabulary stays closed; CSV import validation goes through i18n |
-| `test_bundle_imports.py` | Gate for the bundle-import gate itself (real warn lines from the failing `2.6RC1` build as fixtures; `(conditional)`, `missing module` and allowlisted pairs must stay silent; a missing report must not count as a pass) |
+| `test_build_link.py` | Stop rules of the new UI's packaging tool (`buildtools/build_link.py`): reading pins, dependency closure, the `._pth` lines, the 4-number version, the `build.bat link` door sitting before the old UI's gates, and baking `icon.ico` from the logo/icon source (`webui/static/brand.svg`), plus the door for outside packages (`--package NAME=FOLDER` and `--entry`, which lets a layer on top borrow this tool) |
 | `test_qa_fixtures.py`    | The manual-verification config files (`qa_fixtures/`) still load through the product's own readers, still satisfy the condition that makes the DEM-source selectors appear (at least one source besides the built-in one), and stay in sync with the file list the deployer (`buildtools/deploy_qa_fixtures.py`) copies |
 | `test_dev_check.py`      | Gate for the verification runner itself (`buildtools/dev_check.py`). Detects a **hand-written gate table that has rotted and silently adds nothing**, and pins that a narrowed scope still picks up the static-analysis gate, that the coverage gate applies to full runs only, and that the output stays a summary |
 | `test_paths.py`          | Write-target path resolution (config, results, log and DEM cache do not depend on the current directory; portable installs resolve to the legacy locations; static guard that the resolver is not re-implemented elsewhere) **plus test-run isolation** (tests never read the developer's real settings nor write into the repository: constants, default arguments and the open log handler) |
 | `test_write_locations.py` | Migration to OS-standard write locations (%APPDATA% etc.), portable detection (`portable.txt`), staged Known Folder fallback (API failure → env var → default), and migration from the legacy layout (copy only, legacy files kept, new files never overwritten, cache excluded from migration) (3.1) |
-| `test_legacy_leftover_notice.py` | The screen-side wiring for the startup notice about data left behind at the old location (settings, past results) (3.2). Checks that nothing is shown when `config.legacy_leftovers()` finds nothing, that only what was found is listed in the body, and that a path that was not found never appears in the body |
-| `test_smoke.py`          | Import smoke for all modules, core headless purity (no tkinter leak) + tkinter root construction (skipped when headless) + network-block gate self-check + static guard on thread creation rules (no ThreadPoolExecutor, daemon=True) |
+| `test_smoke.py`          | Import smoke for all modules, the three layers (`core/`, `report/`, `webui/`) pull no tkinter + network-block gate self-check + static guard on thread creation rules (no ThreadPoolExecutor, daemon=True) |
+| `test_webui.py`          | New screen (`webui/`): the headline shows only results of the current input version, unknown input keys are rejected, a terrain-affecting edit cancels the running fetch, HTTP refuses a foreign Host or a missing token, static files cannot escape their root |
+| `test_webui_docs.py`     | New screen documentation viewer: bundled images inside the root are inlined as data URIs, links between documents point at the pages written alongside or at bundled files, links that cannot open keep only their text, every reachable document is written, packaged builds open the manual and source runs the developer guide, without `markdown` the `.md` opens as is, a missing document says so |
+| `test_webui_workspace.py` | New screen workspace inputs: one update bumps the version once whatever it changes, a bad shape is refused without changing anything, typing follows the old windows with the same error words, importing does not load `report`; workspace runs: published item by item with the aggregate and counts once complete, input errors refused before any fetch, any newer version cancels unconditionally, the scenario reuses the terrain of its base endpoints |
+| `test_webui_project.py` | New screen `.rsproj` save and open: inputs and sheets survive the round trip, the same file the classic screen reads, coordinates in DD, an unreadable sheet is left out with a warning, a 3.x v1 file opens as v1 and saves as v1, the opened project name carries into the next save, an unreadable file is a 422 that changes nothing |
+| `test_webui_exports.py` | New screen workspace results CSV: batch, relay and scenario rows and words match the screen table, a bad row is one ERROR row, a newer version hides the old results, the same bytes as the classic writer, a 409 until every item is done; KML for the batch sheet only, with OK / REVIEW / NG / Error folders and no line for a row without coordinates; the map image draws the same lines as the screen, is a 409 before the verdict and a 503 without a background |
+| `test_webui_review_contract.py` | Decision point ② done condition: one link the real core judges REVIEW shows the same word, margin, counts, CSV status column and map line on the batch, scenario and relay sheets, and lands in the REVIEW folder of the batch KML; the REVIEW purple is the same in the screen CSS and JS, the reports and both KML files; the selected row's `summary.csv` row and `path.kml` carry the same REVIEW and purple (an error row gets no KML) |
 | `test_docs_consistency.py` | Docs vs code consistency (section-level module/test/dependency enumeration)     |
 | `test_env_consistency.py` | Runtime environment vs requirements.txt pins (all lines pinned, installed versions match) |
 | `test_experiments_probes.py` | Static gate keeping the probes under `experiments/` in step with the product. Calls into `core`/`report` collected via AST must `bind` against the current signature, and a probe printing characters the default console cannot encode must rebuild `sys.stdout`. The probes are never executed here (their argument, data, network and hardware prerequisites differ too much for CI) — they are only read. The number of calls actually checked is asserted too, so the gate cannot pass silently |
-| `test_env_facts.py`      | Gate for the environment-facts collection layer (`core/env_facts.py`). TX/RX coordinates embedded in the log or config are redacted (`start`/`end`, the log's `start=(…) end=(…)`, the DEM warning's `lat=… lon=…`); a proxy URL keeps its host but has its credentials masked; `collect()` returns the 5 keys shared by the stamp and the diagnostics ZIP (legacy-layout detection is a separate `config.legacy_leftovers()` path, not part of this layer) |
+| `test_env_facts.py`      | Gate for the environment-facts collection layer (`core/env_facts.py`). TX/RX coordinates embedded in the log or config are redacted (`start`/`end`, the log's `start=(…) end=(…)`, the DEM warning's `lat=… lon=…`); a proxy URL keeps its host but has its credentials masked; `collect()` returns the 5 keys shared by the stamp and the diagnostics ZIP |
 | `test_diagnostics.py`    | Gate for the diagnostic package (`core/diagnostics.py`). Usernames in paths are masked; no artifact is included in the zip by default (only the ones explicitly picked land under `results/`); the zip is written atomically (no partial zip or leftover temp file on failure) |
 | `test_repo_hygiene.py`   | Guard against files that must never be tracked (OneDrive sync-conflict copies, non-publishable classes, runtime logs, oversized files). Shares one decision path with `.git/hooks/pre-commit`, so commit time and CI enforce the same rule |
 | `test_claude_hooks.py`   | Local dev hook (`.claude/`) issue-ledger parsing: state annotations, ID 000, archive placement, and done-item evidence (commit refs). **Skipped in CI** because the target is git-ignored (local pytest only) |
@@ -1294,8 +1259,8 @@ therefore live in `qa_fixtures/` and are deployed after the build**.
 | `test_autorun_tool.py` | Session relay (`tools/autorun/relay.ps1`), which reads the handoff note the previous session wrote and starts the next interactive session. Pins what we claim about it: the prompt is read from a file with only three slots, the session runs as a background interactive session that never skips hooks or permission prompts, the environment for the budget hook is passed both at launch and through the settings, and a handoff note with an incomplete header stops the relay before anything starts. Only the `-DryRun` plan is inspected (neither git nor claude is touched). ⚠️ **Skipped where `pwsh` is missing** |
 | `test_qa_gate_cache.py`  | QA gate rerun-suppression cache (`tools/qa-hook/pytest-cache.mjs`): the key must track working-tree *content*, so any real change re-runs the suite and an unchanged tree does not. ⚠️ **Skipped where `node` is unavailable** (the target itself has been tracked since 2026-08-12) |
 | `test_pre_commit_gate.py` | The commit-island decision in the pre-commit gate (`tools/qa-hook/pre-commit-gate.mjs`): one path outside the island falls back to the full suite, a rename counts its source path too, an empty change set is full, and no repo-wide scanner is missing from an island's test list. A change of the `APP_VERSION` line alone, on top of the last full pass, is proven by the tests that read the version string (for the commit and the push alike). The real-data preflight selects every `test_real_` test, and its refusal says "close issues after the commit" and "the `git add` in the same command did not run either". ⚠️ **Skipped where `node` is unavailable** |
-| `test_commit_gate_scope.py` | What those islands actually declare. The `docs` and `qa-gate` islands must scope (a manual-only change lands in an island) without over-reaching (product code, the version string, language files and `conftest.py` all fall back to the full suite; the one exception, a change of the `APP_VERSION` line alone since the last full pass, belongs to `test_pre_commit_gate.py`). The `field` island claims only `apps/field/`; any other app under `apps/` falls back to the full suite. A changed test file that falls in an island still runs every `tests_walkers` entry. It also re-derives, from the tests' own source (AST), that no test reading a `docs/` file is missing from the island. ⚠️ **Skipped where `node` is unavailable** |
-| `test_release_check.py` | The release-boundary advisory (`tools/qa-hook/release-check.mjs`) raises 🔴🔴 only when something is confirmed red or untested. The display-run stamp is keyed to the `views/` and `tests/` content that was actually tested, so a run made just before a commit counts for that commit, and reverting a change after the run marks it untested again (the writer in `tests/conftest.py` and the reader in the `.mjs` are checked against each other in a scratch repository). A CI run still in progress is reported as running, not red, and the run is looked up on the current branch. ⚠️ **Skipped where `node` is unavailable** |
+| `test_commit_gate_scope.py` | What those islands actually declare. The `docs` and `qa-gate` islands must scope (a manual-only change lands in an island) without over-reaching (product code, the version string, language files and `conftest.py` all fall back to the full suite; the one exception, a change of the `APP_VERSION` line alone since the last full pass, belongs to `test_pre_commit_gate.py`). The `field` island claims only `apps/field/`; any other app under `apps/` falls back to the full suite. A changed test file that falls in an island still runs every `tests_walkers` entry. A commit of `core/`, `report/`, `webui/` and tests only runs the full suite minus the tools' tests that import no product code (`full_minus`); any other path falls back to the full suite, and a push is always full. The list holds only tools' tests, and a tools test that reads the real product tree is put back through `keep`. It also re-derives, from the tests' own source (AST), that no test reading a `docs/` file is missing from the island. ⚠️ **Skipped where `node` is unavailable** |
+| `test_release_check.py` | The release-boundary advisory (`tools/qa-hook/release-check.mjs`) raises 🔴🔴 only when something is confirmed red or untested. The display-run stamp is keyed to the `tests/` content that was actually tested, so a run made just before a commit counts for that commit, and reverting a change after the run marks it untested again (the writer in `tests/conftest.py` and the reader in the `.mjs` are checked against each other in a scratch repository). A CI run still in progress is reported as running, not red, and the run is looked up on the current branch. ⚠️ **Skipped where `node` is unavailable** |
 | `test_hook_shim.py` | The gate-hook shim (`tools/qa-hook/hook-shim.mjs`) passes the gate's exit 0 / 2 through unchanged and turns anything else (a conflict marker, a syntax error, a failed import, an interpreter that will not start) into exit 2 "the gate is broken". Only a re-entered Stop is reported instead of blocked. Every `.mjs` under `tools/qa-hook/` passes `node --check`. Locally, every blocking hook is wired through the shim. ⚠️ **Skipped where `node` is unavailable** |
 
 ### Independent review (showing the diff to an outside reviewer)
@@ -1323,7 +1288,7 @@ Green gates are a necessary condition, not a sufficient one. **Whoever wrote the
 ### Accuracy
 
 - DEM horizontal resolution (5–10 m for the built-in GSI DEM; a declared DEM source may be coarser) is the hard ceiling for accuracy; individual building obstructions are not modeled
-- The Bullington method is an approximation; **on single-obstacle paths**, errors of ±5–15 dB relative to measurements are expected (**the range says nothing about the combined loss of several overlapping obstacles**)
+- The Bullington method is an approximation for multiple obstacles. The calculations are not calibrated against measurements, so no error range (±N dB) can be given. **The combined loss of several overlapping obstacles has not been checked against measurements or a reference implementation**
 - 🔴 **Diffraction loss can come out too high or too low, and there is no way to tell in advance which paths are trustworthy.** Version 3.0 replaced the diffraction model with the **Bullington equivalent knife edge (ITU-R P.526 4.5.1)**, removing two defects: the divergence that drove mountain paths to hundreds or thousands of dB, and a **discontinuity that moved the result by 84 dB when vegetation height or antenna height changed by 1 m** (raising an antenna by 1 m made the diffraction loss 84 dB worse). **The possibility of being wrong has not gone away**: (1) the combined loss has only been placed alongside two structurally different methods (Epstein-Peterson and the previous custom implementation) to check its order of magnitude — it has **not been checked against measurements or a reference implementation**; (2) **where two or more ridges are well separated the result reads low** (a known property of this method, accepted by the standard that defines it); (3) on a single hill it now reads **higher** than before, by the standard correction term; (4) **a finer terrain resolution raises the diffraction loss** (up to +407% from the 20 m "low" step to the pixel-edge "high" step); note that sampling *within* "high" no longer has a step size to tune - DEM elevations are constant inside a pixel, so placing the samples on the pixel edges removes that degree of freedom entirely (measured: 27.02 dB at 210 pixel-edge samples against a converged 27.014 dB at 250 000 samples); (5) the **spherical-earth term is not included**, so a **long, flat path with low antennas beyond the radio horizon** (over sea or tidal flats) can read low — none of the 26 representative paths of the 3.0-era corpus met that condition (the links added since have not been checked for it), but **the product does not check for it**. ⚠️ **Neither the amount of relief nor the Fresnel blockage tells you which paths are affected** — relief is not a predictor. ⚠️ **Fresnel blockage is capped at 100% everywhere it is shown** (screen, report, CSV) even though the internal raw value goes above it, so the percentage will not warn you.
 - 🛡 **What you can do about it**: switch "Diffraction Model" to `Single`, run the path again, and compare the two numbers. **Where they differ substantially, do not trust the default (Bullington) value** — the verdict may read NG, but **you cannot tell from these numbers whether that NG is correct**. ⚠️ **This does not tell you which one is right.** A large gap means the result **depends heavily on the choice of model** — that is the diagnosis. **A small gap does not guarantee accuracy either**, since neither value has been checked against measurements or a reference implementation. ⚠️ `Single` does not represent the combined loss of several obstacles (it looks at one point only) and does not apply the standard correction term, so it **comes out lower than Bullington**. ⚠️ How that relates to the true value is equally unknown — it does not mean `Single` is the safer side
 - The vegetation model is empirical; species, density, and seasonal variation are not accounted for
@@ -1342,11 +1307,7 @@ Green gates are a necessary condition, not a sufficient one. **Whoever wrote the
 
 ### Operation
 
-- Parameters cannot be changed while the graph window is open; close it first, then re-run
 - The terrain cache is cleared on restart; the disk cache persists across sessions
-- **Changing the Windows display scale while the app is running makes the launcher drift in size while you drag it** (a restart fixes it). ⚠️ **The cause is in Tk and we verified by measurement that it cannot be worked around from our side** (over ten candidates tried, none worked). **It happens when running from source too**, so seeing it does not mean your change caused it. Tk 9.0, which 3.9 moved to, shows it exactly as often as 8.6 did (measured), so a newer Tk does not fix it. See "Operation" in [manual_en.md](manual_en.md) for the full symptom
-- **With monitors at different display scales, the menu bar strip alone can end up a different size from the rest of the text.** The bar is an HMENU drawn by Windows, which scales it to the monitor that window sits on. The app's text (Tk's named fonts), however, can only have one size for the whole app, and follows whichever window's display last changed. So once one window has moved to another monitor and another has not, the bar and the contents disagree in one of them. Appearance only
-- **After a display scale change, until the next sign-in, the drop-down check mark (✓) is drawn thick and large over the label and the cascade arrow (▸) disappears** (signing in again fixes it). Tk's `win/tkWinMenu.c` draws both from OEM bitmaps (`OBM_CHECK` / `OBM_MNARROW`) loaded with `LoadBitmapW`, whose size follows the display scale at sign-in (the system DPI), while the text follows the current monitor's DPI. **Tk 8.6 and 9.0 draw them the same way**, so moving to Tk 9 does not fix it. On a development machine you can reproduce it by changing the display scale without signing in again
 
 ---
 

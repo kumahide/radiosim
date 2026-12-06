@@ -102,7 +102,25 @@ class CsvContract:
 # 書き手）。⚠️ `nan` は通信の失敗か想定外の例外のときだけ（`dem.get_elevation` の不変条件）＝
 # 404（海上・日本域外）とデータ欠損の画素は今も `0.0`＋取れた側の `elev_source`
 # なので、0.0 は「海抜0m」とは限らない（B-334）。
-TERRAIN_CSV_COLUMNS: tuple[str, ...] = ("Distance_m", "Elevation_m", "elev_source")
+#
+# 🆕 `calc_profile`・`input_hash`（4.0 ステージ3・3.x で予告）＝**全 4 本の末尾に同じ 2 列**
+# （`PROVENANCE_CSV_COLUMNS`）。単一ソースは `core/calc_profile.py`。`input_hash` は
+# 行の入力（条件探索はベース＋上書き）のハッシュで、計算プロファイルを含まない＝
+# 同じ入力を別の方式で計算した行を突き合わせられる。入力が解けなかった行は 2 列とも空欄。
+# ⚠️ 地形のハッシュは列にしない＝帳票の刻印だけ（判断点 ③）。
+PROVENANCE_CSV_COLUMNS: tuple[str, ...] = ("calc_profile", "input_hash")
+
+# 🆕 `scope_notes`（Link 1.0 ステージ11i・B-393）＝**その行の結果に付く前提の刻印のキー**
+# （`models.SCOPE_NOTE_ORDER` の語彙を `;` で並べる・表示言語に依らない）。帳票の無い Link では
+# DISCLOSED の前提を名乗る口が判定の帯だけだった＝渡した CSV からも前提が読めるように。
+# 1 行＝1 回線の 3 本（`summary.csv`・`hops.csv`・`scenario.csv`）の末尾に足す（規約 1）。
+# `terrain_profile.csv`（1 行＝1 標本）には足さない＝行の意味が違う。計算が通らなかった行は空欄。
+SCOPE_CSV_COLUMNS: tuple[str, ...] = ("scope_notes",)
+
+TERRAIN_CSV_COLUMNS: tuple[str, ...] = (
+    "Distance_m", "Elevation_m", "elev_source",
+    *PROVENANCE_CSV_COLUMNS,
+)
 
 # --- 複数経路（バッチ）------------------------------------------------------
 # 🆕 `samples`（3.0a1 / I-069）＝**その回線で実際に地形を刻んだ点数**。利用者は
@@ -135,6 +153,11 @@ TERRAIN_CSV_COLUMNS: tuple[str, ...] = ("Distance_m", "Elevation_m", "elev_sourc
 # （`core/dem.py` の不変条件）。この列が 0 より大きい経路は、地形の一部が
 # 「取れなかった穴」を含んだまま計算されている（穴は `elev_source` を持つ
 # `terrain_profile.csv` からしか特定できない＝単一シミュレーションのみ）。
+#
+# 🔁 `status` の値域が 4.0 で 4 語になった（3.0〜3.9.1 で予告どおり・規約 2）＝OK／REVIEW／NG／ERROR
+# （`summary.csv`・`hops.csv`・`scenario.csv` の 3 本・語を作るのは `core/verdict.py` だけ）。
+# OK は「評価した前提の範囲で成立」＝振っていない前提（解像度・DEM 標高の誤差）までは言わない。
+# 列名・位置・数値列（既定の前提の値）は変えていない。計算プロファイル `v1` は 3.9.x と同じ 3 語。
 SUMMARY_CSV_COLUMNS: tuple[str, ...] = (
     "id", "status", "freq_mhz", "gain_tx_dbi", "gain_rx_dbi",
     "h_tx", "h_rx",
@@ -146,6 +169,8 @@ SUMMARY_CSV_COLUMNS: tuple[str, ...] = (
     "samples",
     "horiz_m",
     "dem_fail_pct",
+    *PROVENANCE_CSV_COLUMNS,
+    *SCOPE_CSV_COLUMNS,
 )
 
 # --- 中継経路 ---------------------------------------------------------------
@@ -159,6 +184,8 @@ HOPS_CSV_COLUMNS: tuple[str, ...] = (
     "f1_depth_x",
     "samples",
     "dem_fail_pct",
+    *PROVENANCE_CSV_COLUMNS,
+    *SCOPE_CSV_COLUMNS,
 )
 
 # --- 条件探索 ---------------------------------------------------------------
@@ -180,6 +207,8 @@ SCENARIO_CSV_COLUMNS: tuple[str, ...] = (
     "f1_depth_x",
     "axis",
     "dem_fail_pct",
+    *PROVENANCE_CSV_COLUMNS,
+    *SCOPE_CSV_COLUMNS,
 )
 
 
@@ -195,18 +224,18 @@ CSV_CONTRACTS: tuple[CsvContract, ...] = (
         filename="summary.csv",
         row_meaning="1 行 = 1 回線",
         columns=SUMMARY_CSV_COLUMNS,
-        writer="report.report_summary:_save_summary_csv",
+        writer="report.report_summary:summary_csv_text",
     ),
     CsvContract(
         filename="hops.csv",
         row_meaning="1 行 = 1 区間（N 行で 1 経路）",
         columns=HOPS_CSV_COLUMNS,
-        writer="report.multihop:_write_hops_csv",
+        writer="report.multihop:hops_csv_text",
     ),
     CsvContract(
         filename="scenario.csv",
         row_meaning="1 行 = 1 条件（スイープでは 1 点）",
         columns=SCENARIO_CSV_COLUMNS,
-        writer="report.report_scenario:save_scenario_csv",
+        writer="report.report_scenario:scenario_csv_text",
     ),
 )

@@ -1,0 +1,74 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RadioSim Link</title>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-ws="batch">
+<!-- 「設定」の枠（I-257）＝中身はサーバーの `settings` から組む -->
+<dialog id="settings"></dialog>
+<main>
+  <!-- 入力の列は画面の上端から下端まで（I-266）＝帯は右の列の頭だけにかかる -->
+  <aside id="inputs">
+    <div id="form"></div>
+    <section id="budget">
+      <h2 data-label="budget"></h2>
+      <table id="breakdown" class="readout"></table>
+    </section>
+    <section id="distance">
+      <h2 data-label="distance"></h2>
+      <table id="distances" class="readout"></table>
+    </section>
+  </aside>
+  <section id="view">
+    <header id="band" data-kind="computing">
+      <span id="band-word"></span>
+      <span id="band-detail"></span>
+      <span id="band-range"></span>
+      <span id="band-profile"></span>
+      <img id="brand" src="brand.svg" alt="RadioSim Link">
+      <button id="settings-btn" type="button">&#x2699;</button>
+      <span id="band-flipped"></span>
+      <span id="band-notes"></span>
+      <!-- この結果の前提（B-393）＝畳んで件数だけ・開くと帳票と同じ字を 1 行ずつ -->
+      <details id="band-scope" hidden><summary></summary><ul></ul></details>
+    </header>
+    <!-- 起動時の知らせ（I-256）＝外部の訳・地形と背景の定義の却下・更新の知らせ -->
+    <div id="notices" role="status"></div>
+    <div id="topbar">
+      <nav id="tabs" role="tablist"></nav>
+      <!-- `.rsproj` の開く・保存（どの面からでも）＝字は保存の警告と開けない理由 -->
+      <div id="proj">
+        <span id="proj-note"></span>
+        <span id="proj-tools"></span>
+        <input id="proj-file" type="file" accept=".rsproj" hidden>
+      </div>
+    </div>
+    <div id="map"></div>
+    <div id="lower">
+      <!-- 作業面の表＝左。右は選んだ行の断面図 -->
+      <div id="sheet">
+        <div id="sheet-tools"></div>
+        <div id="sheet-note"></div>
+        <div id="sheet-body"></div>
+        <input id="csv-file" type="file" accept=".csv,text/csv" hidden>
+      </div>
+      <div id="profile">
+        <ul id="legend">
+          <li class="terrain" data-label="legend_terrain"></li>
+          <li class="vegetation" data-label="legend_vegetation"></li>
+          <li class="los" data-label="legend_los"></li>
+          <li class="fresnel" data-label="legend_fresnel"></li>
+        </ul>
+        <canvas id="profile-canvas"></canvas>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -6,9 +6,9 @@ core/env_facts.py
 
 なぜ要るか
 ----------
-出所刻印（ステージ7）・診断パッケージ（ステージ9）・旧配置の残骸通知は、いずれも「いまこの
-環境で何が起きているか」という同じ土台を要る。**器を 3 つ作ると、同じ質問に
-3 つの答えが出かねない**（欠損時の扱い・座標の伏せ方がそれぞれ独自になる）ので、
+出所刻印（ステージ7）・診断パッケージ（ステージ9）は、どちらも「いまこの
+環境で何が起きているか」という同じ土台を要る。**器を別々に作ると、同じ質問に
+別々の答えが出かねない**（欠損時の扱い・座標の伏せ方がそれぞれ独自になる）ので、
 収集はここ 1 か所へ集め、使う側はこの dict を読むだけにする。
 
 ⚠️ **ここではまだ何も書き出さない**（ZIP を作る・帳票へ焼くのは呼び出し側の
@@ -32,6 +32,7 @@ import sys
 
 from core import config
 from core import dem_cache
+from core import runtime_env
 from core import version
 
 #: ログの座標を伏せる正規表現。`simulation.py` の 3 箇所が使う
@@ -110,7 +111,7 @@ def sanitized_config() -> dict[str, str]:
 def _system_dpi() -> "int | None":
     """システム全体の DPI（取れない環境・非 Windows では None）。
 
-    ウィンドウごとの実 DPI（`views/theme.py::window_dpi`）とは違い、**ウィンドウを
+    ウィンドウごとの実 DPI（旧画面の `window_dpi`＝4.0 で撤去）とは違い、**ウィンドウを
     持たずに**答えられる値だけを見る＝この層は tkinter を引かない
     （`tests/test_layers.py` が core の純度を検査する）。
     """
@@ -125,11 +126,16 @@ def _system_dpi() -> "int | None":
 
 
 def environment_info() -> dict:
-    """OS／frozen／DPI／プロキシ設定の有無。座標や個人情報は含まない。"""
+    """OS／frozen／配布形／DPI／プロキシ設定の有無。座標や個人情報は含まない。
+
+    `frozen` は PyInstaller の exe だけ・`packaging` は exe／embeddable／source の
+    3 値（I-144）。`frozen` は前からある鍵なので残す。
+    """
     return {
         "platform": sys.platform,
         "python_version": sys.version.split()[0],
         "frozen": bool(getattr(sys, "frozen", False)),
+        "packaging": runtime_env.packaging(),
         "portable": config.is_portable(),
         "dpi": _system_dpi(),
         "proxy_configured": bool(config.load_config().get("proxy_url", "").strip()),
@@ -139,7 +145,7 @@ def environment_info() -> dict:
 def collect() -> dict:
     """環境事実を 1 つにまとめて返す。
 
-    刻印（ステージ7）・診断パッケージ（ステージ9）・旧配置の残骸通知が共有する入口。
+    刻印（ステージ7）・診断パッケージ（ステージ9）が共有する入口。
     キーは版・設定（座標伏せ済み）・直近ログ（座標伏せ済み）・DEM キャッシュ統計・
     実行環境の 5 つ。
     """

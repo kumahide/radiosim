@@ -5,12 +5,12 @@ tests/test_layers.py
 
 層は 3 つで、依存は一方向:
 
-    views/  →  report/  →  core/
+    webui/  →  report/  →  core/
 
 - `core/`   … 土台（計算・データ・設定）。画面も描画ライブラリも知らない。
 - `report/` … 出力を作る層（実行エンジンと成果物の生成）。ヘッドレス。
-- `views/`  … 画面（tkinter）。
-- `main.py` … アプリの入口＝層ではない（起動して views を組み立てるだけ）。
+- `webui/`  … 画面（ローカルの HTTP と Edge・4.0 ステージ8）。入口は `webui/__main__.py`。
+  旧画面（`views/`・tkinter）と入口の `main.py` は 4.0 ステージ11a で撤去した。
 
 🔑 **これが「層をディレクトリにした」ことの中身**＝ディレクトリを作っただけでは
 規則にならない。以前の層の境界は手書きのリスト 3 本（カバレッジの `source`・
@@ -34,19 +34,18 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 
 # 下から順。数字が大きい層は小さい層に依存してよい（逆は不可）。
-_RANK = {"core": 0, "report": 1, "views": 2}
+_RANK = {"core": 0, "report": 1, "webui": 2}
 _LAYERS = tuple(_RANK)
 
 
 def _modules() -> dict[str, Path]:
-    """`core.models` → そのパス。入口（`main`）も含む（最上位として扱う）。"""
+    """`core.models` → そのパス（入口の `webui/__main__.py` は `webui.__main__`）。"""
     mods = {
         f"{layer}.{p.stem}": p
         for layer in _LAYERS
         for p in sorted((ROOT / layer).glob("*.py"))
         if p.stem != "__init__"
     }
-    mods["main"] = ROOT / "main.py"
     return mods
 
 
@@ -117,7 +116,7 @@ def _is_type_checking(test: ast.expr) -> bool:
 # ============================================================
 @pytest.mark.parametrize("module", sorted(_modules()))
 def test_dependencies_flow_one_way(module):
-    """`views/` → `report/` → `core/` の向きだけ。逆流は無いこと。
+    """`webui/` → `report/` → `core/` の向きだけ。逆流は無いこと。
 
     ⚠️ **遅延 import も型注釈用の import も対象**＝「実行時には引いていない」は
     層の言い訳にならない。下の層が上の層の**名前を知っている**時点で、その 2 つは
@@ -126,15 +125,13 @@ def test_dependencies_flow_one_way(module):
     """
     path = _modules()[module]
     layer = _layer_of(module)
-    if layer not in _RANK:                          # main.py は最上位＝何でも引ける
-        return
     upward = sorted(
         dep for dep in _all_imports(path)
         if _RANK[_layer_of(dep)] > _RANK[layer]
     )
     assert not upward, (
         f"{module} が上の層を引いている: {upward}。"
-        "依存は views → report → core の一方向で、2 つの層から使われるものは"
+        "依存は webui → report → core の一方向で、2 つの層から使われるものは"
         "「下」へ置く（`shared/` のような箱は作らない）。"
     )
 
@@ -145,8 +142,8 @@ def test_dependencies_flow_one_way(module):
 def test_no_import_time_cycles():
     """import した瞬間に閉じる循環が無いこと（＝起動時の ImportError を防ぐ）。
 
-    ⚠️ **層の中の相互参照そのものは禁じていない**＝`report/` には
-    `multihop` ↔ `report_multihop` のような対がある。片方が遅延 import なので
+    ⚠️ **層の中の相互参照そのものは禁じていない**＝相互参照の対は片方を遅延 import
+    （関数の中の import＝`report/multihop.py` の `report_common` など）にすれば
     import 時には閉じない。ここが検出するのは**閉じてしまった**場合だけ。
     """
     graph = {name: _import_time_imports(p) for name, p in _modules().items()}
@@ -205,29 +202,8 @@ def test_core_knows_nothing_about_screens_or_plots(path):
     bad = sorted(_external_roots(path) & set(_CORE_FORBIDDEN))
     assert not bad, (
         f"core/{path.name} が {bad} を引いている。"
-        "画面と作図は `report/`（成果物）か `views/`（画面）の仕事で、"
+        "画面と作図は `report/`（成果物）か `webui/`（画面）の仕事で、"
         "`core/` はそのどちらも知らないまま持ち出せる状態に保つ。"
-    )
-
-
-@pytest.mark.parametrize(
-    "path",
-    sorted(
-        p for p in (ROOT / "views").glob("*.py")
-        if p.stem != "map_adapter"
-    ) + sorted((ROOT / "report").glob("*.py")),
-    ids=lambda p: p.name,
-)
-def test_only_map_adapter_imports_tkintermapview(path):
-    """`tkintermapview` を引けるのは `views/map_adapter.py` だけ（3.3 ステージ2）。
-
-    地図ライブラリの差し替え可能性（防火扉）は、import の集約点が1つで
-    あることでしか保てない。他のファイルが直接 import すると、差し替え時に
-    このファイルも探して書き換える羽目になる。
-    """
-    assert "tkintermapview" not in _external_roots(path), (
-        f"{path.relative_to(ROOT)} が tkintermapview を直接 import している。"
-        "`views/map_adapter.py` 経由にすること（`MapWidget` / `MapPolygon`）。"
     )
 
 
@@ -248,7 +224,7 @@ def test_the_layers_are_not_empty():
 # `apps/<名前>/` は本体とは別のアプリ（1 本目は実測補助）。規則は 3 つ:
 #   - `apps/*` → `core/` は可
 #   - `apps/*` → 他の `apps/*` は不可（アプリ同士が結ばれると分けて取り出せない）
-#   - `apps/*` → `report/` `views/` は不可（あれは本体というアプリの中身）
+#   - `apps/*` → `report/` `webui/` は不可（あれは本体というアプリの中身）
 # ⇒ **将来リポジトリを分けるとき「ディレクトリの移動だけで済む」状態**を保つ。
 # 逆向き（`core/` が apps を知る）は上の ① が既に見ている（core は最下層）。
 _APPS_ALLOWED_LAYERS = {"core"}
@@ -302,13 +278,79 @@ def test_apps_import_core_only(module):
     )
     assert not forbidden, (
         f"{module} が {forbidden} を引いている。"
-        f"`apps/` から引けるのは `core/` だけ（`report/` `views/` は本体というアプリの"
+        f"`apps/` から引けるのは `core/` だけ（`report/` `webui/` は本体というアプリの"
         "中身で、共有したいものは `core/` へ下ろす）。"
     )
     assert not other_apps, (
         f"{module} が他のアプリを引いている: {other_apps}。"
         "アプリ同士は import しない（共有は `core/` 経由）。"
     )
+
+
+# ============================================================
+# ⑤公開のコードは上に載る非公開の層を知らない（オープンコア・4.0 ステージ8f）
+# ============================================================
+# 🔑 非公開リポジトリ `radiosim-pro` の包み `radiosim_pro` は、このリポジトリの `core`・
+# `report`・`webui` を読んで上に載る。逆向き（公開側が非公開の名前を知る）は禁じる＝
+# 公開側が非公開の層の名前を 1 つでも知ると、①Lite が Pro 無しで動く保証が消える
+# ②「Pro の機能は非公開側にだけコミットする」が名前の漏れから崩れる（MIT で取り返せない）。
+# ⚠️ 遅延 import・`importlib.import_module("…")`・`__import__("…")` も対象＝文字列で
+# 引いても名前を知っていることに変わりはない。
+_PRIVATE_ROOTS = frozenset({"radiosim_pro", "pro"})
+_PUBLIC_CODE_DIRS = ("core", "report", "webui", "apps", "buildtools")
+
+
+def _public_code() -> list[Path]:
+    files: list[Path] = []
+    for d in _PUBLIC_CODE_DIRS:
+        files += sorted((ROOT / d).rglob("*.py"))
+    return files
+
+
+def _named_roots(path: Path) -> set[str]:
+    """import 文と、文字列で引く呼び出し（`import_module`・`__import__`）の最上位の名前。"""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    roots: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            roots |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            roots.add(node.module.split(".")[0])
+        elif isinstance(node, ast.Call) and node.args:
+            fn = node.func
+            name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
+            arg = node.args[0]
+            if name in ("import_module", "__import__") and isinstance(arg, ast.Constant) \
+                    and isinstance(arg.value, str):
+                roots.add(arg.value.split(".")[0])
+    return roots
+
+
+@pytest.mark.parametrize("path", _public_code(), ids=lambda p: str(p.relative_to(ROOT)))
+def test_public_code_does_not_know_the_private_layer(path):
+    bad = sorted(_named_roots(path) & _PRIVATE_ROOTS)
+    assert not bad, (
+        f"{path.relative_to(ROOT)} が非公開の層 {bad} を引いている。"
+        "公開側は上に載る層を知らない＝Pro が足すものは Pro の側から公開側の口へ渡す"
+        "（公開側に要る口は、名前を知らない形〔引数・登録〕で作る）。"
+    )
+
+
+def test_private_layer_is_not_committed_here():
+    """非公開の包みのフォルダがこのリポジトリに無いこと（Pro のコードは非公開側にだけ）。"""
+    found = sorted(str(p.relative_to(ROOT)) for name in _PRIVATE_ROOTS
+                   for p in [ROOT / name] if p.exists())
+    assert not found, (
+        f"{found} がこのリポジトリにある。Pro のコードは非公開リポジトリ radiosim-pro にだけ"
+        "コミットする（公開リポジトリに入れたコードは MIT で取り返せない）。"
+    )
+
+
+def test_the_private_guard_sees_the_screens():
+    """⑤の対象が空でないこと＝新しい画面と土台の入口を必ず見ている（壊れ方①への備え）。"""
+    seen = {str(p.relative_to(ROOT)).replace("\\", "/") for p in _public_code()}
+    assert {"webui/__main__.py", "core/version.py",
+            "buildtools/build_link.py"} <= seen
 
 
 def test_the_apps_guard_is_not_empty():

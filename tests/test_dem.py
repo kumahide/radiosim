@@ -9,6 +9,8 @@ import io
 import json
 import math
 import os
+import sys
+import types
 import unittest.mock as mock
 
 import numpy as np
@@ -291,6 +293,77 @@ class TestLastSourceTile:
         dem._tile_cache.clear()
         assert dem.get_elevation(self._LAT, self._LON) == 0.0   # 全レイヤ 404 相当
         assert dem.last_source_tile() is None
+
+
+# ============================================================
+# last_elevation_status（I-247＝`0.0` の 3 つの事情と通信の失敗を標本ごとに分ける）
+# ============================================================
+class TestElevationStatus:
+
+    _LAT, _LON = 10.0, 20.0
+    _VALID = (0, 39, 16)             # 有効な標高（!= 0.0）になる画素
+
+    @pytest.fixture(autouse=True)
+    def clear_tile_cache(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(dem, "CACHE_DIR", str(tmp_path))
+        dem._tile_cache.clear()
+        dem._failed_tiles.clear()
+        yield
+        dem._tile_cache.clear()
+        dem._failed_tiles.clear()
+
+    def _tiles(self, monkeypatch, per_layer):
+        """層ごとに 'value'／'invalid'（無効値の画素）／'absent'（404）／'fail'（通信の失敗）。"""
+        def fake(layer_id, *_a):
+            kind = per_layer[[l for l, _z in dem.DEM_LAYERS].index(layer_id)]
+            if kind == "value":
+                return np.full((256, 256, 3), self._VALID, dtype=np.uint8)
+            if kind == "invalid":
+                return np.full((256, 256, 3), dem_sources.GSI_DEM.invalid_rgb,
+                               dtype=np.uint8)
+            if kind == "fail":
+                dem._network_trouble.flag = True
+            return None
+        monkeypatch.setattr(dem, "_fetch_tile", fake)
+
+    @pytest.mark.parametrize("per_layer, status", [
+        (("value", "absent", "absent"), dem.ElevStatus.VALUE),
+        (("fail", "absent", "value"), dem.ElevStatus.VALUE),
+        (("absent", "absent", "absent"), dem.ElevStatus.NO_TILE),
+        (("absent", "invalid", "absent"), dem.ElevStatus.INVALID_PIXEL),
+        (("invalid", "invalid", "invalid"), dem.ElevStatus.INVALID_PIXEL),
+        (("fail", "absent", "absent"), dem.ElevStatus.FETCH_FAILED),
+        (("fail", "invalid", "absent"), dem.ElevStatus.FETCH_FAILED),
+    ])
+    def test_status_follows_the_invariant(self, monkeypatch, per_layer, status):
+        """🔑 不変条件＝FETCH_FAILED ⟺ `nan` ⟺ `network_failed()`／NO_TILE・INVALID_PIXEL
+        ⟺ `0.0`／VALUE ⟺ それ以外（`ElevStatus` の docstring）。"""
+        self._tiles(monkeypatch, per_layer)
+        for bilinear in (False, True):
+            dem._tile_cache.clear()
+            elev = dem.get_elevation(self._LAT, self._LON, bilinear=bilinear)
+            got = dem.last_elevation_status()
+            assert got == status, (per_layer, bilinear, got)
+            assert (got == dem.ElevStatus.FETCH_FAILED) == math.isnan(elev) \
+                == dem.network_failed()
+            assert (got in (dem.ElevStatus.NO_TILE, dem.ElevStatus.INVALID_PIXEL)) \
+                == (elev == 0.0)
+
+    def test_unexpected_exception_is_fetch_failed(self, monkeypatch):
+        def boom(*_a):
+            raise RuntimeError("decode")
+        monkeypatch.setattr(dem, "_fetch_tile", boom)
+        assert math.isnan(dem.get_elevation(self._LAT, self._LON))
+        assert dem.last_elevation_status() == dem.ElevStatus.FETCH_FAILED
+
+    def test_does_not_carry_over_the_previous_sample(self, monkeypatch):
+        self._tiles(monkeypatch, ("value", "value", "value"))
+        dem.get_elevation(self._LAT, self._LON)
+        assert dem.last_elevation_status() == dem.ElevStatus.VALUE
+        self._tiles(monkeypatch, ("absent", "absent", "absent"))
+        dem._tile_cache.clear()
+        dem.get_elevation(self._LAT, self._LON)
+        assert dem.last_elevation_status() == dem.ElevStatus.NO_TILE
 
 
 # ============================================================
@@ -943,6 +1016,65 @@ class TestFailedTileNegativeCache:
         assert math.isnan(dem.get_elevation(34.5429, 132.4118))
         assert dem.network_failed(), "想定外の例外で不変条件が壊れている"
 
+    # ── 通信が答えたか（B-370 ②）＝キャッシュから読めた値と分ける ──────
+    def test_a_fetched_tile_is_reported_as_answered(self, monkeypatch):
+        """通信で 200 を得て値を返したら `network_answered()` が真。"""
+        self._mock_session(monkeypatch, lambda *a, **k: self._png_200())
+        assert dem.get_elevation(34.5429, 132.4118) == pytest.approx(100.0, abs=0.1)
+        assert dem.network_answered(), "通信で取った値をキャッシュ由来と取り違えている"
+
+    def test_a_404_is_an_answer(self, monkeypatch):
+        """404（海上・域外）も相手が答えた＝外へ出られている。"""
+        self._mock_session(monkeypatch, lambda *a, **k: self._status(404))
+        assert dem.get_elevation(34.5429, 132.4118) == pytest.approx(0.0)
+        assert dem.network_answered(), "404 を「通信が届いていない」と取り違えている"
+
+    def test_a_network_failure_is_not_an_answer(self, monkeypatch):
+        """通信の失敗（例外）では立たない。"""
+        self._mock_session(
+            monkeypatch,
+            lambda *a, **k: (_ for _ in ()).throw(requests.RequestException("timeout")),
+        )
+        assert math.isnan(dem.get_elevation(34.5429, 132.4118))
+        assert not dem.network_answered()
+
+    def test_a_value_from_the_memory_cache_is_not_an_answer(self, monkeypatch):
+        """2 回目（メモリの写しから読む）は通信していない＝立たない。"""
+        fake = self._mock_session(monkeypatch, lambda *a, **k: self._png_200())
+        dem.get_elevation(34.5429, 132.4118)
+        calls = fake.get.call_count
+        assert dem.get_elevation(34.5429, 132.4118) == pytest.approx(100.0, abs=0.1)
+        assert fake.get.call_count == calls, "前提が崩れた＝2 回目も通信している"
+        assert not dem.network_answered(), "キャッシュから読めた値を通信の答えに数えている"
+
+    def test_a_value_from_the_disk_cache_is_not_an_answer(self, monkeypatch):
+        """ディスクのタイルから読んだ値も通信していない＝立たない。"""
+        fake = self._mock_session(monkeypatch, lambda *a, **k: self._png_200())
+        dem.get_elevation(34.5429, 132.4118)
+        dem._tile_cache.clear()           # メモリの写しだけ落とす＝ディスクは残る
+        calls = fake.get.call_count
+        assert dem.get_elevation(34.5429, 132.4118) == pytest.approx(100.0, abs=0.1)
+        assert fake.get.call_count == calls, "前提が崩れた＝ディスクから読まずに通信している"
+        assert not dem.network_answered(), "ディスクから読めた値を通信の答えに数えている"
+
+    def test_a_cached_value_after_a_failed_layer_is_not_an_answer(self, monkeypatch):
+        """先の層が通信に失敗し、後の層をキャッシュから読めても、通信は答えていない。
+
+        オフラインで粗い層だけキャッシュ済みの地域＝値は正しいが、外へ出られて
+        いる証拠にはならない（打ち切りの数え方を戻さない）。
+        """
+        def get_impl(*a, **k):
+            raise requests.RequestException("timeout")
+
+        self._mock_session(monkeypatch, get_impl)
+        last_layer, last_zoom = dem_sources.GSI_DEM.layers[-1]
+        xt, yt, _px, _py = dem._tile_coords(34.5429, 132.4118, last_zoom)
+        dem._tile_cache[(dem_sources.GSI_DEM.source_id, last_layer, xt, yt)] = (
+            np.full((256, 256, 3), (0, 39, 16), dtype=np.uint8))
+        assert dem.get_elevation(34.5429, 132.4118) == pytest.approx(100.0, abs=0.1)
+        assert not dem.network_failed()
+        assert not dem.network_answered(), "失敗した通信を「答えた」に数えている"
+
 
 # ============================================================
 # プロキシ / セッション管理
@@ -978,6 +1110,16 @@ class TestProxy:
         s1 = dem._get_session()
         s2 = dem._get_session()
         assert s1 is s2
+
+    def test_truststore_goes_in_before_the_first_session(self, monkeypatch):
+        """I-232＝起動では truststore を入れず、セッションを作る直前に入れる（社内のプロキシの証明書）。"""
+        seen = []
+        fake = types.ModuleType("truststore")
+        fake.inject_into_ssl = lambda: seen.append(dem._http_session)  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "truststore", fake)
+        dem.set_proxy("")
+        dem._get_session()
+        assert seen == [None]                              # 作る前に 1 度だけ
 
     def teardown_method(self):
         """各テスト後にセッションをリセットしてテスト間干渉を防ぐ。"""
@@ -2964,3 +3106,57 @@ class TestCoverageScanWithCoarseSourceZoom:
         assert dem_cache._base_zoom(dem_sources.GSI_DEM) == 14
         assert dem_cache._base_zoom(None) == 14
         assert dem_cache._base_zoom(self.COARSE) == 12
+
+
+# ============================================================
+# 新しい画面の地図の口（4.0 ステージ8b）＝`basemap_tile_png` の 4 語
+# ============================================================
+class TestBasemapTilePng:
+    """`cache`／`fetched`／`absent`／`failed` を取り違えないこと。
+
+    🔑 404（そこに永久に無い）と通信の失敗を混ぜない＝混ぜると、オフラインの地図が
+    「何も無い場所」の顔で黙る（`_network_trouble` の註と同じ形の誤り）。
+    """
+
+    @pytest.fixture(autouse=True)
+    def _cache_dir(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(dem, "CACHE_DIR", str(tmp_path))
+
+    def _png(self) -> bytes:
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (2, 2), (1, 2, 3)).save(buf, format="PNG")
+        return buf.getvalue()
+
+    def test_outside_the_world_is_absent_without_fetching(self, monkeypatch):
+        monkeypatch.setattr(dem, "_fetch_tile", lambda *a, **k: pytest.fail("取得した"))
+        assert dem.basemap_tile_png("pale", 3, 8, 0) == ("absent", None)
+        assert dem.basemap_tile_png("pale", 3, 0, -1) == ("absent", None)
+
+    def test_cached_png_is_read_without_fetching(self, monkeypatch):
+        monkeypatch.setattr(dem, "_fetch_tile", lambda *a, **k: pytest.fail("取得した"))
+        subdir, path = dem._basemap_tile_path(dem._resolve_basemap_source("pale"), 5, 3, 4)
+        os.makedirs(subdir)
+        with open(path, "wb") as f:
+            f.write(self._png())
+        assert dem.basemap_tile_png("pale", 5, 3, 4) == ("cache", self._png())
+
+    def test_fetched_png_is_returned_as_written(self, monkeypatch):
+        def fake(_layer, _z, _x, _y, subdir, path, _src):
+            os.makedirs(subdir, exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(self._png())
+            return np.zeros((2, 2, 3), dtype=np.uint8)
+        monkeypatch.setattr(dem, "_fetch_tile", fake)
+        assert dem.basemap_tile_png("pale", 5, 3, 4) == ("fetched", self._png())
+
+    def test_404_is_absent_and_network_failure_is_failed(self, monkeypatch):
+        dem._network_trouble.flag = True          # 前の呼び出しの残り＝下ろしてから呼ぶこと
+        monkeypatch.setattr(dem, "_fetch_tile", lambda *a, **k: None)
+        assert dem.basemap_tile_png("pale", 5, 3, 4) == ("absent", None)
+
+        def fail(*_a, **_k):
+            dem._network_trouble.flag = True
+            return None
+        monkeypatch.setattr(dem, "_fetch_tile", fail)
+        assert dem.basemap_tile_png("pale", 5, 3, 4) == ("failed", None)

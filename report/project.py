@@ -22,7 +22,7 @@ CSV（`core.batch_csv_schema.CSV_COLUMNS`）は**人が Excel で編集する外
 `"34.5, 132.4"` の 1 セルに詰める。JSON でその形を真似ると**座標文字列の
 パースが 2 か所に増える**＝範囲・パースの出所が二重になる（B-016/B-018 と
 同型）。`.rsproj` は**アプリ内部の型の写し**にして、CSV 往復は従来どおり
-`batch.parse_csv` / `export_csv` が別に担う。
+CSV の読み書き（新しい画面の `webui/sheets.py`・Pro の `batch.parse_csv` / `export_csv`）が別に担う。
 
 セクションが無い（`None`）ことの意味
 ----------------------------
@@ -46,6 +46,7 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from core import calc_profile
 from core import config
 from core import i18n
 from core import version
@@ -62,8 +63,12 @@ from report import multihop as mh
 #   - 自分より**新しい**版 → 拒否する（新しいファイルを古いアプリで黙って壊さない）
 #   - 未知キー → 無視
 #   - 欠損キー → 既定値 / None
+#
+# 版 2（4.0 ステージ3）＝`calc_profile` を足した。🔴 **足すだけでも版を上げる**＝版 1 の
+# 読み手（3.9.x）は未知キーを無視するので、開いて保存すると `calc_profile` が消え、
+# 次に開いたときプロファイルの無いファイルとして v1 に落ちる＝方式が黙って変わる。
 # ============================================================
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 FILE_EXT = ".rsproj"
 
 # 条件探索のフェーズ（**閉じた集合**）。`ScenarioSpec.mode` の許可値の単一ソース。
@@ -82,7 +87,7 @@ class ScenarioSpec:
     """条件探索の条件セット（**画面の文字列のまま**持つ）。
 
     値を保存時に数値へ変換しない理由＝条件探索のウィンドウが「値は文字列で持ち、実行時に
-    変換する」流儀（`views/scenario.py` の `_COMPARE_FIELDS`）だから。保存の瞬間に
+    変換する」流儀（旧画面の `views/scenario.py` の `_COMPARE_FIELDS` から続く）だから。保存の瞬間に
     パースを走らせると、**入力途中の値を保存できない**（保存はいつでも通るべき）。
     値域の検証は実行時に `scenario.Condition` が 1 か所で担う。
     """
@@ -102,6 +107,10 @@ class ProjectDoc:
     # 刻印（**読込の判定には使わない**＝どの版が書いたかの記録だけ）。
     app_version: str = ""
     saved_at:    str = ""
+    # 計算の方式（判断点 ⑨）。⚠️ **入力でも刻印でもない**＝`params` に入れない（設定へ残ると
+    # 次の起動の既定に化ける）・保存で上書きしない（保存し直しても v1 のまま）。
+    # 新しいプロジェクトは今の既定、ファイルに無ければ `LEGACY_PROFILE`（`_DOC_FIELDS`）。
+    calc_profile: str = field(default_factory=lambda: calc_profile.DEFAULT_PROFILE)
 
 
 # ============================================================
@@ -356,6 +365,7 @@ _DOC_FIELDS = (
     Field("params",      STR_MAP),
     Field("app_version", TEXT),
     Field("saved_at",    TEXT),
+    Field("calc_profile", ENUM, calc_profile.LEGACY_PROFILE, calc_profile.PROFILES),
 )
 
 # バッチ行＝`batch.PathRow` の写し（キー名は属性名と一致させる＝`PathRow(**…)`）
@@ -439,6 +449,7 @@ def to_dict(doc: ProjectDoc) -> dict:
         "schema_version": SCHEMA_VERSION,
         "app_version":    doc.app_version or version.APP_VERSION,
         "saved_at":       doc.saved_at or datetime.now().isoformat(timespec="seconds"),
+        "calc_profile":   doc.calc_profile,
         "meta":           _str_map(doc.meta),
         # ⚠️ 書く側でも sim キーだけに絞る＝app キーが混ざったファイルを作らない。
         "params":         config.select_sim(_str_map(doc.params)),
@@ -519,6 +530,7 @@ def from_dict(data: dict) -> ProjectDoc:
         params      = config.select_sim(head["params"]),
         app_version = head["app_version"],
         saved_at    = head["saved_at"],
+        calc_profile = head["calc_profile"],
     )
 
     b = _section(data, "batch")
@@ -543,7 +555,7 @@ def from_dict(data: dict) -> ProjectDoc:
                          for rf in raw["hop_rf"]],
             # 欠損＝鎖（`.rsproj` の「欠損は既定値」）。
             # ⚠️ **宣言済みの値だけ**（未知は破損）。⇒ 読めた値は**ウィンドウが保持し**
-            # （`views/multihop.py` の `_topology`）、実行してよいかは
+            # （当時は旧画面の `views/multihop.py` の `_topology`）、実行してよいかは
             # `multihop.require_runnable` が DEM を引く前に決める。
             # 🔴 **3 つが揃って初めて安全**（2026-08-04・Codex 7 巡目）＝読む側だけ
             # 直しても、ウィンドウが値を落とせば**星の地点を鎖として計算し**、保存で

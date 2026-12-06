@@ -1,12 +1,11 @@
-# RadioSim Pro 3.9.1
+# RadioSim Link 1.0
 
-![RadioSim Pro](../logo.png)
+![RadioSim Link](../webui/static/brand.svg)
 
-> **Intended reader**: users of the **Windows binary (`RadioSimPro.exe`)**. This is also the document that Help → Open Documentation shows inside the app.
+> **Intended reader**: users who run **RadioSim Link from a distribution (installer or ZIP)**. This is also the document that Open Documentation in the app's Settings panel shows.
 > To run it from source or work on the code, see [developer_en.md](developer_en.md).
 
-> 📣 **Development of RadioSim Pro ends with 3.9.1. Its successor is a separate app, "RadioSim Link".** The changes planned after 3.x (the `REVIEW` verdict and the rest of this manual's "Advance notice") arrive in Link 1.0 instead of a 4.0. Until Link 1.0 is officially released, 3.9.x receives fixes for critical bugs only.
-> - **Project files (`.rsproj`) saved by 3.x open in Link 1.0** (→ [Project Files (.rsproj)](#project-files-rsproj)).
+> 📣 **RadioSim Link is the successor to RadioSim Pro 3.x.** Project files (`.rsproj`) saved by 3.x open in Link 1.0. When you open one, it is calculated the same way as in 3.9.x (→ [Project Files (.rsproj)](#project-files-rsproj)).
 
 A desktop simulator for screening radio link propagation characteristics before field surveys.
 Automatically retrieves DEM (Digital Elevation Model) data from the Geospatial Information Authority of Japan (GSI) and visualizes terrain profiles, diffraction loss, vegetation attenuation, and link budgets in real time.
@@ -18,9 +17,9 @@ Automatically retrieves DEM (Digital Elevation Model) data from the Geospatial I
 1. [Overview](#overview)
 2. [Requirements](#requirements)
 3. [Installation &amp; Launch](#installation--launch)
-4. [Menus](#menus)
+4. [The Settings panel](#the-settings-panel)
 5. [Map](#map)
-6. [Usage — Single Mode](#usage--single-mode)
+6. [The Shared Parts of the Screen (Left Column, Top Bar, Profile)](#the-shared-parts-of-the-screen-left-column-top-bar-profile)
 7. [Usage — Multiple Paths](#usage--multiple-paths)
 8. [Usage — Condition Explorer](#usage--condition-explorer-compare--sweep)
 9. [Usage — Relay Path](#usage--relay-path)
@@ -28,7 +27,7 @@ Automatically retrieves DEM (Digital Elevation Model) data from the Geospatial I
 11. [Input Parameters](#input-parameters)
 12. [Calculation Models](#calculation-models)
 13. [DEM Retrieval Logic](#dem-retrieval-logic)
-14. [Save Package](#save-package)
+14. [Saving — where and what](#saving--where-and-what)
 15. [Uninstall](#uninstall)
 16. [Known Limitations](#known-limitations)
 17. [Reporting Bugs](#reporting-bugs)
@@ -38,23 +37,24 @@ Automatically retrieves DEM (Digital Elevation Model) data from the Geospatial I
 
 ## Overview
 
-RadioSim Pro is a tool designed specifically for **pre-survey screening** in radio link design.
+RadioSim Link is a tool designed specifically for **pre-survey screening** in radio link design.
 Enter the coordinates, antenna heights, and radio settings for the TX (transmitter) and RX (receiver) stations, and the tool automatically retrieves GSI elevation data, draws a terrain cross-section, and determines link budget viability within seconds.
 
 ### Key Features
 
-#### Workflows — four, by what you want to find out
+#### Workflows — three, by what you want to find out
+
+Switch between them with the tabs at the top of the right column.
 
 | Workflow | What it answers |
 | --- | --- |
-| **Single Mode** | Does this one link close? Watch the terrain profile while you move antenna heights and rain rate on the spot |
-| **Multiple Paths** | Many links at once, with CSV in and out |
-| **Condition Explorer (compare / sweep)** | **Digs into one path.** Line up results under different conditions (base + up to 5), or sweep one axis over N points to see where the link starts to close — chart plus table. Terrain is fetched once |
+| **Multiple Paths** | Do one or many links close? At startup the table already holds one default path, so a single link is checked on that row. Change an input and the verdict and the profile change on the spot. CSV in and out |
+| **Condition Explorer (compare / sweep)** | **Digs into one path.** Line up results under different conditions in a table (base + up to 5), or sweep one axis over N points and see in the table where the link starts to close. Terrain is fetched once |
 | **Relay Path** | Bridges a link that will not close directly. Up to 7 relay points, a link budget per section, and **the overall verdict decided by the tightest section** (regenerative relay — each relay receives and transmits again) |
 
 #### Map
 
-- **Map** (4 modes): pick coordinates by clicking the map / continuously add paths from the map into Multiple Paths / place waypoints for a relay route / visualize, prefetch, and delete DEM cache
+- **Map**: one, at the top of the right column. Drag the endpoint pins (T and R) to enter coordinates, switch the background map at its top right, and hover over the profile to see that spot on the map
 
 #### Calculation models
 
@@ -65,30 +65,29 @@ Enter the coordinates, antenna heights, and radio settings for the TX (transmitt
 - Environmental loss (4 categories: Urban / Suburban / Rural / LoS)
 - Rain attenuation (ITU-R P.838-3) and gaseous attenuation (ITU-R P.676-13 Annex 2)
 
-#### Output and reports
+#### Output
 
-- **A4 reports (v2)**: per-path / summary rendered in a print-ready A4 portrait frame (**the per-path report always fits one page**; the summary ledger flows onto a second page once it has enough rows). Export to PDF straight from the browser with Ctrl+P (no extra software). Self-identifying header/footer carrying the project name, timestamp, and ID
-- **Antenna initial aim (AZ/EL)**: true azimuth and elevation to point at the far end, shown for both ends in per-path reports (initial values; do the final tuning on-site by maximizing RSSI)
-- **Automatic path map** in HTML reports (TX/RX, path, and distance overlaid on a map)
-- **All-paths overview map** in the summary report (color-coded by verdict)
-- **Print the whole batch at once**: `report_all.html` concatenates the summary and every path into one document — a single Ctrl+P produces the PDF for all pages
-- Save results as a package (PNG / CSV / JSON / HTML / KML)
+- Results CSV of the workspaces (Multiple Paths, Condition Explorer, Relay Path) and KML (Multiple Paths: every row, and the row selected in the table)
+- Images of the map and the profile (PNG)
+- No results folder is created. Each artifact is saved, one at a time, where you choose (→ [Saving — where and what](#saving--where-and-what))
+- Link has no A4 reports (print-ready reports are a RadioSim Pro feature)
 
 #### Reusing your input
 
-- **Project files (`.rsproj`)**: bundle coordinates, all parameters, project info, batch rows, explorer conditions and the relay path into **one file** and pick the work up later
-- **Project info (name + free note)**: entered in the launcher and inherited by both Single and Multiple Paths reports
+- **Project files (`.rsproj`)**: bundle coordinates, all parameters, Multiple Paths rows, Condition Explorer conditions and the relay path into **one file** and pick the work up later
+- **Project info (name + free note)**: there are no fields for it on screen. The project info of an `.rsproj` you open is carried over when you save it again
 
 #### Interface
 
-- Real-time antenna height and rain rate sliders in the graph window
+- The verdict band (the verdict word, details and the range over varied assumptions) and the Link Budget table in the left column (for the row selected in the table)
+- The profile. Hover over it to see that spot on the map
 - Switchable coordinate notation (Decimal Degrees / Degrees Minutes Seconds)
-- Japanese / English UI — switchable from the menu bar
+- Japanese / English UI
 - System-aware dark mode (Light / Dark / System auto)
 
 ### Accuracy Statement
 
-The horizontal resolution of the built-in GSI DEM is 5–10 m, giving a practical accuracy of **±5–15 dB** for diffraction loss. ⚠️ **That range does not cover paths where several obstacles overlap** — the combined loss has not been checked against measurements or a reference implementation (described below).
+The horizontal resolution of the built-in GSI DEM is 5–10 m. The calculations are not calibrated against measurements, so no error range ("±N dB") is claimed for diffraction loss. Where varying the assumptions (vegetation height, environment class, diffraction method and so on) flips the verdict, the verdict reads `REVIEW` (a site check is recommended) — that shows how much the result depends on the assumptions, not an error range. ⚠️ **Terrain resolution and DEM elevation error are not varied.** The combined loss of several overlapping obstacles has not been checked against measurements or a reference implementation either (described below).
 This tool is intended solely for screening purposes — determining whether a field survey is necessary — and must not be used as the basis for final link design decisions.
 
 ---
@@ -106,30 +105,28 @@ This tool is intended solely for screening purposes — determining whether a fi
 
 ## Installation & Launch
 
-There are two distribution forms. Both are Windows binaries with identical features.
+There are two distribution forms, with identical features.
 
 ### Installer (recommended)
 
-1. Download `RadioSimPro-Setup-<version>.exe` from [Releases](https://github.com/kumahide/radiosim/releases) and run it.
+1. Download `RadioSimLink-Setup-<version>.exe` from [Releases](https://github.com/kumahide/radiosim/releases) and run it.
 2. Administrator rights are not required (by default it installs into your own user profile). Follow the prompts to finish.
-3. Launch `RadioSimPro` from the Start menu.
+3. Launch `RadioSim Link` from the Start menu.
 
-The installer build stores **settings, cache, logs, and results in OS-standard locations** (table below). It never writes anything into the install folder beyond the files placed there at install time (nothing is added while the app runs), so installing under a write-protected location (e.g. under `Program Files`) works fine. [Adding your own UI language](#adding-your-own-ui-language) uses one of these same locations (the "added UI language files" row below), so it carries the same guarantee.
+The installer build stores **settings, cache and logs in OS-standard locations** (table below). It never writes anything into the install folder beyond the files placed there at install time (nothing is added while the app runs), so installing under a write-protected location (e.g. under `Program Files`) works fine. [Adding your own UI language](#adding-your-own-ui-language) uses one of these same locations (the "added UI language files" row below), so it carries the same guarantee.
 
 | Contents                                        | Location                     |
 | ------------------------------------------------ | ----------------------------- |
-| UI settings and last-used input values (`radiosim_conf.json`) | `%APPDATA%\RadioSim\`        |
-| DEM tile disk cache, logs                        | `%LOCALAPPDATA%\RadioSim\`   |
-| Saved-package output (`results/`)                | `Documents\RadioSim\` (not a hidden folder, since you open it yourself) |
-| Added UI language files (`lang\<language-code>.json`) | `%APPDATA%\RadioSim\lang\` |
-
-> If you are upgrading from the old layout (`radiosim_conf.json` / `results/` next to the exe), those are **copied** to the new locations on first launch (the old files are left in place; the DEM cache is not migrated since it can be regenerated). As long as the old copies remain, a dialog naming their location appears on every launch. Once you've confirmed the new location has everything you need, delete the old ones manually (the dialog stops once they're gone).
+| UI settings (`radiosim_conf.json`) and the user-extension source files | `%APPDATA%\RadioSim\Link\`        |
+| Logs and working data of the window              | `%LOCALAPPDATA%\RadioSim\Link\`   |
+| Terrain and background map disk cache            | `%LOCALAPPDATA%\RadioSim\terrain_cache\` (shared with RadioSim Pro 3.9) |
+| Added UI language files (`lang\<language-code>.json`) | `%APPDATA%\RadioSim\Link\lang\` |
 
 ### Installing a different version over an existing one
 
-The installer build is **one per PC**. Running another version's installer on a PC that already has RadioSim **replaces** the contents of the same folder as before (no folder-selection page is shown). Settings, the terrain cache and saved results live in the locations in the table above, so they carry over as they are.
+The installer build is **one per PC**. Running another version's installer on a PC that already has it **replaces** the contents of the same folder as before (no folder-selection page is shown). Settings and the terrain cache live in the locations in the table above, so they carry over as they are.
 
-From 3.7 on, the installer compares against the installed version and tells you:
+The installer compares against the installed version and tells you (the version numbers in the examples are from 3.x):
 
 | Case | What you see |
 | --- | --- |
@@ -141,10 +138,8 @@ Going back to an older version means:
 
 - Project files saved with the newer version may not open in the older one, or may lose the items the newer version added.
 - Settings added in the newer version go back to their defaults once the older version saves its settings (installing the newer version again does not bring the old values back).
-- The terrain cache and saved results can be used as they are.
+- The terrain cache can be used as it is.
 
-> ⚠️ The confirmation comes from **the installer you are about to run**. Installers from 3.6 and earlier do not compare versions, so running one of them on a PC with 3.7 or later replaces it without asking.
->
 > For an unattended install (run with `/VERYSILENT` or similar), replacing with an older version is cancelled without a prompt (exit code 1). To go ahead anyway, add `/ALLOWDOWNGRADE`.
 
 To use several versions side by side, use the [Portable build (ZIP)](#portable-build-zip) instead of the installer.
@@ -178,26 +173,67 @@ This is **not SmartScreen — it is Windows refusing to run the file at all**. U
 
 ### Portable build (ZIP)
 
-1. Extract the distribution ZIP file (`RadioSimPro-<version>.zip`) to any folder.
+1. Extract the distribution ZIP file (`RadioSimLink-<version>.zip`) to any folder.
 2. Place the extracted folder wherever you like. The app can be moved freely.
 
-> **Note**: Do not modify the folder structure. `RadioSimPro.exe` cannot run as a standalone file.
+> **Note**: Do not modify the folder structure. Launch it with the bundled `RadioSimLink.cmd` (the Python inside runs the app, so files taken out of the folder will not run).
 
-The portable build ships with a `portable.txt` marker next to the exe, so settings, cache, logs, and results are all created **inside that same folder** (`terrain_cache/`, `results/`, `radiosim_conf.json`). This suits carrying the app on a USB drive.
+The portable build ships with a `portable.txt` marker, so settings, cache and logs are all created **inside the extracted folder** (`terrain_cache/`, `radiosim_conf.json` and so on). This suits carrying the app on a USB drive.
 
-**To use several versions side by side** (to compare results between versions, or to try a new version while your work stays on the current one), **extract each version's ZIP into its own folder**. Settings, cache, logs and results are then separate per folder, so the versions do not interfere with each other. The same holds when you run a portable copy alongside the installer build.
+**To use several versions side by side** (to compare results between versions, or to try a new version while your work stays on the current one), **extract each version's ZIP into its own folder**. Settings, cache and logs are then separate per folder, so the versions do not interfere with each other. The same holds when you run a portable copy alongside the installer build.
 
-> The installer build cannot hold several versions at once. Even with separate install folders, every version would share the same locations for settings, cache and saved results (the table above): an older version would read settings written by a newer one, and uninstalling would remove data they all share.
+> The installer build cannot hold several versions at once. Even with separate install folders, every version would share the same locations for settings and cache (the table above): an older version would read settings written by a newer one, and uninstalling would remove data they all share.
 
 ### Launch
 
-Launch the installer build from the Start menu, or double-click `RadioSimPro.exe` for the portable build.
+Launch the installer build from `RadioSim Link` in the Start menu, or double-click `RadioSimLink.cmd` for the portable build. The screen opens in Microsoft Edge's app mode.
 
 ---
 
-## Menus
+## The Settings panel
 
-The menu bar has three menus — **File / Settings / Help**. Every item is listed below.
+There is no menu bar. Click the **Settings button (gear)** at the right end of the top bar to open a small panel; the settings, file and help items all live there. Every item is listed below.
+
+```
+┌ Settings
+├ Display
+│ Language            [English                 ▼]
+│                     [Export Translation Template...]
+│ Theme               [System                  ▼]
+│ Coordinate Display  [Decimal Degrees (DD)    ▼]
+├ Network
+│ Proxy URL           [                         ]
+│                     Leave blank to use system proxy settings.
+│                     ☐ Check for Updates at Startup
+│                     ☐ Include Pre-releases
+├ File
+│ [Load Parameters...] [Load App Settings...]
+│ [Delete All Cache...]
+├ Help
+│ [Open Documentation] [Save Diagnostic Package...]
+│ [Check for Updates...] [About]
+│ (one line for the result or the error)
+└ [OK]
+```
+
+- **Each change is saved as soon as you make it** (to `radiosim_conf.json`, so it persists across restarts). **OK** only closes the panel.
+- The result of a button ("Saved …" and the like) and the reason for a failure appear in one line at the bottom of the panel.
+- **The basemap** (Pale map / Aerial photo, plus your own) is not in the panel but in the **box at the top right of the map**. A change is saved at once and also changes the background of the map PNG you save → [Adding a Background Map Source](#adding-a-background-map-source-user-extension).
+- **Opening and saving a project** is not in the panel but at the top of the right column (to the right of the workspace switch: **Open Project...** / **Save Project As...**) → [Project Files (.rsproj)](#project-files-rsproj).
+
+### Settings
+
+| Item               | Options                          | Description                                                        |
+| ------------------ | -------------------------------- | -------------------------------------------------------------------- |
+| Language           | English / 日本語 (plus your own) | Screen language. Picking one reloads the screen, which switches at once → [Adding your own UI language](#adding-your-own-ui-language) |
+| Export Translation Template... | —                    | Writes `_template.json` for a new translation into the language folder and opens that folder → [Adding your own UI language](#adding-your-own-ui-language) |
+| Theme              | System / Light / Dark            | Light or dark screen. "System" follows the Windows setting           |
+| Coordinate Display | Decimal Degrees (DD) / Degrees Minutes Seconds (DMS) | How coordinates are **displayed** → see the note below |
+| Proxy URL          | URL entry                        | Explicit HTTP proxy URL (blank = use OS proxy settings) → see below  |
+| Check for Updates at Startup | Checkbox               | When checked, the app makes the same query as Check for Updates... at startup, at most once a day. **Off by default** (so that the app does not reach out to the internet at every start on company networks or offline field sites). It tells you only when a newer version exists (in the bar above the map); when you are up to date or the query fails, it shows nothing |
+| Include Pre-releases | Checkbox                       | When checked, you are told of pre-releases (RCs) even on a final release; when unchecked, you hear only of final releases even on an RC. Applies to both Check for Updates... and Check for Updates at Startup. **Until you first touch it, it follows the version you use** (off on a final release, on on an RC). Once you change it, your choice stays even after you upgrade |
+
+> **Language on the very first launch** — Until you choose one, the app looks at the **language you picked in the installer** (if you installed it that way), then at the **Windows display language**. If neither answers, it starts in English. ⚠️ **The first launch saves whichever language it settled on into the settings file, and that saved value wins from then on** (the same applies once you pick one under **Language** in the Settings panel). If you **run the installer again** on a PC you have already used and pick a different language in its wizard, the app switches to that language the next time it starts (this takes effect once each time you reinstall). A plain restart does not change it — change it under **Language** in the Settings panel.
 
 ### File
 
@@ -205,44 +241,28 @@ Operations that reach out to files or to the OS.
 
 | Item                | Description                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------- |
-| Open Project...     | Loads a saved `.rsproj` and restores the whole input set → [Project Files (.rsproj)](#project-files-rsproj) |
-| Save Project As...  | Writes the current input set to a `.rsproj` → [Project Files (.rsproj)](#project-files-rsproj)   |
-| Load Parameters...  | Imports **simulation parameters only** from a settings file into the input form                 |
-| Open Results Folder | Opens the `results/` folder in Explorer (creates it first if it does not exist yet) |
+| Load Parameters...  | Imports **simulation parameters only** from a settings file into the input fields               |
+| Load App Settings... | Imports **only** language, theme, coordinate display, basemap and proxy from a settings file (the two startup-check boxes are not imported) |
+| Delete All Cache... | Deletes downloaded DEM / map tiles. A confirmation appears inside the panel; with two or more DEM sources you can pick what to delete |
 
-### Settings
-
-Your choices are saved to `radiosim_conf.json` and persist across restarts.
-
-| Item               | Options                          | Description                                                        |
-| ------------------ | -------------------------------- | -------------------------------------------------------------------- |
-| Theme              | System / Light / Dark            | Window color theme                                                   |
-| Language           | English / 日本語 (plus your own) | UI language (requires restart) → [Adding your own UI language](#adding-your-own-ui-language) |
-| Coordinate Display       | Decimal Degrees (DD) / Degrees Minutes Seconds (DMS) | How coordinates are **displayed** → see the note below |
-| Proxy Settings...  | URL entry                        | Explicit HTTP proxy URL (blank = use OS proxy settings) → see below  |
-| Load App Settings... | —                              | Imports **only** theme, language and proxy from a settings file                        |
-| Delete All Cache... | —                               | Deletes all downloaded DEM / map tiles (with confirmation)           |
-
-> **Language on the very first launch** — Until you choose one, the app looks at the **language you picked in the installer** (if you installed it that way), then at the **Windows display language**. If neither answers, it starts in English. ⚠️ **The first launch saves whichever language it settled on into the settings file, and that saved value wins from then on** (the same applies once you pick one under **Settings > Language**). If you **run the installer again** on a PC you have already used and pick a different language in its wizard, the app switches to that language the next time it starts (from 3.6, this takes effect once each time you reinstall, including when you install over 3.5 or earlier). A plain restart does not change it — change it under **Settings > Language**.
+> **"Load Parameters" vs "Load App Settings"** — the former imports **simulation parameters** (coordinates, frequency, antenna heights, …); the latter imports **how the app looks and connects**. **Neither touches the other's territory**, so opening a file you received from someone else will never silently change your display language or network settings.
 
 ### Help
 
 | Item         | Description                          |
 | ------------ | -------------------------------------- |
 | Open Documentation | Opens this document in a browser       |
-| Save Diagnostic Package... | Bundles version, settings, recent log, cache statistics, environment info, and storage paths into a zip. Coordinates, credentials, and usernames are masked; result files are unchecked by default (they may hold project data, so you choose what to include). Attach this to a bug report |
-| Check for Updates... | Asks GitHub's public release page only when you click it. If a newer version exists, shows its number and how to install it, and asks whether to open the release page (downloading and installing are left to your browser and you). Final-release users hear only of final releases; RC users also of RCs (you can change this with Include Pre-releases). Follows the Proxy Settings |
-| Check for Updates at Startup | When checked, the app makes the same query as Check for Updates... at startup, at most once a day. **Off by default** (so that the app does not reach out to the internet at every start on company networks or offline field sites). It tells you only when a newer version exists; when you are up to date or the query fails, it shows nothing |
-| Include Pre-releases | When checked, you are told of pre-releases (RCs) even on a final release; when unchecked, you hear only of final releases even on an RC. Applies to both Check for Updates... and Check for Updates at Startup. **Until you first touch it, it follows the version you use** (off on a final release, on on an RC). Once you change it, your choice stays even after you upgrade |
-| About        | Shows the installed version            |
+| Save Diagnostic Package... | Bundles version, settings, recent log, cache statistics, environment info, and storage paths into a zip. Clicking it first lists **what will go in**, inside the panel. Coordinates, credentials, and usernames are masked; result files are unchecked by default (they may hold project data, so you choose what to include). **Save** then asks where to save it. Attach this to a bug report |
+| Check for Updates... | Asks GitHub's public release page only when you click it, and shows the answer in the line at the bottom of the panel. If a newer version exists, you get its number and the URL of its release page (downloading and installing are left to your browser and you). Which versions you hear of follows Include Pre-releases. Follows the Proxy URL |
+| About        | Shows the installed version in the line at the bottom of the panel |
 
-> **"Load Parameters" vs "Load App Settings"** — the former imports **simulation parameters** (coordinates, frequency, antenna heights, …); the latter imports **how the app looks and connects** (theme, language, proxy). **Neither touches the other's territory**, so opening a file you received from someone else will never silently change your display language or network settings.
+### Notices at startup
 
-> **The Map is not in the menus** — open it from the **"Map" button** at the bottom of the launcher (→ [Map](#map)).
+When there is something to tell you at startup, a **bar appears above the map** (close it with ×). It shows, for example, a newer version (when Check for Updates at Startup is on), or entries the app did not accept from a translation you added or from a DEM / basemap source file. When there is nothing to say, no bar appears.
 
 ### Adding your own UI language
 
-Besides Japanese and English you can **add a translation of your own**. Where you put it depends on which build you have — the **installer build** uses `%APPDATA%\RadioSim\lang`, the **portable build** uses a `lang` folder next to the app. Put `<language-code>.json` there and restart — the language then appears under Settings > Language.
+Besides Japanese and English you can **add a translation of your own**. Where you put it depends on which build you have — the **installer build** uses `%APPDATA%\RadioSim\Link\lang`, the **portable build** uses a `lang` folder next to the app. Put `<language-code>.json` there and restart — the language then appears under **Language** in the Settings panel.
 
 ```json
 {
@@ -254,9 +274,9 @@ Besides Japanese and English you can **add a translation of your own**. Where yo
 
 - `_name` is **the name shown in the language menu**. Write it in the language's own script — someone looking for their language is reading a screen they cannot read yet. Without it the file's code is shown instead.
 - **You do not have to translate everything.** Only the keys you write are replaced; **the rest stay in English**. New keys added in later versions will not break your file.
-- You can get the key list from **Settings > Language > Export Translation Template...**, which writes `_template.json` (every key, with its English value; the save dialog opens to the location above). Edit the values and save it as `<language code>.json` in the same folder to finish. The same keys also live in the source file `core/i18n.py` (<https://github.com/kumahide/radiosim>), but ⚠️ **that file is not part of the binary (exe) distribution** — use the template export instead to check key names.
-- **Keep the placeholders — `{n}`, `{dir}` and friends — exactly as they appear in the English text.** A key whose placeholders differ **is not applied** (it stays English), and at startup you are told what was skipped **grouped by reason** (how many per reason, with up to three examples). ⚠️ **Nothing appears when everything was applied** — silence means "no problems", not "the file was ignored" (whether it loaded is visible in **Settings > Language**). ⚠️ Applying such a translation would crash the app the moment that screen opens; **skipping it is what prevents that**. ⚠️ **The format spec inside a placeholder (the `.2f` in `{n:.2f}`) must match English too** — only the **position** in the sentence is yours to move.
-- **Words that appear in artifacts are out of scope.** This covers reports (HTML) and KML, and also **the wording inside the terrain profile and comparison graphs** (axis names, legends, titles, the way units are bracketed) and **the environment types** (Urban / Suburban / Rural / LoS). Artifact wording is a contract with whatever reads the files, so it does not move for the screen's convenience. ⚠️ **These also show on screen with the same wording**: a figure becomes an artifact as soon as you save it, and the environment wording is written into reports and profiles, so the on-screen side cannot be translated on its own.
+- You can get the key list from **Export Translation Template...** in the Settings panel, which writes `_template.json` (every key, with its English value). No save dialog appears: **it writes straight into the location above and opens that folder** (an existing file is not overwritten; the new one gets a name like `_template (2).json`). Edit the values and save it as `<language code>.json` in the same folder to finish. The same keys also live in the source file `core/i18n.py` (<https://github.com/kumahide/radiosim>), but ⚠️ **that file is not part of the binary (exe) distribution** — use the template export instead to check key names.
+- **Keep the placeholders — `{n}`, `{dir}` and friends — exactly as they appear in the English text.** A key whose placeholders differ **is not applied** (it stays English), and at startup you are told what was skipped **grouped by reason** (how many per reason, with up to three examples). ⚠️ **Nothing appears when everything was applied** — silence means "no problems", not "the file was ignored" (whether it loaded is visible under **Language** in the Settings panel). ⚠️ Applying such a translation would crash the app the moment that screen opens; **skipping it is what prevents that**. ⚠️ **The format spec inside a placeholder (the `.2f` in `{n:.2f}`) must match English too** — only the **position** in the sentence is yours to move.
+- **Words that appear in artifacts are out of scope.** This covers KML and CSV, and also **the wording inside the terrain profile and comparison graphs** (axis names, legends, titles, the way units are bracketed) and **the environment types** (Urban / Suburban / Rural / LoS). Artifact wording is a contract with whatever reads the files, so it does not move for the screen's convenience. ⚠️ **These also show on screen with the same wording**: a figure becomes an artifact as soon as you save it, and the environment wording is written into profiles, so the on-screen side cannot be translated on its own.
 - The bundled `ja` / `en` cannot be overridden (a `ja.json` is ignored).
 
 > ⚠️ **Layout is not guaranteed for languages you add.** Window sizes are verified against the length of the Japanese and English wording; longer wording may be clipped. Treat it as an **unofficial translation**.
@@ -266,208 +286,110 @@ Besides Japanese and English you can **add a translation of your own**. Where yo
 This selects **how coordinates are displayed**. It is not an input mode switch.
 
 - **Input fields accept either notation.** With DMS selected you can still type `34.8, 132.6` (DD), and with DD selected you can still type `34°48'00.0"N, 132°36'00.0"E`. Everything is normalised to decimal degrees before the calculation runs.
-- **Fields are reformatted into the selected notation when you switch the format, when settings/a project are loaded, and when you commit an entry** (press Enter or move to another field). The reformatting itself is the acknowledgement that the value was read. **Input that could not be read stays exactly as you typed it** — that is the signal it was not accepted as a coordinate, so retype it.
+- **When you switch the format or load app settings**, the TX and RX coordinate fields are rewritten in the selected notation. **Moving a pin on the map** also writes the field back in the selected notation. **Input that could not be read stays exactly as you typed it** — that is the signal it was not accepted as a coordinate, so retype it.
+- Coordinates in tables such as Multiple Paths are not rewritten (they are used as typed).
 
 ### Proxy Settings
 
-If DEM tile retrieval requires an HTTP proxy (e.g. on a corporate network), open **Settings > Proxy Settings** and enter the proxy URL (e.g. `http://proxy.example.com:8080`). Changes take effect immediately (no restart needed). Leave blank and click OK to revert to OS proxy settings.
+If DEM tile retrieval requires an HTTP proxy (e.g. on a corporate network), enter the proxy URL in **Proxy URL** in the Settings panel (e.g. `http://proxy.example.com:8080`). It takes effect as soon as you press Enter or leave the field (no restart needed). Leave it blank to revert to OS proxy settings.
 
-> If no proxy is configured and the elevation server is completely unreachable, the run **aborts after a dozen seconds or so** and a dialog asks you to check the proxy settings — it will not quietly finish and hand you flat terrain.
+> If no proxy is configured and the elevation server is completely unreachable, the run **aborts after a dozen seconds or so** and you are asked to check the proxy settings — it will not quietly finish and hand you flat terrain.
 
 ---
 
 ## Map
 
-![Map view with the transmit point, the receive point and the path between them; clicking the map picks up coordinates](images/shot_map.png)
+![Map with pins on the transmit and receive points and the path between them; dragging an end pin enters its coordinates](images/shot_map.png)
 
-The **"Map" button** at the bottom of the launcher opens an auxiliary window over the GSI pale map. The map is a single app-wide instance (owned by the launcher), and a **mode selector** at the top switches between four modes (Pick Coordinates / Continuous Add / Waypoints / Cache). The core simulation works without ever opening the map; the map is a convenience layer.
+There is exactly one map, at the top of the right column, shared by all three workspaces. No separate window opens. The calculation works without the map; the map is a convenience for entering input and looking at results.
 
-> On opening, it auto-zooms and centers to fit the path length of the currently set TX/RX.
+- **Path lines and pins**: each item in the workspace's table is drawn as a line from its transmit point to its receive point, colored by its verdict. The item selected in the table is drawn thicker, and clicking a line on the map selects that row in the table. Condition Explorer draws a single line, since every item shares the same path. Once every item is in and the set of coordinates has changed, the map zooms to fit them all (after you have placed points by clicking the map, not while everything is still in view). The points you enter appear as pins before the calculation is done (the selected row's T and R in Multiple Paths, each point's number in Relay Path, the Base row's T and R in Condition Explorer). **Dragging a pin also enters coordinates.** While you drag, only the table cell and the lines ending at that point (the sections before and after it in Relay Path) move, and **the calculation runs once, when you let go** (terrain is fetched again only once the endpoint is settled). To move another row's endpoint in Multiple Paths, select that row first
+- **Placing points from the map**: **clicking the map enters coordinates**, and where they go depends on the workspace
+  - **Multiple Paths**: with no row selected, a click adds a row with its TX at that spot and selects it. If the selected row's TX or RX coordinate is empty, a left click fills it (TX first, then RX). Once both are set, a click (left or right) opens a menu with "Place TX here", "Place RX here" and "Add a row with TX here". Rows added from the map take the TX and RX antenna heights of the last row in the table
+  - **Condition Explorer**: a click fills the TX / RX coordinates of the table's Base row. If one is empty, a left click fills it (TX first, then RX); once both are set, a click (left or right) opens the menu with "Place TX here" and "Place RX here"
+  - **Relay Path**: a click fills the first point whose coordinates are empty, or adds a point at the end if none is empty. An empty antenna height takes the antenna height of the Condition Explorer's Base row (TX antenna height for the first point, RX antenna height for the others). When the point limit is reached, a notice appears above the table
+- **Linked with the profile**: hovering over the profile marks that spot on the map. The other way round, hovering over a line on the map (the line of the item selected in the table) shows that spot on the profile
+- **Basemap**: switched in the box at the top right (pale map, aerial photo, and any basemap added through a declaration file). Your choice is used again at the next start, and the saved map image uses the same background. Attribution that must be shown appears at the bottom right of the map
 
-### Pick Coordinates mode (default)
-
-Click the map to fill **whichever site is still empty** (TX first, then RX); the picked points are written back to the launcher's TX / RX coordinate fields (the numeric fields are always the source of truth). Once both are set, a plain click no longer writes anything — select the marker you want to move (see below) so that re-placing one site never wipes the other.
-
-- Shows cyan endpoint markers (TX filled / RX hollow), a path line, and a distance label at the midpoint.
-- Dragging pans the map (coordinates update only on a committed click).
-- **Clearing or editing the launcher's coordinate fields updates the map straight away** (the numeric fields are the source of truth). Empty a field and a plain click places that site again.
-- **To place a site somewhere far away, right-click the map** ("Place TX here" / "Place RX here"). It works even when you have panned so far that the markers are off-screen, because you name the site instead of picking its marker.
-
-### Continuous Add mode
-
-A mode for stacking paths into Multiple Paths straight from the map. Selecting the **Append to Multiple Paths** mode opens (and raises) the Multiple Paths window; every time you place a **TX → RX** pair on the map, one row is appended to the batch and the map auto-resets for the next entry (no need to press "+ Add row" in the batch).
-
-- Each row's RF settings (frequency, antenna gains, antenna heights) are **frozen from the launcher values at the moment of adding**. The workflow is to fix your conditions in the launcher first, then stack paths.
-- All paths in the batch are drawn on the map, **drawn exactly as in Pick Coordinates mode**: a filled marker for TX, a hollow one for RX, the path line, and a distance label at its midpoint. The label carries the path ID, so you can tell which row of the batch each path belongs to. ⚠️ **Where TX and RX sit at nearly the same place the two markers overlap and cannot be told apart** — use the Relay Path window for those.
-- Row changes on the batch side (delete, clear all, CSV import, add, duplicate, committing a coordinate-cell edit) are reflected on the map in real time.
-- Closing the Multiple Paths window returns the map to Pick Coordinates mode.
-
-### Waypoints mode
-
-A mode for placing the points of a relay route from the map. Open the map from the Relay Path window and select the **Add waypoints** mode; each click places **one point** (this is not the alternating TX → RX pick of Pick Coordinates mode). Points whose coordinates are blank are filled first, top to bottom; once none is blank, the click inserts a relay **before the receiver** (the same place as "Add point" in the waypoint table).
-
-- The map draws the polyline through the points and a **horizontal-distance badge for every hop**.
-- ⚠️ **That horizontal distance appears on the map only.** The hop table has no distance column, and the report carries the **slant distance** (a different quantity).
-- The map is a mirror of the Relay Path window. Adding and removing points is driven from that window, and the map follows it.
-
-### Moving a point you have already placed
-
-In all three input modes you can adjust a point on the map: **click its marker to select it** — it gets an amber ring and the status bar names it ("waypoint R1 selected", "RX of path p1 selected") — then **click the map where it should go**. The selection is used up by that one move, and **Esc** cancels it.
-
-- The rule is one line: **a plain click adds a point, a click after a selection moves the selected one.**
-- In Pick Coordinates and Append modes you can also **right-click the map** ("Place TX here" / "Place RX here") — the way in when the marker is off-screen.
-- Dragging is still the map pan, on purpose: if dragging moved points, grabbing the map to scroll would silently rewrite your input.
-- The window remains the source of truth. If the point you selected has been deleted or reordered in the window meanwhile, the map refuses the move and asks you to select again — it never moves a different point instead.
-- ⚠️ **Elevation data is a grid (5–10 m for the built-in GSI DEM; a DEM source you add may be coarser). Where the calculation places its samples on that grid is set separately, by "Terrain Resolution" under Environment ("Low" samples every 20 m).** If you move a point less than the finest mesh (5 m), the status bar says so: the marker moves but the calculation can sample exactly the same ground and return the same result (on "Low" this can happen with larger moves too).
-
-### Cache Management mode
-
-Review the DEM tile cache and prefetch or delete tiles for any area — intended for downloading what you need for offline use before heading to a site with poor connectivity. Normal simulations already cache the tiles around each path automatically, so **you do not need to open this for everyday use**.
-
-**Coverage display (automatic)** — As you pan or zoom, cached areas are continuously shaded. The color reflects the highest accuracy already cached.
-
-| Color  | Accuracy                        |
-| ------ | ------------------------------- |
-| Green  | 5 m mesh (from airborne LiDAR)  |
-| Yellow | 5 m mesh (from photogrammetry)  |
-| Cyan   | 10 m mesh                       |
-
-Unshaded areas are not yet cached.
-
-If you've declared DEM sources beyond GSI in your sources file, a **"Target DEM source"** dropdown appears next to the mode selector. Coverage display, range download, force re-download and range deletion all apply to whichever source you pick there (from 3.6; before that, range download and force re-download always targeted GSI). In that case the window's cache statistics show two lines: the tile count and size for the selected source, and the total cache (the whole cache folder). The size for a source covers everything deleting that source's cache would remove, including tiles fetched before the declaration was edited. The dropdown is hidden when GSI is the only available source, and the statistics then show the total on a single line.
-
-**Controls (mouse gestures)**
-
-| Gesture                       | Action                                  |
-| ----------------------------- | --------------------------------------- |
-| Drag                          | Pan the map                             |
-| Ctrl + drag                   | Select an area and download             |
-| Ctrl + Alt + drag             | Force re-download an area (re-fetch all)|
-| Shift + Ctrl + drag           | Delete the cache for an area            |
-
-Downloads and deletions show a confirmation dialog with the estimated number of areas and size. Progress and results appear in the status bar. Use **Settings > Delete All Cache** to clear the entire cache. If you've registered more than one DEM source, that dialog lists a checkbox per source (plus one for the basemap), each with its approximate size, so you can choose what to delete.
-
-> **Be considerate of the tile server**: Tiles are fetched from GSI's public servers (or from the provider of the source selected under "Target DEM source"). Tiles already cached are never re-downloaded. Use force re-download over wide areas only when necessary.
-
-> ⚠️ **If you range-downloaded an area with a version before 3.7 and will use it offline, run the range download again.** Earlier versions did not fetch the 5 m (photogrammetry) and 10 m tiles beneath pixels that read exactly 0 m in the 5 m (airborne LiDAR) tile. The calculation reads the lower tile at such a pixel, so offline it cannot get an elevation there. From 3.8, the range download also checks the contents of the 5 m tiles already cached and fetches only the missing lower tiles (no force re-download needed).
+Fetching the terrain of an area ahead of time (cache management) is not part of Link's screen. Terrain is fetched as the calculation needs it and kept in the cache. To delete the whole cache, use [File](#file) (Delete All Cache...) in the Settings panel.
 
 ---
 
-## Usage — Single Mode
+## The Shared Parts of the Screen (Left Column, Top Bar, Profile)
 
-![Terrain profile chart: the line of sight and the first Fresnel zone drawn over the terrain, with the obstructed span, the RX level and the margin shown](images/shot_profile.png)
+![Multiple Paths screen: the radio and environment fields and the link budget of the row selected in the table in the left column, the verdict in the top bar, the map at upper right, and the terrain profile of the selected row at lower right](images/shot_profile.png)
 
-### 1. Launcher Window
+The **Multiple Paths** workspace opens at startup, with one default path already in its table. To check a single link, edit that row's TX and RX coordinates and antenna heights (Link 1.0 dropped the Single Link workspace; a `.rsproj` saved from it opens as one row of Multiple Paths). **There is no Run button.** When you change a field or the table, the app waits a moment (about 0.3 s) and computes again; the verdict in the top bar, the Link Budget table in the left column and the profile change. This section covers the parts shared by the three workspaces.
 
-An input form is displayed on startup.
+### 1. The input fields in the left column
 
-#### Site Info
+| Group | Fields |
+| --- | --- |
+| Radio Settings | Frequency (MHz), TX power (dBm), TX / RX antenna gain (dBi), sensitivity (dBm, the minimum RX level) |
+| Environment | Environment category (Urban / Suburban / Rural / LoS), vegetation height (m), rain rate (mm/h) |
+| Details | Diffraction model, terrain resolution, DEM source (shown only when two or more sources can be chosen) |
 
-| Field                   | Description                                                   |
-| ----------------------- | ------------------------------------------------------------- |
-| TX Coords (Lat, Lon)    | TX station latitude and longitude (e.g.`34.5429, 132.4118`) |
-| RX Coords (Lat, Lon)    | RX station latitude and longitude                             |
-| TX Antenna Height (m)   | TX antenna height above ground                                |
-| RX Antenna Height (m)   | RX antenna height above ground                                |
+- The TX / RX coordinates and the antenna heights are not in the left column: the table's rows carry them (the points in Relay Path, the Base row in Condition Explorer). The coordinate cells accept decimal degrees or degrees-minutes-seconds ([Coordinate Format (DD / DMS)](#coordinate-format-dd--dms)). A format example is shown in faint text only while a cell is empty
+- Each field's tooltip gives its range. A value outside it does not go on to the calculation; the top bar shows "Waiting for input" with a one-sentence reason (ranges are in [Input Parameters](#input-parameters))
+- **Vegetation height** is the **average canopy height** applied uniformly along the entire path. In urban areas you may enter a typical building height, but **individual building obstructions are not modeled** (see Known Limitations). It is purely an approximation as a uniform canopy
+- **Terrain resolution** has three levels: High ~4 m px / Medium ~8 m px / Low 20 m spacing. ⚠️ **The level names the size of the pixel the samples are placed on**, not *which elevation data is read* (elevations always come from **the finest layer available**, whichever level you pick). The pixel is 3.3-4.4 m across depending on latitude, hence the "~". **You pick only the level; the app resolves the points.** "High" and "Medium" place a sample at **each edge of every DEM pixel the path crosses**, so the samples are **not evenly spaced** and the count follows from the path's length, bearing and latitude ("Low" alone keeps a 20 m even spacing and, as the *coarse but fast* level, skips pixels). On an extremely long path whose count hits the upper limit, "High" and "Medium" fall back to even spacing too. Default: Medium
 
-#### Radio Settings
+The **Link Budget** table under the fields lists, **for the row selected in the table**, the terms from EIRP through total loss, RX level and sensitivity to margin, in the order they are added and subtracted (in all three workspaces; in Condition Explorer it uses the RX antenna gain and sensitivity as that condition overrides them). The **Distance** table below it shows the selected row's **slant distance** (between the two antennas, height difference included) and **horizontal distance** (between the two sites projected onto the ground), in m. FSPL, environment loss, rain loss and gas loss are counted over the slant distance; the profile's horizontal axis uses the horizontal distance. Both tables are empty until a row is selected. While computing, the previous values are drawn faded, to show they are not those of the current input.
 
-| Field                    | Description                                  |
-| ------------------------ | -------------------------------------------- |
-| Frequency (MHz)          | Frequency (1–100,000 MHz)                   |
-| TX Power (dBm)           | Transmit power                               |
-| TX/RX Antenna Gain (dBi) | Antenna gain                                 |
-| Sensitivity (dBm)        | Receiver sensitivity (minimum receive level) |
+### 2. Fetching terrain and computing
 
-#### Environment
+- **Terrain**: when the endpoints, the resolution level and the DEM source are the same as before, nothing is fetched again. Elevations are fetched again only when they change (fetched tiles stay in the disk cache, so the second run over the same place is faster)
+- **Computation**: changing only fields that do not affect terrain, such as an antenna height or the transmit power, does not fetch terrain again, so the verdict comes back at once
 
-| Field                 | Description                                                                             |
-| --------------------- | --------------------------------------------------------------------------------------- |
-| Env Type              | Environment category (Urban / Suburban / Rural / LoS)                                   |
-| Vegetation Height (m) | Average **canopy** height, applied uniformly along the path. You may use building heights as a proxy in urban areas, but **individual buildings are not modelled** (see Known Limitations) — this is a uniform-canopy approximation |
-| Rician K-Factor (initial) | LOS/scatter power ratio. Display only — does not affect link budget calculation (default = 10.0) |
-| Terrain Resolution    | One of High ~4 m px / Medium ~8 m px / Low 20 m spacing. Note that the label names **the size of the pixel the samples are placed on**, not which elevation data is read: elevations always come from the finest layer available, whichever level you pick. The pixel is 3.3-4.4 m across Japan, hence the "~". **You pick the level; the app resolves the points.** "High" and "medium" place a sample at each edge of every DEM pixel the path crosses, so the samples are **not evenly spaced** and the count follows from the path's length, bearing and latitude ("low" alone keeps a 20 m even spacing and skips pixels by design). On an extremely long path whose count hits the upper limit, "high" and "medium" fall back to even spacing too. The resolved count and **the size of one pixel** are shown right below it. Default: Medium |
+When the elevation server cannot be reached, the top bar shows "No terrain" with a one-sentence reason (the app does not quietly compute over flat terrain).
 
-#### Project Info (optional)
+> **Date of the terrain data**: cached tiles are not fetched again, so the terrain acquisition date carried in saved results is not the run date but **the date the tiles the elevations were read from were saved on this PC** (when the path spans several dates, a range from oldest to newest). To recompute with fresh tiles, delete them with Delete All Cache in the Settings panel and let it compute again.
 
-| Field   | Description                                                             |
-| ------- | ---------------------------------------------------------------------- |
-| Project | Project name shown in the report header (applies to both Single and Multiple Paths reports) |
-| Note    | Free note. Shown on the **Single Mode report and the Multiple Paths summary page** (`summary.html` / `report_all.html`). **Not shown on per-path reports** — it describes the survey as a whole, so it is not repeated per path |
+### 3. The verdict in the top bar
 
-> Project Info is entered in the **launcher, which is the single source of truth**. Both Single Mode's saved report and Multiple Paths inherit these values. In Multiple Paths they are shown read-only (🔒) and pulled in with **"↻ From Launcher"**.
+Once every item is in, the bar at the top of the right column (just above the map) shows the overall word (OK / REVIEW / NG / ERROR) and the count for each word. Select a row in the table and it also shows that row's margin at the default assumptions and its spread across the assumptions; on REVIEW it lists the assumptions that would flip the verdict. If any samples had no elevation data and were computed as 0 m (at sea or outside Japan), or fell on invalid DEM pixels, the bar also gives their count. The calculation profile in use (normally `v2`; `v1` when a 3.x file is open) is always shown on the right of the bar. 🔑 **The verdict in the bar is only ever one computed from the input now on screen.** While computing, it shows "Updating the verdict…" with the fetch progress, and no old verdict is left standing.
 
-### 2. The "Run" Button (Single Mode)
+### 4. The profile
 
-Clicking the button runs data retrieval in two phases.
+The terrain profile of the row selected in the table is drawn at the bottom right (before a row is selected, a sentence asks you to select one).
 
-1. **DEM tile prefetch**: All tiles within the TX/RX bounding box are downloaded to the disk cache (up to 8 threads). Already-cached tiles are skipped, so subsequent runs complete instantly. ⚠️ **This area-wide prefetch runs only with the built-in GSI source.** For DEM sources added via a declaration file the step is skipped, and only the points needed by the next elevation fetch are retrieved (to fill the cache up front, use range download in the map window's cache management mode, which works for added DEM sources from 3.6 onward).
-2. **Terrain elevation fetch**: Elevation is retrieved in parallel for each sample point (up to 8 threads). If the same TX/RX coordinates, sample count, resolution level and DEM source were used previously, cached data is loaded instantly.
+| Element | Description |
+| --- | --- |
+| Terrain | Ground surface with Earth curvature correction applied |
+| Vegetation | Vegetation height on top of the ground |
+| Line of sight | Dashed line joining the tips of the TX and RX antennas |
+| First Fresnel zone | The ±F1 band around the line of sight |
+| Vertical bars at both ends | The TX and RX antennas (from foot to tip) |
 
-> **Date of the terrain data**: cached tiles are not downloaded again, so the `DEM Acquired` line in `report.txt` records **the date the tiles the elevations were read from were saved on this PC**, not the run date (since 3.3; a range from oldest to newest when the path spans several dates, and no line at all when no date is known). To recompute with fresh tiles, force re-download that area in Cache Management mode.
+Hovering over it shows the distance and ground elevation at that spot, and marks the same spot on the map ([Map](#map)).
 
-### 3. Graph Window
+With "High" and "Medium", terrain samples sit on DEM pixel edges (see "Terrain resolution" above), but the profile (and the KML profile) **collapses the samples belonging to the same pixel to its centre** before joining them, so the outline is smooth. ⚠️ **This is a visual adjustment only** — diffraction loss and the other calculations use the uncollapsed samples, so no values change. "Low" is evenly spaced at 20 m and smooth to begin with, at the price of skipping fine relief.
 
-After retrieval completes, the terrain cross-section graph is displayed.
+### 5. Carrying your input
 
-#### Reading the Graph
-
-| Element             | Description                                              |
-| ------------------- | -------------------------------------------------------- |
-| Brown fill          | Terrain (with earth curvature correction applied)        |
-| Green fill          | Vegetation layer (terrain elevation + vegetation height) |
-| Red dashed line     | Line of Sight (LoS)                                      |
-| Cyan band           | 1st Fresnel Zone                                         |
-| Black vertical bars | TX / RX antennas                                         |
-
-On "high" and "medium", terrain samples are placed at DEM pixel boundaries (see "Terrain resolution" above), but this profile graph (and the terrain outline in report PNGs and KML) **collapses samples that share a pixel to that pixel's centre** before drawing the line, so the outline is smooth. ⚠️ **This is a display-only adjustment** — the underlying calculation (e.g. diffraction loss) still uses the uncollapsed sample list, so values are unaffected. The saved `terrain_profile.csv` writes the uncollapsed samples as-is, so its rows still form a staircase (see "Save Package" below). "Low" samples evenly every 20 m, so its line is already smooth — but it skips the fine relief.
-
-#### Sliders
-
-| Slider    | Range       | Description                           |
-| --------- | ----------- | ------------------------------------- |
-| TX Height | 0–150 m    | Adjust TX antenna height in real time |
-| RX Height | 0–150 m    | Adjust RX antenna height in real time |
-| Rain Rate | 0–100 mm/h | Adjust rain rate in real time         |
-
-Moving a slider triggers automatic recalculation after a 50 ms debounce delay.
-
-#### The "SAVE PACKAGE" Button
-
-Saves the current display state to `results/YYYYMMDD_HHMMSS/` (see [Save Package](#save-package)).
-
-### 4. Automatic Saving of Input Values
-
-Each time you run a Single Mode simulation, the input values are saved to `radiosim_conf.json` and restored on the next launch. **No explicit save action is needed.**
-
-To pull past conditions in from a file, or to carry a whole input set around, use the [File menu](#file) (**Load Parameters** / **Save Project As** / **Open Project**).
+The input is **not written back** to `radiosim_conf.json` (it is only read at startup, so you start from the last input of 3.x). To keep your work, use **Save Project As...** at the top of the right column ([Project Files (.rsproj)](#project-files-rsproj)); to take only the conditions from another settings file, use [File](#file) (**Load Parameters...**) in the Settings panel. For saving results, see [Saving — where and what](#saving--where-and-what).
 
 ---
 
 ## Usage — Multiple Paths
 
-![Multiple Paths input table, one path per row, with the verdict (OK / NG) and the horizontal distance returned to each row after the run](images/shot_batch.png)
+![Multiple Paths screen: a table with one path per row, each returning its verdict (OK / REVIEW / NG), margin and RX level after the run; the selected row's line is drawn thicker on the map and its profile is shown below](images/shot_batch.png)
 
-Click the **Multiple Paths** button in the launcher to open the dedicated window.
+This workspace opens at startup (or choose **Multiple Paths** in the workspace switch at the top of the right column). A table appears below the map, with one default path in it. **There is no Run button.** When you edit the table, the app waits a moment and computes every row again; results come back to the three columns right after the first column (path ID) — verdict, margin, RX level — as soon as that row is done. Once every row is in, the top bar shows the overall word and the count for each verdict word. Select a row and the top bar also shows that row's margin at the default assumptions, its range across the assumptions and the assumptions that flip it, and the Link Budget and Distance tables in the left column show that row's values (the table's Margin is the value at the default assumptions).
 
-### Design — refine in Single, commit in Multiple Paths
+### Design — one set of common inputs, the rows carry only the paths
 
-**Single (the launcher) is where you refine conditions; Multiple Paths is where you turn committed conditions into deliverables.** The launcher is the single source of truth, and each batch row is a **committed link frozen by copying the launcher fields at the moment the row was added**.
+The radio and environment fields are shared by all three workspaces (the left column). The left column has no endpoint or antenna height fields (each row carries its own), and its fields are the common settings for every row. When a row's frequency or gain is blank, the common setting is used.
 
 ### Input Methods
 
-**Manual entry**: Type IDs, coordinates, antenna heights, frequencies, and TX/RX gains directly into the table. Rows can be added, deleted, reordered by drag and drop, and edited cell by cell.
+**Manual entry**: type the ID, coordinates, antenna heights, frequency, TX/RX gains and note into the table cells. The measurement columns (such as `meas_dbm` in the CSV below) are not shown in the table; they are only carried along.
 
-The **Dist (m)** column on the right is read-only and computed from the TX/RX coordinates (updated whenever a coordinate is committed). A mistyped coordinate shows up as an absurd distance, so it can be caught before running.
+- **+ Add Row**: adds an empty row at the end
+- **× Delete**: deletes the selected row (the last row if none is selected)
+- **Import CSV**: reads a CSV and replaces the table with it. A mistake in the header is shown as one sentence above the table
 
-- **+ Add row**: Adds a row that freezes a copy of the current launcher fields (coordinates, frequency, gains, antenna heights).
-- **Pick on map**: Opens the map in "Append to Multiple Paths" mode; every **TX → RX** pair you place adds one row (opening the map from this window is new in 2.7 — previously the flow could only be started from the map side).
-- **Right-click a row**: Opens a per-row menu.
-  - **→ Send to Single**: Loads that row's coordinates + RF into the launcher for adjustment.
-  - **⟳ Update RF from Single**: Writes the launcher's current RF back into that row (**coordinates are kept**).
-  - Duplicate / Delete.
-
-**CSV import**: Click the Template button to save a sample CSV, edit it, then import.
+⚠️ **A mistake in a row makes only that row ERROR**; the other rows are still computed. The one-sentence reason is carried on the row and appears where the profile is when you select it.
 
 #### CSV Format
 
@@ -481,159 +403,119 @@ path01,"34.54, 132.41","34.53, 132.40",30.0,10.0,2400,12.5,8.0,Main link,-78.5,s
 path02,"34.55, 132.42","34.52, 132.39",20.0,15.0,,,,Sub link,,,,
 ```
 
-- `start` / `end` must be quoted because they contain a comma
-- `freq` / `gain_tx` / `gain_rx` fall back to the Common Settings values when omitted (they are **per-link identifying attributes** that may differ per path). Env type, rain rate, and diffraction model are set globally in Common Settings
-- Legacy CSVs without `gain_tx` / `gain_rx` columns still load (backward compatible; gains inherit Common Settings)
+- `start` / `end` take the form "lat, lon" and must be enclosed in double quotes
+- `freq` / `gain_tx` / `gain_rx` fall back to the common settings when omitted (they are **per-link identifying attributes** that may differ per path). Environment, rain rate and diffraction model are set once in the common settings
+- Older CSVs without `gain_tx` / `gain_rx` columns still load (backward compatible; gains inherit the common settings)
+- Column names are **case-insensitive and ignore surrounding spaces** (`ID,Start,…` loads fine). `id` values must be unique **case-insensitively** (`p01` and `P01` are rejected as duplicates)
 - `meas_dbm` / `meas_method` / `feeder_loss_db` / `env_class` are for matching field measurements against the model. See "Recording field measurements" below
 
 #### Recording field measurements
 
-Filling in a measured receive level adds a **residuals-vs-measurement** table to the batch summary report (see "Sensitivity and residuals tables" below). **These values can only be recorded at measurement time** — they cannot be added later, so capture them on site.
+If you write receive levels measured on site into the CSV, Link carries them in the table and writes them out unchanged into the results CSV (the table of residuals against measurement appears in the Multiple Paths summary report of RadioSim Pro). **These values can only be recorded at measurement time** — they cannot be added later, so capture them on site whenever you measure.
 
 - `meas_dbm`: measured receive level (dBm)
 - `meas_method`: `spot` (a single-point reading) or `mean` (spatial average over multiple points). **Spot readings can be off by ±5-10 dB due to multipath**, so mark them as `spot` to keep them distinguishable when the data is later used for statistics
 - `feeder_loss_db`: feed-line loss (cable type, length, and connectors combined, dB)
-- `env_class`: self-assessed environment class (`urban` / `suburban` / `rural` / `los`). This is not visible in the DEM, so record it based on what you actually saw on site
+- `env_class`: self-assessed environment class (`urban` / `suburban` / `rural` / `los`). This is not visible in the DEM, so it should be judged by someone who saw the site
 - Enter the **actual installed height** in `h_tx` / `h_rx` — not the planned/design value
 
-The following also matter but have no dedicated CSV column — keep them as separate notes or photos so the measurement's value isn't lost later: date/time and weather, the receiver model and reading unit (dBm / S-meter / raw RSSI) and whether it was calibrated, transmit power and antenna models, and anything along the path the DEM doesn't show (buildings on a ridgeline, tree species/height, etc.).
-- Column names are **case-insensitive and ignore surrounding spaces** (`ID,Start,…` loads fine). `id` values must be unique **case-insensitively** (`p01` and `P01` would map to the same output folder, so they are rejected as duplicates)
+The following also matter but have no CSV column — keep them as separate notes or photos so the measurement's value isn't lost later: date/time and weather, the receiver model and reading unit (dBm / S-meter / raw RSSI) and whether it was calibrated, transmit power and antenna models, and anything along the path the DEM doesn't show (buildings on a ridgeline, tree species/height, etc.).
 
-### Common Settings (a snapshot of the launcher)
+### Map, profile and results
 
-The **Common Settings** panel at the top defines default values used whenever a per-path override is not specified. It is **read-only**, shown as a snapshot of the launcher (the source of truth). Use the **↻ From Launcher** button to pull in the launcher's current values.
-
-### Running and Results
-
-Click **Run** to process paths sequentially. The bar shows progress (done / total), and **each verdict is returned to the row that produced it**.
-
-On completion, the following are saved to `results/batch_YYYYMMDD_HHMMSS/`:
-
-| File                         | Contents                                                         |
-| ---------------------------- | ---------------------------------------------------------------- |
-| `summary.html`             | Summary report for all paths (a ledger, one row per path)        |
-| `summary.csv`              | Numerical results for all paths (spreadsheet-compatible; distances in metres) |
-| `summary.kml`              | Google Earth KML with OK / NG / Error color coding               |
-| `report_all.html`          | Summary + every path in one document (Ctrl+P prints them all)    |
-| `{id}/report.html`         | Per-path detailed report (terrain graph + path map embedded)     |
-| `{id}/profile.png`         | Terrain cross-section graph                                      |
-| `{id}/path.kml`            | 3D KML with terrain, LoS, Fresnel zone, and obstruction segments |
-| `{id}/settings.json`       | Per-path input parameters                                        |
-| `{id}/terrain_profile.csv` | Terrain profile data                                             |
-| `{id}/report.txt`          | Text-format link budget report                                   |
+- The map draws each row as a line from its transmit point to its receive point, colored by its verdict; the selected row is drawn thicker. Clicking a line on the map selects that row in the table
+- The profile shows the terrain of the selected row
+- 🔑 Editing the table or the left column while it is computing cancels the whole run in progress and starts again with the new input (results from the old input are not kept)
+- Save the results with **Save Results CSV** (`summary.csv`), **Save KML** (`summary.kml`, every row) and **Save selected row KML** (`path.kml` of the row selected in the table: terrain, line of sight, Fresnel zone and obstructed span in 3D) at the right end of the table, each to a place you choose (→ [Saving — where and what](#saving--where-and-what))
 
 ---
 
 ## Usage — Condition Explorer (Compare / Sweep)
 
-![Condition Explorer comparison view: one path under four conditions of differing frequency and gain, with the RX level and margin side by side and only the last condition NG](images/shot_scenario.png)
+![Condition Explorer comparison view: one path under four conditions of differing frequency and gain, with the verdict and margin side by side and only the last condition NG](images/shot_scenario.png)
 
-A screen for **taking one fixed path and digging into it under different conditions**. Open it with the "Condition Explorer" button in the launcher. The path (coordinates) and the terrain resolution are fixed to the launcher values, so **terrain is fetched only once** and the N conditions are then computed on top of it (repeat runs on the same path do not re-fetch DEM).
+Choose **Condition Explorer** in the workspace switch at the top of the right column. This workspace is for **taking one fixed path and digging into it under different conditions**. The path is entered on the table's **Base** row (TX / RX coordinates and antenna heights), and **terrain is fetched only once** — changing the conditions does not fetch the DEM again.
 
-The toggle at the top switches between two modes. After changing coordinates or parameters in the launcher, press **"↻ From Launcher"** at the top right to pull them in (**until you do, the run uses the values shown on screen** — what you see is what is computed).
+The toggle above the table switches between **Compare (base + N)** and **Sweep (1 axis, N points)**.
 
 ### Compare (base + N conditions)
 
-- The leftmost **Base** column is the launcher's current values (read-only) — the reference never moves.
-- In columns **Cond 1 ... Cond 5**, change only the fields you care about (they start as copies of the base). "+ Condition" adds up to 5 columns.
-- You can vary frequency, TX power, TX/RX antenna gain, RX sensitivity, TX/RX antenna height, vegetation height, rain rate, environment and diffraction model. **Coordinates and terrain resolution cannot be varied** (comparing different paths is what Multiple Paths is for).
-- The report is a difference table with **the delta from the base shown inside each cell** (e.g. `-76.4 (+13.6)`). Rows that differ are tinted.
+- Each row of the table is a condition. On the **Base** row at the top you type the TX / RX coordinates and the TX / RX antenna heights (clicking the map and dragging the pins enter the coordinates too). Its other cells only mirror the left column. The coordinate cells of the condition rows stay empty (every condition shares the same path)
+- **+ Condition** adds rows, up to 5; **− Condition** removes one. Change only the fields you care about. A blank cell uses the base value, shown in faint text
+- You can vary frequency, TX power, TX/RX antenna gain, RX sensitivity, TX/RX antenna height, vegetation height, rain rate, environment and diffraction model. **Coordinates and terrain resolution cannot be varied** (comparing different paths is what Multiple Paths is for)
 
 ### Sweep (one axis, N points)
 
-- Pick an **axis** (antenna height, frequency, rain rate, ...), a range, and **Points** (2-41).
-- The range can be entered two ways: **From / To** (absolute values) or **Base ±** (swing around the current value). **Base ±** matches how the question is usually asked — "what happens within ±10 m of the current 30 m?". Switching between them keeps the span, and the range is always normalised to From / To internally (that is also what a project file stores).
-- The report contains **a line chart and a numeric table**. The chart draws the verdict threshold (0 dB margin) and colours each point by verdict (OK = green / NG = orange); the colour change is where the link starts to close. Even at the maximum 41 points the report stays on **a single A4 page** — the table stays a single column (rows are simply tightened), so the progression can be read straight down.
-- When the margin spans a huge range (deeply obstructed paths), the vertical axis switches to a log-like scale so the region around the threshold stays readable.
+- Set the **Axis** (frequency, TX power, TX/RX antenna gain, RX sensitivity, TX/RX antenna height, vegetation height, rain rate), **From**, **To** and **Points** (2-41). The path is the table's **Base** row at the top (TX / RX coordinates and antenna heights; when the axis is an antenna height, the swept points override it)
+- Each row of the table is one point. Where the color of the verdict column changes is the answer to "how high must the antenna be?"
 
-### Running and results
+### Results
 
-**Run** proceeds through terrain fetch -> condition calculation -> report generation, with the progress bar covering all three. On completion a dialog reports the output directory and offers to open the report (same flow as Single and Multiple Paths). To look at it later, use "Open Results" in the launcher.
-
-The following are saved to `results/scenario_YYYYMMDD_HHMMSS/`:
-
-| File              | Contents                                                          |
-| ----------------- | ----------------------------------------------------------------- |
-| `scenario.html` | Single-page A4 report (compare = difference table / sweep = chart + table) |
-| `scenario.csv`  | Numbers for every condition / point (spreadsheet-compatible)      |
+The verdict, margin and RX level come back to the columns right after the first column of each row. The map draws a single path (every row shares it). Save the results with **Save Results CSV** (`scenario.csv`) to a place you choose (→ [Saving — where and what](#saving--where-and-what)).
 
 ---
 
 ## Usage — Relay Path
 
-![Relay Path window: three waypoints (transmit, relay, receive) with the RX level, margin and verdict returned per section in the table](images/shot_multihop.png)
+![Relay Path screen: three waypoints (transmit, relay, receive) with the verdict, margin and RX level returned per section in the table](images/shot_multihop.png)
 
-For **one link carried over relay points**. Open it with the **Relay Path** button in the launcher. Use it when two points cannot see each other directly and a ridge (or another site) in between can carry the traffic.
+Choose **Relay Path** in the workspace switch at the top of the right column. This workspace is for **one link carried over relay points**: two points cannot see each other directly across a mountain, and a ridge (or another site) in between with a clear view can carry the traffic.
 
 ### Assumption — regenerative relay
 
-Each relay point **receives and then transmits again**. That means:
+Each relay point **receives and then transmits again** (regenerative relay). That means:
 
 - Every section gets its own independent link budget — **section losses are never added together**.
-- **The overall verdict is decided by the tightest section.** The report shows the overall verdict **and** the per-section breakdown, because "it fails" is not actionable unless you can see which section is short.
+- **The overall verdict is decided by the tightest section.** Both the overall verdict **and** the per-section breakdown are shown, because without seeing which section is short you cannot decide whether to add a relay or raise an antenna.
 - **Passive reflectors are out of scope.** Their losses combine differently and are not part of this tool's calculation.
 
 ### Waypoints and sections
 
-- The **waypoint table** is the input surface. **The first point is the transmitter and the last is the receiver**; "Add point" inserts a relay **before the receiver**, so the order on screen is the order of the route. Each row shows its role (TX / relay / RX).
-- **The `＋` on a row inserts a relay directly below it** — to add one point in the middle you no longer have to delete the ones after it and retype them. The receiver row has no `＋` because the last point is fixed as the receiver. ⚠️ **Default names are not renumbered** (that would overwrite the entry of anyone who renamed `R1` to something meaningful); the order is carried by the rows and the role shown on each of them.
-- Each waypoint has **coordinates and an antenna height**. **Relay rows carry an `×` so you can delete any single point** (TX and RX cannot be deleted, so they have no `×`). Deleting a relay also drops the settings of the section leaving that point; inserting one adds an empty section leaving it, so inserting and deleting at the same position returns you to where you were.
-- Coordinates accept **either decimal degrees or degrees/minutes/seconds**; committing an entry reformats it to the notation chosen in Settings > Coordinate Display. **Height belongs to the point, not to the section** — a relay has one antenna, so it must not be possible to enter one height as "section 1 RX" and a different one as "section 2 TX".
-- The **section table** lets you override **frequency and TX/RX gain per section** (blank = use the common settings from the launcher), because the two antennas at a relay are often different.
-- The **Common Settings** panel at the top lists the **11 items** that feed the run (frequency, TX power, TX gain, RX gain, RX sensitivity / vegetation height, k-factor, terrain resolution, rain rate, environment type, diffraction model) — the same items, shown the same way, as in the Multiple Paths window. It is **read-only**, shown as a snapshot of the launcher (the source of truth), and **↻ From Launcher** pulls in the current values. ⚠️ Frequency and TX/RX gain can be overridden per section as described above, so what you see here is **the value inherited when the cell is blank**.
-- **Pick on map** switches the map into waypoint mode; each click fills the next waypoint. The map draws a polyline through the points in order and puts the **horizontal distance of each section** at the midpoint of its line — the section table has no distance column, so this is where you read how long a section is.
-- TX and RX start from **the launcher's coordinates as they were when the window opened** (relay points start empty).
-- Up to 7 relay points (8 sections).
+- Above the tables are the **Path ID** and **Note** fields
+- In the **Waypoints** table, enter a name, coordinates (lat, lon) and antenna height (m) for each point. **The first point is the transmitter and the last is the receiver**; the order of the rows is the order of the route
+- **+ Add point** adds a point at the end. **- Remove relay** deletes the selected point (the last one if none is selected) together with the settings of the section coming into it
+- Coordinates accept **either decimal degrees or degrees/minutes/seconds**. **Height belongs to the point only** — a relay has one antenna, so it must not be possible to enter one value as "RX height of the previous section" and another as "TX height of the next section"
+- The **Section Settings** table lets you override **frequency, TX gain and RX gain per section**. A blank cell inherits the common settings (the left column). This is for relays whose receive and transmit antennas differ
+- Up to 9 points (7 relays, 8 sections)
 
-> **⚠️ Relay points are meant to be placed, not dragged around to explore.** Each section fetches its own terrain data, so moving a point triggers a new download. Use the [Condition Explorer](#usage--condition-explorer-compare--sweep) to explore heights and conditions.
+> **⚠️ Relay points are meant to be placed, not moved around to explore.** Each section fetches its own terrain data, so every move triggers a new download. Use the [Condition Explorer](#usage--condition-explorer-compare--sweep) to explore heights and conditions.
 
-### Running the route
+### Results
 
-**Run** processes the sections in order, filling the result list section by section (received level, margin, verdict), and finishes with the overall verdict (the tightest section).
+The result of each section (verdict, margin, RX level) comes back to the columns right after the first column of the section table; once every section is in, the top bar shows the overall word and the count for each word. Select a section and the top bar also shows that section's range across the assumptions and the assumptions that flip it.
 
-⚠️ **The overall verdict has the same three values as a section: OK / NG / ERR.** If even one section could not be judged (ERR), the overall verdict is **ERR** as well — which is not the same thing as "computed, but the link does not close" (NG). In that case the overall margin is shown as `—` rather than a number, because a path containing a section that could not be judged has no headroom to speak of. The section table shows which section is ERR.
+⚠️ **The overall verdict uses the same words as a section (OK / REVIEW / NG / ERROR).** If even one section could not be judged (ERROR), the overall verdict is **ERROR** as well — which is not the same thing as "computed, but the link does not close" (NG). In that case the overall margin is not a number either, because a path containing a section that could not be judged has no headroom to speak of. The section table shows which section is ERROR.
 
-The following are saved to `results/multihop_YYYYMMDD_HHMMSS/`:
-
-| File | Contents |
-| --- | --- |
-| `route.html` | Combined sheet: overall verdict, per-section breakdown, overview map |
-| `report_all.html` | Combined sheet + every section in one document (Ctrl+P for a single PDF) |
-| `hops.csv` | One row per section (spreadsheet-compatible) |
-| `{id}/` | Per-section package (same structure as Single Mode) |
+When a waypoint is malformed (unreadable coordinates and the like), no section is computed and the top bar shows "Waiting for input". Save the results with **Save Results CSV** (`hops.csv`) to a place you choose (→ [Saving — where and what](#saving--where-and-what)).
 
 ---
 
 ## Project Files (.rsproj)
 
-Bundles **the whole input set into one file** so you can pick the work up later. Use **File → Save Project / Open Project**.
+Bundles **the whole input set into one file** so you can pick the work up later. Use **Save Project As... / Open Project...** at the top of the right column (to the right of the workspace switch). Whichever workspace you are in, the inputs of all four are handled together.
 
 ### What is included
 
 | Included | Not included |
 | --- | --- |
-| Coordinates and all parameters (the launcher inputs) | **Results** (those belong to `results/`) |
-| Project info (name and free note) | **App settings** (theme, language, proxy, coordinate format) |
-| Multiple Paths rows | Window positions, sizes, open/closed state |
-| Explorer conditions (compare columns / sweep axis and range) | |
+| Coordinates and all parameters (the left column inputs) | **Results** (those are what [saving](#saving--where-and-what) is for) |
+| Project info (name and free note; Link has no field for them on screen, and the values from the opened file are carried over when you save) | **App settings** (theme, language, proxy, coordinate format) |
+| Multiple Paths rows | Window position and size |
+| Explorer conditions (compare rows / sweep axis and range) | |
 | Relay path waypoints and sections | |
 
 **Leaving out theme, language, proxy and coordinate format is deliberate** — opening a project you received from someone else must not switch your display language or your network settings.
 
 ### Saving
 
-- Open windows (batch / explorer / relay path) contribute their **current** values.
-- **Closed windows keep their contents too** — the previous values are carried forward, so closing the batch window before saving does not delete your rows.
-- Anything that is not a readable number is not written; the dialog tells you which part was skipped (so a broken file is never produced silently).
+- The default file name is made from the project name. Choose where to save in the file dialog.
+- A workspace holding a value that cannot be read as a number (Multiple Paths rows, Relay Path waypoints) is not saved, and a warning appears in the message area at the top of the right column (saving in the middle of your input comes first, and nothing is dropped silently).
 
 ### Opening
 
-- **Open windows are not closed.** A bar appears at the top of each of them, and the window's contents are replaced **only when you press "Apply to this window"** (nothing changes until you do). Dismiss the bar with `×`.
-- The launcher fields and project info are replaced immediately.
-- **Contents for closed windows appear when you open them** — this app freezes a window's inputs when it opens, and loading follows the same rule.
-- If you close a window without applying, **what you saw on screen wins** (that is what gets written on the next save).
-- A file is refused only when **its format is newer than this version understands** (saved by a newer RadioSim after the format changed). You are told, rather than having it silently mangled. A file saved by a newer version still opens as long as the format has not changed.
-- **Files saved by 3.x open in the successor, RadioSim Link 1.0.** They are calculated with the same method as 3.9.x (calculation profile v1) and stay on v1 when saved again; they move to the new method only when you switch them yourself. What is reproduced is the calculation method, not the past numbers themselves (re-fetching the elevation data can change the numbers). Files saved by 2.x open too, but they are calculated with the 3.9.x method.
+- The input and the three workspaces are **replaced all at once** (nothing of the previous input is kept). Fields missing from the file take their defaults, and workspaces missing from the file come up empty. Input you were typing just before opening is discarded.
+- A file is refused only when **its format is newer than this version understands** (saved by a newer version after the format changed). A file that cannot be read changes nothing, and the reason appears in the message area. A file saved by a newer version still opens as long as the format has not changed.
+- **Files saved by 3.x open in RadioSim Link 1.0.** They are calculated with the same method as 3.9.x (calculation profile v1) and stay on v1 when saved again. Input you start fresh is calculated with the new method (v2). What is reproduced is the calculation method, not the past numbers themselves (re-fetching the elevation data can change the numbers). Files saved by 2.x open too, but they are calculated with the 3.9.x method.
 
 ---
 
@@ -649,7 +531,6 @@ Bundles **the whole input set into one file** so you can pick the work up later.
 | Sensitivity       | -130                           | -20     | dBm    |
 | TX/RX Height      | 0                              | 500     | m      |
 | Vegetation Height | 0                              | 100     | m      |
-| Rician K-Factor   | 0                              | 30      | —     |
 | Terrain Resolution | High / Medium / Low           | —       | —      |
 | Rain Rate         | 0                              | 200     | mm/h   |
 | Env Type          | Urban / Suburban / Rural / LoS | —      |        |
@@ -724,11 +605,21 @@ Veg Loss           = min(effective length × coeff, 45 dB)
 > blocking the line of sight, which the diffraction loss already accounts for.
 > **A vegetation height of 0 m therefore always yields 0 dB** (corrected in 3.0).
 
-| Frequency band | coeff         |
-| -------------- | ------------- |
-| Below 1 GHz    | 0.12 × f^0.5 |
-| 1–6 GHz       | 0.20 × f^0.7 |
-| Above 6 GHz    | 0.35 × f^0.9 |
+| Frequency band  | coeff (`v2`, the Link 1.0 method) | coeff (`v1`, the 3.9.x method) |
+| --------------- | --------------------------------- | ------------------------------ |
+| Below 1 GHz     | 0.20 × f^0.7                     | 0.12 × f^0.5                  |
+| 1–6 GHz        | 0.20 × f^0.7                     | 0.20 × f^0.7                  |
+| 6 GHz and above | 0.35 × f^0.9                     | 0.35 × f^0.9                  |
+
+> ⚠️ **Link 1.0 (calculation profile `v2`) changed the coefficient below 1 GHz.** The separate branch below 1 GHz
+> (`0.12 × f^0.5`) was dropped; the 1–6 GHz formula is used below 1 GHz as well. The ITU-R P.833 measurements
+> (106 MHz–2.1 GHz) fall on a single curve (`0.194 × f^0.70`) that is practically the 1–6 GHz formula, so there was no basis
+> for switching formulas at 1 GHz (the switch made the coefficient jump by a factor of 1.67 across 1 GHz).
+> **Vegetation loss below 1 GHz is larger**: running the 32 verification paths at 922 MHz with a 3 m vegetation height,
+> the 15 paths with vegetation loss gain +0.00 to +14.87 dB (median +6.04 dB); the 2 paths at the 45 dB cap do not move.
+> ⚠️ **The 6 GHz boundary is unchanged** (there are no measurements on the far side of it). Links at 6 GHz and above with a
+> vegetation height entered carry the report note "the value jumps at that boundary (unverified)". Project files saved by
+> 3.x open with `v1` and keep the 3.9.x coefficients.
 
 ### Environmental Loss
 
@@ -771,7 +662,8 @@ FSPL       = 20×log₁₀(d) + 20×log₁₀(f) - 147.55   [dB]
 Total Loss = FSPL + Diff + Veg + Env + Rain + Gas   [dB]
 P_rx       = EIRP + G_rx - Total Loss               [dBm]
 Act Margin = P_rx - Sensitivity                     [dB]
-Status     = OK (≥ 0 dB) / NG (< 0 dB)
+Status     = OK (≥ 0 dB) / NG (< 0 dB)                 ← v1 (the 3.9 method)
+             v2: REVIEW if varying the assumptions flips it; ERROR if any terrain sample failed to download
 ```
 
 ---
@@ -790,15 +682,15 @@ Layers are tried in order: `dem5a_png` → `dem5b_png` → `dem_png`. If a highe
 
 ### Caching Strategy
 
-- **Tile prefetch**: At simulation start, all tiles within the TX/RX bounding box are pre-downloaded to the disk cache (supports offline use and speeds up batch processing). ⚠️ **GSI only** — the step is skipped for DEM sources added via a declaration file
-- **Disk cache**: Tiles saved to `terrain_cache/`, persists across sessions
-- **Terrain cache**: If TX/RX coordinates, sample count, resolution level and DEM source match a previous run, DEM retrieval is skipped entirely (cleared on app restart, and also whenever you delete or force-refetch cached tiles, so the next calculation uses the refetched tiles)
+- **Tile prefetch**: At simulation start, all tiles within the TX/RX bounding box are pre-downloaded to the disk cache (supports offline use and speeds up Multiple Paths runs). ⚠️ **Only when the built-in GSI source is selected** — the step is skipped for DEM sources you added
+- **Disk cache**: Tiles saved to `terrain_cache/`, persists after the app is closed
+- **Terrain cache**: If TX/RX coordinates, sample count, resolution level and DEM source match a previous run, DEM retrieval is skipped (cleared on app restart, and also whenever you delete or force-refetch cached tiles, so the next calculation uses the refetched tiles)
 
 ### Adding a DEM Source (User Extension)
 
 The only built-in elevation data is the GSI (Geospatial Information Authority of Japan) DEM, but you can add your own DEM source — a remote XYZ PNG tile service using either the Terrarium or Mapbox Terrain-RGB decoding scheme — through a declaration file in the settings folder. **This extends coverage, not accuracy** (it is there so you can get elevation outside Japan, where GSI has no data — it is not a way to gain accuracy. The pixel size depends on the source's data and the zoom you declare, and the app does not check how fine the data really is; at zoom 12, as in the example below, one pixel is several tens of metres).
 
-⚠️ **The background map (pale map / aerial photo) is extended through a separate declaration file from the DEM source** (see "Adding a Background Map Source" below). Adding a DEM source alone does not change that picking coordinates by clicking the map, aerial-photo confirmation, and the path map embedded in reports remain Japan-only.
+⚠️ **The background map (pale map / aerial photo) is extended through a separate declaration file from the DEM source** (see "Adding a Background Map Source" below). Adding a DEM source alone leaves the map background (pale map / aerial photo) and the saved map PNG Japan-only.
 
 Create `dem_sources.toml` in the settings folder (the same folder as `radiosim_conf.json`) and add one `[[source]]` entry per source. Example (Terrarium, AWS Open Data Terrain Tiles):
 
@@ -818,13 +710,13 @@ terms_url = "https://github.com/tilezen/joerd/blob/master/docs/attribution.md"
 - `url_template`: must start with `https://` and contain `{z}`, `{x}` and `{y}` (also `{layer}` if you declare more than one layer).
 - `layers`: an array of `[layer_id, zoom]` pairs, listed from highest to lowest priority.
 
-After saving the file, restart the launcher and the **DEM Source** field itself appears in the Environment group, with the new source selectable (if there is no declaration file, or only the built-in GSI source could be loaded, this field is not shown at all). **Only one source is used per calculation** (a source never changes partway through a path). If part of a declaration is broken, only that entry is dropped and the app still starts — the error is reported when the launcher opens.
+After saving the file, restart Link and the **DEM Source** field itself appears in the Details group in the left column, with the new source selectable (if there is no declaration file, or only the built-in GSI source could be loaded, this field is not shown at all). **Only one source is used per calculation** (a source never changes partway through a path). If part of a declaration is broken, only that entry is dropped and the app still starts (the error appears in the [notices at startup](#notices-at-startup)).
 
 ⚠️ **The vertical datum can differ between sources** — do not directly compare numbers from the same path computed with GSI and with an external source. ⚠️ Checking the terms of use is your own responsibility (see the `terms_url` for each source).
 
 ### Adding a Background Map Source (User Extension)
 
-The built-in background maps (pale map / aerial photo in the map window) stay fixed to GSI tiles, but you can add your own background-map source — a remote XYZ tile service — through a declaration file separate from the DEM source one. **The background map is display-only and does not affect calculation results** (it is a separate axis from the DEM source, which is fixed to one per calculation, and it is not part of the "conditions" saved with a project).
+The built-in background maps (pale map / aerial photo on the map) stay fixed to GSI tiles, but you can add your own background-map source — a remote XYZ tile service — through a declaration file separate from the DEM source one. **The background map is display-only and does not affect calculation results** (it is a separate axis from the DEM source, which is fixed to one per calculation, and it is not part of the "conditions" saved with a project).
 
 Create `tile_sources.toml` in the settings folder. Example:
 
@@ -842,68 +734,28 @@ terms_url = "https://www.openstreetmap.org/copyright"
 - `url`: must start with `https://` and contain `{z}`, `{x}` and `{y}`.
 - `max_zoom`: an integer from 1 to 22.
 
-After saving the file, reopen the map window and `display_name` appears as an added choice in the background selector Combobox at the top. If part of a declaration is broken, only that entry is dropped and the app still starts — the error is reported when the launcher opens. `attribution` is shown verbatim at the bottom-right of the map (unlike the built-in two, it is not translated). ⚠️ Checking the terms of use is your own responsibility — RadioSim prefetches and caches tiles, which may not be allowed by every tile server's terms.
+After saving the file, restart Link and `display_name` is added to the basemap box at the top right of the map. If part of a declaration is broken, only that entry is dropped and the app still starts (the error appears in the [notices at startup](#notices-at-startup)). `attribution` is shown verbatim at the bottom right of the map (unlike the built-in two, it is not translated). ⚠️ Checking the terms of use is your own responsibility — tiles are prefetched and cached, which may not be allowed by every tile server's terms.
 
 ---
 
-## Save Package
+## Saving — where and what
 
-### Single Mode
+Link does not write to a results folder (`results/`). Each time you press a save tool, it writes one file to the place you choose in the file save dialog (when the save dialog is not available, the file is written as a download). The saved name, or the reason it could not be saved, appears in the message area at the top of the right column.
 
-Saves to `results/YYYYMMDD_HHMMSS/`:
+| Tool | Where it is | What it writes (default name) |
+| --- | --- | --- |
+| **Open Project...** / **Save Project As...** | Top of the right column (from any workspace) | `.rsproj` (default name made from the project name) → [Project Files (.rsproj)](#project-files-rsproj) |
+| **Save Results CSV** | Right end of the table tools | Multiple Paths: `summary.csv` (a single link is one row); Relay Path: `hops.csv`; Condition Explorer: `scenario.csv` (columns in the output contract below) |
+| **Save KML** | Right end of the Multiple Paths table tools | `summary.kml` of every row (colored by verdict). Relay Path and Condition Explorer have no KML |
+| **Save selected row KML** | Right end of the Multiple Paths table tools | `path.kml` of the row selected in the table (terrain, line of sight, Fresnel zone and obstructed span in 3D). Not for a row that could not be computed (ERROR) or before a row is selected; a sentence says so |
+| **Save Map Image** | Top of the right column | `map.png` (north up, lines in verdict colors; not saved when the background tiles cannot be fetched) |
+| **Save Profile Image** | Top of the right column | `profile.png` (the on-screen profile, with the verdict word, a one-line margin summary and a legend added) |
 
-| File                    | Contents                                                 |
-| ----------------------- | -------------------------------------------------------- |
-| `profile.png`         | Terrain cross-section graph (150 dpi)                    |
-| `report.html`         | Detailed report (single A4 page) with the terrain graph, a path map, and antenna initial aim AZ/EL embedded |
-| `path.kml`            | 3D KML for Google Earth                                  |
-| `settings.json`       | Complete input parameters (reloadable via File > Load Parameters) |
-| `terrain_profile.csv` | Terrain profile data                                     |
-| `report.txt`          | Text-format link budget report                           |
+- **CSV, KML and the map image can be saved once the results for the input now on screen are complete.** While computing, while waiting for input, or before every row is in, nothing is saved and the message area shows "The results are not complete yet. Save after the calculation finishes." For the profile image in the other workspaces, select a row first.
+- Just before saving, input you were typing is sent first, so that what is saved matches the values you see on screen.
+- The diagnostic package (ZIP) is saved from [Help](#help) in the Settings panel.
 
-> **A4 reports (v2)**: `report.html` / `summary.html` are rendered in a print-ready A4 portrait frame (`@page A4` / `@media print`) — **`report.html` always fits one page**, while the `summary.html` ledger **flows onto a second page once the rows no longer fit** (roughly **8–9 rows** with the overview map, or **about 14 rows** when the map could not be fetched — the profile thumbnails make each row taller than before, and the count also depends on the notes; see the note under "How to read the results" below). Open in a browser and use **Ctrl+P → "Save as PDF"** to get an A4 PDF with no extra software. Turn **"Headers and footers" off** in the print dialog (the report carries its own self-identifying header/footer with the project name, timestamp, and ID). The project name and free note come from the launcher's Project Info fields.
->
-> **Print all at once (`report_all.html`)**: choose **"Open all pages"** in the completion dialog to open it ("Open summary" opens `summary.html` as before). Multiple Paths runs also save `report_all.html`, which concatenates the summary ledger and every per-path report into one document. **Open it and press Ctrl+P to get the PDF for all pages at once** (the summary ledger first, then one A4 page per path). Clicking the **profile thumbnail** in the ledger's graph column jumps to that path inside the same document. `summary.html` and `{id}/report.html` are still written separately, so use those when you only need to share one path. The combined file gets large with many paths (each embeds its terrain profile).
->
-> **Path map**: `report.html` (single) embeds a static map with TX/RX, the path, and the distance on a background map; `summary.html` (batch) embeds an **all-paths overview map** (north-up, color-coded by verdict). The background map follows **whichever background source you last selected in the map window** (the pale map, the aerial photo, or an external source you added — see "Adding a Background Map Source"; from 3.6. Batch runs that never opened the map window still use the saved selection). Where map tiles cannot be fetched, the map is omitted with a short note and the report is still produced.
->
-> **Antenna initial aim (AZ/EL)**: the Site Info of `report.html` shows the true azimuth AZ and elevation EL to point at the far end, for both ends (geometry from existing data = initial values; do the final tuning on-site by maximizing RSSI). AZ is a **true** azimuth — to aim with a magnetic compass, correct for local declination (in Japan magnetic north is ~7-9° west of true north, varies by region).
-
-### Multiple Paths
-
-Saves to `results/batch_YYYYMMDD_HHMMSS/`:
-
-| File             | Contents                                         |
-| ---------------- | ------------------------------------------------ |
-| `summary.html` | All-path summary ledger                          |
-| `summary.csv`  | Numerical results for all paths                  |
-| `summary.kml`  | Google Earth KML for all paths                   |
-| `report_all.html` | Summary + every path in one printable document |
-| `{id}/`        | Per-path package (same structure as Single Mode) |
-
-
-### The "Notes on handling this result" section in the reports
-
-**Every report carries this section at the bottom** — the four HTML reports (single path, the Multiple Paths ledger, relay path, condition explorer) and `report.txt` — from 3.0 onwards. A report gets printed and handed on, and **the person who receives it reads neither this manual nor the notes on screen**. So the assumptions, and how far the formulas actually used reach, are written into the report itself.
-
-- **Always present**: elevations come from a **bare-earth model** (no buildings, no trees); vegetation height is **the single value entered**, applied along the whole path; environment loss is an **empirical figure taken from the area class**; Earth curvature uses the **standard-atmosphere factor K = 4/3, fixed**, so periods when refraction departs from it (sub-refraction, ducting) are not covered; the **Rice K factor shown on screen and in the reports is an empirical estimate** derived from the diffraction loss, not used in the calculation and never compared against measurements; and **the terrain resolution step this result was produced with** (a finer step raises the diffraction loss — up to +407% between the 20 m "low" step and the pixel-edge "high" step).
-  - **Ground reflection (two-ray interference)**: on a single-path report, when the specular point sits far enough from both ends for the DEM to estimate a spread, this note is replaced by a **range row** further down the same section (otherwise the "not modelled" note stays). Multiple Paths, relay, and condition-explorer reports always keep the "not modelled" note, since they cover more than one link at once. ⚠️ **Known limitation**: the range can also appear on paths where terrain blocks the direct wave (paths that carry diffraction loss) — the reflection point then lands on top of a ridge or levee, or on the flat ground in front of it. Two-ray interference only applies when both the direct and the reflected wave arrive, so on a link with diffraction loss, do not rely on this row; read it as "not modelled". This is planned to be fixed in the successor, RadioSim Link 1.0 (not in 3.x).
-- **Present when they apply**: the `Bullington` model reads low where two or more ridges are well separated, and the spherical-earth term is not included (on a single-path report, replaced by a range row further down the same section when that spread is available); rain or gaseous attenuation was **out of range and taken as 0 dB** (below 1 GHz); the vegetation coefficient was evaluated **outside its 1–6 GHz definition**; on links **with a vegetation height entered**, that where terrain blocks the path the diffraction loss and the vegetation attenuation are both charged (the total reads high — the safe side; also replaced by a range row further down when available). ⚠️ **A link with no rain assumed gets no rain note** — limits of things that were not calculated are not listed, and a link with no vegetation gets no vegetation note.
-- **Reports that hold several links on one sheet** (Multiple Paths, relay, explorer) show every note that applies to **at least one** of them.
-- A **calibration profile** field is shown. It always reads **not applied**: **results are not corrected with measured values**. The residuals table below only lists the difference between predicted and measured levels; it does not calibrate the model.
-- **Sensitivity range** (from 3.4): further down the same section, the margin's range of movement under uncertain inputs (see below).
-
-⚠️ **No number changes because of this section** — it states what was already true. ⚠️ **How many rows the Multiple Paths ledger fits on one A4 page varies** with the length of this section and whether the overview map is present (measured: roughly **8–9 rows** with the overview map, **about 14 rows** without it; the rest flows onto a second page). **It is not a fixed count** — the set of scope notes changes with the conditions.
-
-### Sensitivity range and residuals table (from 3.4)
-
-The pass/fail verdict is a single value, but in practice it helps more to know how much margin there is and how far it could move given uncertain inputs. From 3.4, both are added to the reports. **Neither changes the calculation itself** — the existing pipeline is simply re-run with each input nudged, and the results are listed side by side as a range.
-
-**Sensitivity range** (heading "Sensitivity to input uncertainty", at the bottom of the "Notes on handling this result" section): shown on single-path, Multiple Paths, relay, and condition-explorer reports. It first states the baseline margin once, then lists one row each — for whichever apply to that link — as a margin range (dB): vegetation height (±30%), environment class (to the adjacent one), diffraction model (single ⇄ Bullington), how diffraction loss and vegetation attenuation are combined (summed ⇄ take-the-larger), and ground reflection (the two-ray interference spread). Inputs that make no measurable difference are grouped into one summary line instead of a row. On relay reports the rows describe the **weakest section** only (the other sections are not evaluated). On Multiple Paths and condition-explorer reports, this range is a **reference for the baseline condition only** (the other conditions are not evaluated).
-
-⚠️ **The uncertainty of the DEM elevation itself (±3 m) is not among these rows.** Antenna heights are measured from the ground, so shifting the whole terrain profile by the same amount leaves the line of sight and the terrain in exactly the same relative position — the range would always be zero. **A range for DEM reading error is therefore not yet available**: do not read the listed axes as covering every source of uncertainty (that the terrain resolution step moves the result is stated in the standing notes of the same section).
-
-**Residuals table** (heading "Measured-vs-predicted residuals"): shown on the Multiple Paths summary report. It only appears when at least one path in the batch has `meas_dbm` filled in, and shows the count, median, and spread (IQR) of the residual (predicted minus measured, after adding back the feed-line loss) for each **environment class × band × distance band** layer. Rows where `meas_method` is `spot` (single-point readings) can be dropped from the stats with the Multiple Paths window's "Exclude spot measurements from stats" checkbox (included by default). ⚠️ Spot readings can be off by ±5-10 dB due to multipath, so when they are not excluded, expect the median and IQR of a layer with many `spot` rows to be correspondingly wider (and skewed). The table is omitted entirely for batches with no measured values.
+> **About A4 reports**: the print reports (`report.html`, `summary.html`, `report_all.html` and so on), and the "Notes on handling this result" section, the sensitivity range and the measured-residuals table at their foot, are **RadioSim Pro reports** and are not part of Link. Link shows the spread from varying the assumptions, and on REVIEW the assumptions that would flip the verdict, in the top bar (→ [Accuracy Statement](#accuracy-statement)). For how to read reports saved by 3.x, see the 3.x manual.
 
 ### Output column specification (the output contract) and its change policy
 
@@ -916,11 +768,14 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 
 ⚠️ **This policy is not a promise never to change anything** — it is the road a change has to travel.
 
-> 📣 **Advance notice (coming in the successor, RadioSim Link 1.0 — nothing changes in RadioSim Pro 3.x)**:
-> - **The `status` column becomes multi-valued.** Today, `status` in `summary.csv` / `hops.csv` / `scenario.csv` has 3 values: **OK** (margin ≥ 0 dB) / **NG** (< 0 dB) / **ERROR** (the calculation or an output file failed, so no verdict could be given). In Link 1.0, the sensitivity calculation introduced in 3.4 (a recalculation across pessimistic/optimistic assumptions — vegetation height, environment class, diffraction model, and so on) will feed into the verdict, giving four values: **OK** (holds even under pessimistic assumptions) / **NG** (fails even under optimistic assumptions) / **REVIEW** (flips depending on assumptions — a site visit is recommended) / **ERROR** (unchanged — no verdict could be given). **`ERROR` is not renamed.** The column name, its position, and the 0 dB margin line between OK and NG do not change. What changes is which margin is held against that line: today a single margin, computed under the default assumptions, decides OK/NG; in Link 1.0 the line is applied under both the pessimistic and the optimistic assumptions — OK if the link holds under both, NG if it fails under both, REVIEW if the answer depends on the assumptions. **If your code branches on `status == "OK"`, we recommend handling `REVIEW` separately as "needs review" in Link 1.0** — treating everything other than `OK` as NG would drop links that a site visit would actually confirm. The new values and the conditions for each will be spelled out in the Link 1.0 changelog.
-> - **Two columns will be appended (end of file only).** A calculation profile ID (distinguishing the current calculation method from a compatibility mode that reproduces the method used when an older project file was created) and a hash of the input settings. Existing columns are unaffected.
-> - **The on-screen/report "Rice K factor" (the current-value estimate, computed as `initial_k − diff_loss / 3`, display-only) will be reconsidered.** The "3" in that formula has no cited basis. After measuring how much it actually matters in 3.4/3.5/3.6/3.7/3.8/3.9, Link 1.0 will decide whether to leave it as is, change how it's computed, or drop the field. **Nothing changes about it right now.**
-> - ⚠️ **This notice follows change policy 2** (published in both the CHANGELOG and this manual). **3.4/3.5/3.6/3.7/3.8/3.9 shipped with no such change. Development of 3.x ends with 3.9.1, and these changes arrive in the successor, Link 1.0, instead of a 4.0** (the notice in 3.9.1 is the last one before the change).
+> 📣 **What changed in RadioSim Link 1.0 (announced in 3.4–3.9.1, change policy 2)**:
+> - **The `status` column now has four words** (`OK` / `NG` / `REVIEW` / `ERROR`). The column name, its position, and the 0 dB margin line between `OK` and `NG` are unchanged. What changed is which margin is held against that line. The notice said "OK if it holds even under pessimistic assumptions, NG if it fails even under optimistic ones"; in practice the verdict is decided from the margins of **every combination** of the varied assumptions. `OK` means **the link closes within the assumptions evaluated**; terrain resolution and DEM elevation error are not varied. A sample whose terrain fetch failed on the network makes the row `ERROR` (samples with no elevation tile — at sea or outside Japan — are computed at 0 m, and the report states how many). The words are defined under "The four `status` words" below. **`ERROR` is not renamed.** If your code reads `status == "OK"` as a yes/no, handle `REVIEW` separately as "needs review" (treating everything other than `OK` as a failure drops links that a site check would confirm).
+> - **Two columns were appended** (the calculation profile ID `calc_profile` and the input-settings hash `input_hash`). No existing column moved.
+> - **A `scope_notes` column (the assumption stamps) was appended to `summary.csv`, `hops.csv` and `scenario.csv`** (an addition outside the advance notice; columns are only ever appended at the end, as the rules say). Its values are listed under "Assumption stamps (`scope_notes`)" below.
+> - **The on-screen/report "Rice K factor" (current value) was removed.** It was a display-only estimate computed from the diffraction loss as `initial_k − diff_loss / 3`; the "3" had no cited basis, and with the product default (initial value 10) it read 0 on every path whose diffraction loss exceeded 30 dB (measured in 3.4). It was never used in the calculation, so no other number moves.
+> - **Vegetation loss below 1 GHz is now larger.** This was not in the notice (the column contract does not change, so change policy 2 does not apply), but numbers move, so it is stated here. What changed and by how much is under [Vegetation Attenuation](#vegetation-attenuation). The way terrain elevation is read (interpolated between samples) and the ground-reflection range on terrain-blocked paths (no longer shown on paths that carry diffraction loss) changed as well.
+> - **How much the numbers moved**: the 31 verification paths were run with the 3.9.x method (calculation profile `v1`) and the Link 1.0 method (`v2`). 13 paths moved to `REVIEW` (9 from `OK`, 4 from `NG`); none flipped between `OK` and `NG`. The margin moved on 28 paths, by more than 1 dB on 9 (the largest drop −13.32 dB from vegetation loss, the largest rise +11.62 dB from diffraction loss).
+> - Project files saved by 3.x open with the 3.9.x method (`v1`) (→ [Project Files (.rsproj)](#project-files-rsproj)).
 
 > 🔴 **Changed in 3.9 (announced in 3.8)**: **The minimum supported Python version, for running from source, rose from 3.11 to 3.12.** This has no effect if you use the packaged exe (installer or ZIP). `numpy` moved from 2.4.4 to 2.5.3 at the same time. We compared the calculation results and the output CSVs before and after the update and confirmed that not a single value changed.
 
@@ -928,12 +783,39 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 
 ⚠️ **Free-text columns (`note` / `error` / `label`) are prefixed with `'` when the value starts with `=` `+` `@` and similar**, so spreadsheets do not evaluate them as formulas. Values that read as numbers (a negative margin, for instance) are written as they are.
 
+**The four `status` words** (calculation profile `v2`): the status is decided not by the single margin computed under the default assumptions, but by the margins of every combination of varied assumptions. What is varied: vegetation height (±30% of the value entered), area class (up to the neighbouring class), the diffraction method (single and Bullington) and how diffraction loss and vegetation loss are combined (their sum or the larger of the two), in every combination; plus the swing of the ground reflection (from the cancelling side to the reinforcing side), and one more run with missing land pixels of the elevation data filled from their neighbours.
+
+- `OK` = **the link closes within the assumptions evaluated** (margin ≥ 0 dB in every combination). Terrain resolution and the error of the DEM elevations are not varied, so they are not covered.
+- `NG` = margin < 0 dB in every combination.
+- `REVIEW` = **the result flips with the assumptions** (it closes under the default assumptions but fails in the worst combination, or fails under the defaults but closes in the best one). A site check is recommended.
+- `ERROR` = no status could be given (the calculation or the artifacts failed, or some terrain samples are missing because fetching them failed).
+- `margin_db` and the other numbers are always the values under the default assumptions, whatever the word.
+- Code that reads everything other than `OK` as a failure will also drop the `REVIEW` links. Treat `REVIEW` separately, as “check”.
+- Calculation profile `v1` (the 3.9.x method, used when an older project without a calculation profile is opened) decides `OK` / `NG` from the default margin alone, as 3.9.x did, and never gives `REVIEW`.
+
+**Assumption stamps (`scope_notes`)**: the assumptions and scope that apply to the row's result, written as the names below joined with `;` (for example `dem_surface;env_empirical;ground_reflection;earth_k_fixed;resolution_low`). The names are the same in every display language. They carry the same content as "Assumptions and scope of this result" in the verdict band on screen. Empty on rows where the calculation did not run.
+
+| Name | Meaning |
+| --- | --- |
+| `dem_surface` | Elevations are a bare-earth model (no buildings or trees). Always present |
+| `veg_uniform` | The vegetation height entered is applied as one value along the whole path (when the vegetation height is above 0) |
+| `env_empirical` | Environment loss is an empirical figure for the chosen area class. Always present |
+| `ground_reflection` | The received level leaves out ground reflection (two-ray interference). Always present |
+| `earth_k_fixed` | The effective earth-radius factor is fixed at the standard-atmosphere 4/3. Always present |
+| `diff_bullington` | Diffraction uses Bullington (reads low where ridges are well separated; no spherical-earth term) |
+| `resolution_high` / `resolution_medium` / `resolution_low` | The terrain resolution step ("low" uses 20 m spacing and skips DEM pixels) |
+| `rain_zeroed` / `rain_extrapolated` | Rain attenuation taken as 0 dB below 1 GHz / extrapolated beyond the coefficient table (40 GHz) |
+| `gas_zeroed` / `gas_extrapolated` | Gas attenuation taken as 0 dB below 1 GHz / outside its valid range (1-350 GHz) |
+| `veg_extrapolated` | The vegetation coefficient is extrapolated outside its defined range (1-6 GHz) (calculation profile `v1`) |
+| `veg_discontinuous` | The vegetation coefficient switches to a different formula at 6 GHz and above, and the value jumps at that boundary (calculation profile `v2`; unverified) |
+| `diff_veg_serial` | Shadowed stretches are charged both diffraction loss and vegetation attenuation (the total reads high; unverified) |
+
 #### `summary.csv` (Multiple Paths — **one row per path**)
 
 | Column | Unit | Meaning |
 | --- | --- | --- |
 | `id` | — | Path ID (the `id` of the input CSV) |
-| `status` | — | Status (`OK` / `NG` / `ERROR`) |
+| `status` | — | Status (`OK` / `REVIEW` / `NG` / `ERROR`; see “The four `status` words” above) |
 | `freq_mhz` | MHz | Frequency |
 | `gain_tx_dbi` | dBi | TX antenna gain |
 | `gain_rx_dbi` | dBi | RX antenna gain |
@@ -956,6 +838,9 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | `samples` | points | How many terrain samples were taken for this link. It is **derived per row** from the resolution level and the path, so it differs from row to row within one CSV. Note that on "high" and "medium" the samples are **not evenly spaced** (they sit on DEM pixel edges, except when the count hits the upper limit; "low" keeps a 20 m even spacing), so **the individual spacings cannot be derived from this count** (only the average spacing can be approximated, as `horiz_m ÷ (samples − 1)`); the pixel size that actually applies is stated in the report's handling notes |
 | `horiz_m` | m | Horizontal distance between the two ends (integer). `slant_m` includes the antenna-height and elevation difference, so use this column — not `slant_m` — when you want the effective spacing (`horiz_m ÷ (samples − 1)` is still only an approximation for resolution levels whose samples are not evenly spaced) |
 | `dem_fail_pct` | % | Share of terrain samples where the DEM fetch failed because of a network problem or an unexpected error (such as a tile that could not be decoded) (**not capped**). Legitimate sea-level (0 m) values and points where GSI simply has no data (404 — sea, outside Japan) are not counted |
+| `calc_profile` | — | Calculation profile ID (`v2` is the Link 1.0 calculation method, `v1` the 3.9.x one). Empty on rows whose input could not be resolved |
+| `input_hash` | — | Hash of the input settings (text starting with `i1-`). The same value means the same inputs that determine the calculation. It leaves out the calculation profile and the terrain (the same settings can give different numbers once the elevation data is re-fetched). Empty on rows whose input could not be resolved |
+| `scope_notes` | — | The names of the assumptions and scope that apply to the row's result, joined with `;` (see "Assumption stamps (`scope_notes`)" above). Empty on rows where the calculation did not run |
 
 ⚠️ **A row may carry numbers even when `status` is `ERROR`** — the calculation went through and only the artifacts (graph, report) failed to be written. The `error` column says what is missing.
 
@@ -968,7 +853,7 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | `hop_id` | — | Section ID |
 | `from` | — | Name of the waypoint the section starts at |
 | `to` | — | Name of the waypoint the section ends at |
-| `status` | — | Status of the section (`OK` / `NG` / `ERROR`) |
+| `status` | — | Status of the section (`OK` / `REVIEW` / `NG` / `ERROR`; see “The four `status` words” above) |
 | `freq_mhz` | MHz | Frequency |
 | `gain_tx_dbi` | dBi | TX antenna gain |
 | `gain_rx_dbi` | dBi | RX antenna gain |
@@ -982,8 +867,11 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | `f1_depth_x` | ×F1 | F1 intrusion depth — how many F1 radii the obstruction reaches into the zone (**not capped**). When `f1_pct` reads 100, `1.00` means *exactly* full obstruction while `2.50` means it reaches 2.5 F1 radii past the line of sight |
 | `samples` | points | How many terrain samples were taken for this section. It is **derived per section** from the resolution level and the section (its length, bearing and latitude), so it differs between sections of one route |
 | `dem_fail_pct` | % | Share of terrain samples where the DEM fetch failed because of a network problem or an unexpected error (such as a tile that could not be decoded) (**not capped**). Each section fetches its own terrain, so this differs between sections |
+| `calc_profile` | — | Calculation profile ID (`v2` is the Link 1.0 calculation method, `v1` the 3.9.x one). Empty on rows whose input could not be resolved |
+| `input_hash` | — | Hash of the input settings (text starting with `i1-`). The same value means the same inputs that determine the calculation. It leaves out the calculation profile and the terrain (the same settings can give different numbers once the elevation data is re-fetched). Empty on rows whose input could not be resolved |
+| `scope_notes` | — | The names of the assumptions and scope that apply to the row's result, joined with `;` (see "Assumption stamps (`scope_notes`)" above). Empty on rows where the calculation did not run |
 
-⚠️ **Losses are never chained across sections** (a regenerative relay receives and transmits anew). The overall status is that of the section with the smallest margin, and it is **`ERROR` whenever any section could not be judged (`ERROR`)** (the screen shows this as `ERR`).
+⚠️ **Losses are never chained across sections** (a regenerative relay receives and transmits anew). The overall status takes the heaviest section status in the order `NG` > `REVIEW` > `OK`, and it is **`ERROR` whenever any section could not be judged (`ERROR`)** (the screen shows `ERROR` as well).
 
 #### `scenario.csv` (Condition Explorer — **one row per condition**, one per point in a sweep)
 
@@ -991,7 +879,7 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | --- | --- | --- |
 | `label` | — | Condition name (the axis value in a sweep) |
 | `axis_value` | — | The condition name in compare mode (same value as `label`), or the axis value in a sweep |
-| `status` | — | Status (`OK` / `NG` / `ERROR`) |
+| `status` | — | Status (`OK` / `REVIEW` / `NG` / `ERROR`; see “The four `status` words” above) |
 | `rx_dbm` | dBm | RX level |
 | `margin_db` | dB | Margin |
 | `total_loss_db` | dB | Total loss |
@@ -1017,6 +905,9 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | `f1_depth_x` | ×F1 | F1 intrusion depth — how many F1 radii the obstruction reaches into the zone (**not capped**). When `f1_pct` reads 100, `1.00` means *exactly* full obstruction while `2.50` means it reaches 2.5 F1 radii past the line of sight |
 | `axis` | — | Name of the sweep axis (e.g. `freq_mhz`); empty in compare mode |
 | `dem_fail_pct` | % | Share of terrain samples where the DEM fetch failed because of a network problem or an unexpected error (such as a tile that could not be decoded) (**not capped**). The condition explorer fetches terrain once and holds it fixed while varying conditions, so **every row carries the same value** |
+| `calc_profile` | — | Calculation profile ID (`v2` is the Link 1.0 calculation method, `v1` the 3.9.x one). Empty on rows whose input could not be resolved |
+| `input_hash` | — | Hash of the input settings (text starting with `i1-`). The same value means the same inputs that determine the calculation. It leaves out the calculation profile and the terrain (the same settings can give different numbers once the elevation data is re-fetched). Empty on rows whose input could not be resolved |
+| `scope_notes` | — | The names of the assumptions and scope that apply to the row's result, joined with `;` (see "Assumption stamps (`scope_notes`)" above). Empty on rows where the calculation did not run |
 
 ⚠️ Sweeping `freq_mhz` / `h_tx` / `h_rx` / `veg_h` still puts a same-named fixed column (e.g. `freq_mhz`) alongside `axis_value` — they mean different things: `axis_value` is the value being swept, while the fixed column is **the actual value used for every parameter in that row**.
 
@@ -1027,6 +918,8 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | `Distance_m` | m | Horizontal distance from the TX site (0.1 m resolution) |
 | `Elevation_m` | m | Elevation, raw — before the earth-curvature correction (0.01 m resolution). **A sample that could not be fetched because of a network problem or an unexpected error (such as a tile that could not be decoded) is an empty cell (NaN)** (announced in 3.2, applied in 3.3). ⚠️ **`0.0` is not always sea level** — points where GSI simply has no data (404 — sea, outside Japan) and pixels with missing data also come out as `0.0`, and their `elev_source` still names the source (`gsi_dem` and so on). The empty cell and `elev_source` mark only those failed fetches |
 | `elev_source` | — | Where this sample's elevation came from: the `source_id` of the DEM source actually used. Two values are reserved — `gsi_dem` (the built-in GSI DEM) and `unavailable` (could not be fetched; network problem or unexpected error) — and samples taken from an external source you declared carry that source's own `source_id` |
+| `calc_profile` | — | Calculation profile ID (`v2` is the Link 1.0 calculation method, `v1` the 3.9.x one). Empty on rows whose input could not be resolved |
+| `input_hash` | — | Hash of the input settings (text starting with `i1-`). The same value means the same inputs that determine the calculation. It leaves out the calculation profile and the terrain (the same settings can give different numbers once the elevation data is re-fetched). Empty on rows whose input could not be resolved |
 
 ⚠️ **The row count is exactly the number of terrain samples taken for that run** (derived from the resolution level and the path).
 
@@ -1036,16 +929,16 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 
 ## Uninstall
 
-**Installer build**: Uninstall `RadioSimPro` from "Apps & features" (or the Start menu).
+**Installer build**: Uninstall `RadioSim Link` from "Apps & features" (or the Start menu).
 
 At the end of the uninstall you can choose, **by category**, which data to remove from this PC. **Only the boxes you tick are deleted**, and **nothing is ticked by default (everything is kept)**. Only categories that actually exist are listed.
 
 | Choice | What is deleted | What you lose |
 | --- | --- | --- |
-| UI settings and last used input values | `%APPDATA%\RadioSim\radiosim_conf.json` | The next install starts from the defaults |
-| DEM tile disk cache and logs | `%LOCALAPPDATA%\RadioSim\` | Elevation data is fetched again on the next run |
-| Saved result packages | `Documents\RadioSim\` | ⚠️ **Past results are gone** (they cannot be recreated) |
-| Display language files you added | `%APPDATA%\RadioSim\lang\` | Translations you added are gone (the bundled Japanese and English remain) |
+| UI settings and last used input values | `%APPDATA%\RadioSim\Link\radiosim_conf.json` | The next install starts from the defaults |
+| Logs and working data of the window | `%LOCALAPPDATA%\RadioSim\Link\` | The logs are gone. The working data of the window is recreated at the next start |
+| Terrain and background map disk cache (shared with RadioSim Pro 3.9) | `%LOCALAPPDATA%\RadioSim\terrain_cache\` | Elevation and background map tiles are fetched again next time. ⚠️ 3.9 uses the same cache, so 3.9 fetches them again too |
+| Display language files you added | `%APPDATA%\RadioSim\Link\lang\` | Translations you added are gone (the bundled Japanese and English remain) |
 
 Anything left unticked stays on this PC and is picked up again by the next install. If something could not be deleted (a file left open, for example), its path is shown.
 
@@ -1065,15 +958,15 @@ The portable build keeps settings, cache, and results inside the extracted folde
 ### Accuracy
 
 - DEM horizontal resolution (5–10 m for the built-in GSI DEM; a DEM source you add may be coarser) is the hard ceiling for accuracy; individual building obstructions are not modeled
-- The Bullington method is an approximation; **on single-obstacle paths**, errors of ±5–15 dB relative to measurements are expected (**the range says nothing about the combined loss of several overlapping obstacles**)
-- 🔴 **Diffraction loss can come out too high or too low, and there is no way to tell in advance which paths are trustworthy.** Version 3.0 replaced the diffraction model with the **Bullington equivalent knife edge (ITU-R P.526 4.5.1)**, removing two defects: the divergence that drove mountain paths to hundreds or thousands of dB, and a **discontinuity that moved the result by 84 dB when vegetation height or antenna height changed by 1 m** (raising an antenna by 1 m made the diffraction loss 84 dB worse). **The possibility of being wrong has not gone away**: (1) the combined loss has only been placed alongside two structurally different methods (Epstein-Peterson and the previous custom implementation) to check its order of magnitude — it has **not been checked against measurements or a reference implementation**; (2) **where two or more ridges are well separated the result reads low** (a known property of this method, accepted by the standard that defines it); (3) on a single hill it now reads **higher** than before, by the standard correction term; (4) **a finer terrain resolution raises the diffraction loss** (up to +407% from the 20 m "low" step to the pixel-edge "high" step); note that sampling *within* "high" no longer has a step size to tune - DEM elevations are constant inside a pixel, so placing the samples on the pixel edges removes that degree of freedom entirely (measured: 27.02 dB at 210 pixel-edge samples against a converged 27.014 dB at 250 000 samples); (5) the **spherical-earth term is not included**, so a **long, flat path with low antennas beyond the radio horizon** (over sea or tidal flats) can read low — none of the 26 representative paths of the 3.0-era corpus met that condition (the links added since have not been checked for it), but **the product does not check for it**. ⚠️ **Neither the amount of relief nor the Fresnel blockage tells you which paths are affected** — relief is not a predictor. ⚠️ **Fresnel blockage is capped at 100% everywhere it is shown** (screen, report, CSV) even though the internal raw value goes above it, so the percentage will not warn you.
-- 🛡 **What you can do about it**: switch "Diffraction Model" to `Single`, run the path again, and compare the two numbers. **Where they differ substantially, do not trust the default (Bullington) value** — the verdict may read NG, but **you cannot tell from these numbers whether that NG is correct**. ⚠️ **This does not tell you which one is right.** A large gap means the result **depends heavily on the choice of model** — that is the diagnosis. **A small gap does not guarantee accuracy either**, since neither value has been checked against measurements or a reference implementation. ⚠️ `Single` does not represent the combined loss of several obstacles (it looks at one point only) and does not apply the standard correction term, so it **comes out lower than Bullington**. ⚠️ How that relates to the true value is equally unknown — it does not mean `Single` is the safer side
+- The Bullington method is an approximation for multiple obstacles. The calculations are not calibrated against measurements, so no error range (±N dB) can be given. **The combined loss of several overlapping obstacles has not been checked against measurements or a reference implementation**
+- 🔴 **Diffraction loss can come out too high or too low, and there is no way to tell in advance which paths are trustworthy.** Version 3.0 replaced the diffraction model with the **Bullington equivalent knife edge (ITU-R P.526 4.5.1)**, removing two defects: the divergence that drove mountain paths to hundreds or thousands of dB, and a **discontinuity that moved the result by 84 dB when vegetation height or antenna height changed by 1 m** (raising an antenna by 1 m made the diffraction loss 84 dB worse). **The possibility of being wrong has not gone away**: (1) the combined loss has only been placed alongside two structurally different methods (Epstein-Peterson and the previous custom implementation) to check its order of magnitude — it has **not been checked against measurements or a reference implementation**; (2) **where two or more ridges are well separated the result reads low** (a known property of this method, accepted by the standard that defines it); (3) on a single hill it now reads **higher** than before, by the standard correction term; (4) **a finer terrain resolution raises the diffraction loss** (up to +407% from the 20 m "low" step to the pixel-edge "high" step); note that sampling *within* "high" no longer has a step size to tune - DEM elevations are constant inside a pixel, so placing the samples on the pixel edges removes that degree of freedom entirely (measured: 27.02 dB at 210 pixel-edge samples against a converged 27.014 dB at 250 000 samples); (5) the **spherical-earth term is not included**, so a **long, flat path with low antennas beyond the radio horizon** (over sea or tidal flats) can read low — none of the 26 representative paths of the 3.0-era corpus met that condition (the links added since have not been checked for it), but **the product does not check for it**. ⚠️ **Neither the amount of relief nor the Fresnel blockage tells you which paths are affected** — relief is not a predictor. ⚠️ **Fresnel blockage is capped at 100% on screen and in the CSV** even though the internal raw value goes above it, so the percentage will not warn you.
+- 🛡 **What you can do about it**: switch "Diffraction Model" to `Single`, compute the path again, and compare the two numbers. **Where they differ substantially, do not trust the default (Bullington) value** — the verdict may read NG, but **you cannot tell from these numbers whether that NG is correct**. ⚠️ **This does not tell you which one is right.** A large gap means the result **depends heavily on the choice of model** — that is the diagnosis. **A small gap does not guarantee accuracy either**, since neither value has been checked against measurements or a reference implementation. ⚠️ `Single` does not represent the combined loss of several obstacles (it looks at one point only) and does not apply the standard correction term, so it **comes out lower than Bullington**. ⚠️ How that relates to the true value is equally unknown — it does not mean `Single` is the safer side
 - The vegetation model is empirical; species, density, and seasonal variation are not accounted for
 - Environmental loss coefficients are empirical; suitability for specific regions is not guaranteed
 
 ### Data Coverage
 
-- **The built-in DEM (GSI) covers Japan only.** GSI tiles do not cover areas outside Japan; with the DEM source left at GSI, coordinates outside Japan will return elevation 0 m. If you need elevation outside Japan, add an external source as described in "Adding a DEM Source (User Extension)". You can also add your own background map for the map window as described in "Adding a Background Map Source (User Extension)". **The map embedded in reports follows whichever background source you last selected in the map window** (from 3.6), so selecting an added background map source makes it appear outside Japan too
+- **The built-in DEM (GSI) covers Japan only.** GSI tiles do not cover areas outside Japan; with the DEM source left at GSI, coordinates outside Japan will return elevation 0 m. If you need elevation outside Japan, add an external source as described in "Adding a DEM Source (User Extension)". You can also add your own background map as described in "Adding a Background Map Source (User Extension)". **The saved map PNG also follows the basemap chosen at the top right of the map**, so selecting an added background map source makes it appear outside Japan too
 - `dem5a_png` / `dem5b_png` (5 m) do not cover the entire country; missing areas fall back to `dem_png` (10 m)
 - Ocean, lakes, and missing data areas are treated as elevation 0 m
 
@@ -1084,11 +977,8 @@ The portable build keeps settings, cache, and results inside the extracted folde
 
 ### Operation
 
-- Parameters cannot be changed while the graph window is open; close it first, then re-run
 - The terrain cache is cleared on restart; the disk cache persists across sessions
-- 🔴 **Restart RadioSim after changing the display scale** (if you change Windows "Scale and layout" **while the app is running**). Without a restart, dragging **the launcher** makes **its size drift continuously while you drag** — shrinking after you raise the scale, growing after you lower it. ⚠️ **Restarting restores the correct size.** ⚠️ **Only the launcher is affected** — we verified by measurement that resizable windows (map, batch, scenario, multi-hop, graph) do not drift. **Leave the launcher alone and you can keep working.** ⚠️ This does not happen if you have not changed the scale since launch (using several monitors is fine by itself). ⚠️ The cause is in the underlying GUI toolkit (Tk), not in the application: we verified by measurement that it cannot be worked around from our side (more than ten candidate workarounds were tried, none of them worked). ⚠️ 3.9 moved Tk from 8.6 to 9.0, and **we verified by measurement that 9.0 shows the same problem**
-- When monitors with different display scales are in use, moving a window to another monitor resizes the text of the whole application to match that scale. Only the menu bar strip (File / Settings / Help) is drawn by Windows, so it keeps the scale of the monitor its own window sits on and may look smaller (or larger) than the rest. This affects appearance only, not operation
-- After you change the Windows display scale, **until you sign in again**, the check mark (✓) in drop-down menus may be drawn thick and large so that it overlaps the text next to it, and the arrow (▸) that marks a submenu may disappear (for example Theme, Language and Coordinate Display in the Settings menu). **Signing out of Windows and signing back in fixes it** (restarting RadioSim does not). Both marks are drawn by the underlying GUI toolkit (Tk) with legacy Windows bitmaps, whose size is fixed by the display scale in effect when you signed in. This affects appearance only, not operation
+- After rewriting a declaration file (DEM source or background map source), the change does not take effect until Link is restarted
 
 ---
 
@@ -1096,7 +986,7 @@ The portable build keeps settings, cache, and results inside the extracted folde
 
 Please report bugs and feature requests via [GitHub Issues](https://github.com/kumahide/radiosim/issues).
 
-**Attach the zip created by Help → "Save Diagnostic Package..."** It bundles the version, settings, recent log, cache statistics, environment info, and storage paths; coordinates, credentials, and usernames in paths are masked automatically (see [Help](#help)). Result files are unchecked by default, so you choose whether to include project data.
+**Attach the zip created by "Save Diagnostic Package..." in the Settings panel.** It bundles the version, settings, recent log, cache statistics, environment info, and storage paths; coordinates, credentials, and usernames in paths are masked automatically (see [Help](#help)). Result files are unchecked by default, so you choose whether to include project data.
 
 ---
 
@@ -1104,4 +994,4 @@ Please report bugs and feature requests via [GitHub Issues](https://github.com/k
 
 © 2026 BearValley AI Craftworks. All rights reserved.
 
-This software is distributed under the **MIT License**, commercial use included. The license text ships as `LICENSE`, next to `RadioSimPro.exe`.
+This software is distributed under the **MIT License**, commercial use included. The license text is in `LICENSE` in the install folder (for the portable build, the extracted folder).

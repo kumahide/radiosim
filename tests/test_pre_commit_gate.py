@@ -20,10 +20,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import time
 
 import pytest
+from conftest import structural_skip
 
-_REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+_REPO =os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 _GATE = os.path.join(_REPO, "tools", "qa-hook", "pre-commit-gate.mjs")
 _SCOPE = os.path.join(_REPO, "tools", "qa-hook", "gate-scope.json")
 _CACHE = os.path.join(_REPO, "tools", "qa-hook", "pytest-cache.mjs")
@@ -39,7 +42,8 @@ def _node(script: str, cwd: str) -> str:
     path = os.path.join(cwd, "_probe_gate.mjs")
     with open(path, "w", encoding="utf-8") as f:
         f.write(f'import {{ commitPaths, islandFor, islandTargets, isCommitOrPush, isPush, '
-                f'versionLineOnly, versionReaders, versionChain }} from "file:///{src}";\n')
+                f'versionLineOnly, versionReaders, versionChain, fullMinusFor, commitPlan, '
+                f'allTestFiles }} from "file:///{src}";\n')
         cache = _CACHE.replace("\\", "/")
         f.write(f'import {{ cacheInputs, recordFullPass, lastFullPass }} from "file:///{cache}";\n')
         f.write(script)
@@ -119,6 +123,108 @@ class TestIslandTargets:
             "tests/test_field_a.py", "tests/test_field_b.py",
             "tests/test_layers.py", "tests/test_repo_hygiene.py",
         ]
+
+
+_FM_SCOPE = {
+    **_SCOPE_FIXTURE,
+    "full_prefixes": ["core/", "lang/", "tests/conftest.py"],
+    "tests_walkers": ["tests/test_hooks.py::test_walker"],
+    "full_minus": {"prefixes": ["core/"],
+                   "skip_tools": ["tests/test_hooks.py", "tests/test_tool.py"],
+                   "keep": ["tests/test_tool.py::test_reads_core", "tests/test_core.py::test_x"]},
+}
+
+
+def _fm_tree(root) -> None:
+    tests = root / "tests"
+    (tests / "sub").mkdir(parents=True)
+    (tests / "__pycache__").mkdir()
+    for rel in ["test_core.py", "test_hooks.py", "test_tool.py", "test_layers.py", "conftest.py",
+                "helper.py", "sub/test_deep.py", "sub/deep_test.py", "__pycache__/test_old.py"]:
+        (tests / rel).write_text("", encoding="utf-8")
+
+
+def _fm(paths, tmp_path, *, push=False, scope=_FM_SCOPE):
+    out = _node(f"const p = commitPlan({json.dumps(scope)}, {json.dumps(paths)}, process.cwd(),"
+                f" {{ push: {json.dumps(push)}, versionOnly: false }});\n"
+                "process.stdout.write(JSON.stringify(p));\n", str(tmp_path))
+    return json.loads(out)
+
+
+class TestFullMinusFor:
+    """O-030＝製品のコードだけのコミットは「フルから道具の試験を引いたもの」。"""
+
+    def test_all_test_files_walks_like_pytest(self, tmp_path):
+        _fm_tree(tmp_path)
+        got = json.loads(_node("process.stdout.write(JSON.stringify(allTestFiles(process.cwd())));\n",
+                               str(tmp_path)))
+        assert got == ["tests/sub/deep_test.py", "tests/sub/test_deep.py", "tests/test_core.py",
+                       "tests/test_hooks.py", "tests/test_layers.py", "tests/test_tool.py"]
+
+    def test_core_only_is_full_minus_with_keep_put_back(self, tmp_path):
+        _fm_tree(tmp_path)
+        p = _fm(["core/a.py"], tmp_path)
+        assert p["name"] == "full-minus"
+        assert set(p["tests"]) == {
+            "tests/test_core.py", "tests/test_layers.py", "tests/sub/test_deep.py",
+            "tests/sub/deep_test.py",
+            "tests/test_tool.py::test_reads_core",  # 引いたファイルの中の keep
+        }  # keep の test_core.py::test_x は引いていないファイル＝ファイルごと走るので足さない
+
+    def test_a_changed_test_puts_the_walkers_back(self, tmp_path):
+        """試験を変えたコミットは、引いたファイルの中の走査系も走らせる（islandFor と同じ・B-368）。"""
+        _fm_tree(tmp_path)
+        p = _fm(["core/a.py", "tests/test_core.py"], tmp_path)
+        assert "tests/test_hooks.py::test_walker" in p["tests"]
+        assert "tests/test_hooks.py" not in p["tests"]
+
+    def test_a_changed_skipped_file_runs_whole(self, tmp_path):
+        _fm_tree(tmp_path)
+        p = _fm(["core/a.py", "tests/test_hooks.py"], tmp_path)
+        assert "tests/test_hooks.py" in p["tests"]
+        assert "tests/test_hooks.py::test_walker" not in p["tests"]
+        assert "tests/test_tool.py" not in p["tests"]
+
+    @pytest.mark.parametrize("paths", [
+        pytest.param(["core/a.py", "lang/ja.json"], id="文言"),
+        pytest.param(["core/a.py", "tests/conftest.py"], id="conftest"),
+        pytest.param(["core/a.py", "tests/data/x.json"], id="試験の入力"),
+        pytest.param(["core/a.py", "tests/sub/test_deep.py"], id="tests 直下でない試験"),
+        pytest.param(["core/a.py", "notes/a.txt"], id="ほかの面と混ざる"),
+        pytest.param(["core2/a.py"], id="接頭辞は字の部分一致でない"),
+        pytest.param([], id="空"),
+    ])
+    def test_anything_else_falls_back_to_full(self, tmp_path, paths):
+        _fm_tree(tmp_path)
+        assert _fm(paths, tmp_path) is None
+
+    def test_tests_only_stays_on_the_islands_path(self, tmp_path):
+        """製品の面を含まないコミットは今までどおり islandFor の和集合（full_minus に入らない）。"""
+        _fm_tree(tmp_path)
+        assert _fm(["tests/test_core.py"], tmp_path)["name"] == "tests"
+
+    def test_push_is_always_full(self, tmp_path):
+        """push はいつもフル（2026-11-08 の「push は旧画面〔Tk〕だけ引く」は、旧画面の撤去
+        〔4.0 ステージ11a・2026-11-09〕で引くものが無くなった＝計画ごと外した）。"""
+        _fm_tree(tmp_path)
+        for paths in (["core/a.py"], ["tests/test_core.py"], []):
+            assert _fm(paths, tmp_path, push=True) is None
+
+    def test_push_without_the_key_is_full(self, tmp_path):
+        _fm_tree(tmp_path)
+        scope = {k: v for k, v in _FM_SCOPE.items() if k != "full_minus"}
+        assert _fm(["core/a.py"], tmp_path, push=True, scope=scope) is None
+        (tmp_path / "none").mkdir()
+        assert _fm(["core/a.py"], tmp_path / "none", push=True) is None   # 試験が 1 つも無い
+
+    def test_without_the_key_core_is_full(self, tmp_path):
+        """戻し方＝キーを消すと今の main の状態（製品のコードはフル）。"""
+        _fm_tree(tmp_path)
+        scope = {k: v for k, v in _FM_SCOPE.items() if k != "full_minus"}
+        assert _fm(["core/a.py"], tmp_path, scope=scope) is None
+
+    def test_no_tests_dir_is_full(self, tmp_path):
+        assert _fm(["core/a.py"], tmp_path) is None
 
 
 #: リポジトリを歩く字面。⚠️ **pytest の一時フォルダ（`tmp_path`）を歩く形は除く**
@@ -293,7 +399,7 @@ def test_deny_messages_say_the_order_and_that_nothing_ran():
 # 規則の穴（テストに版の字を直書きする形）は下の見張りが止める。
 _VERSION_SRC = (
     'import re\n\n'
-    'APP_NAME    = "RadioSim Pro"\n'
+    'APP_NAME    = "RadioSim Link"\n'
     'APP_VERSION = "3.7"\n'
     'APP_FULL    = f"{APP_NAME} {APP_VERSION}"\n'
     'COPYRIGHT   = "c"\n\n\n'
@@ -312,7 +418,7 @@ class TestVersionLineOnly:
         (_bump(_VERSION_SRC).replace("\n", "\r\n"), True),          # 改行の形だけは差にしない
         (_bump(_VERSION_SRC).replace('"c"', '"d"'), False),         # 2 行
         (_bump(_VERSION_SRC) + "X = 1\n", False),                   # 行を足した
-        (_VERSION_SRC.replace('APP_NAME    = "RadioSim Pro"', 'APP_NAME    = "X"'), False),
+        (_VERSION_SRC.replace('APP_NAME    = "RadioSim Link"', 'APP_NAME    = "X"'), False),
         (_VERSION_SRC, False),                                      # 同じ
         (_bump(_VERSION_SRC, '"3.8a1"  # x'), False),               # 字面の外
         (_bump(_VERSION_SRC, 'f"{APP_NAME}"'), False),
@@ -562,7 +668,7 @@ def _ceiling_env(tmp_path) -> dict:
     return {**os.environ, "GIT_CEILING_DIRECTORIES": str(tmp_path)}
 
 
-_KINDS = ["REFUSE_UNREAD", "REFUSE_CHDIR", "REFUSE_OPAQUE", "REFUSE_REWRITE"]
+_KINDS = ["REFUSE_UNREAD", "REFUSE_CHDIR", "REFUSE_OPAQUE", "REFUSE_UNRESOLVED", "REFUSE_REWRITE"]
 
 
 def _targets(tmp_path, repo, cases) -> list:
@@ -606,6 +712,9 @@ class TestCommitTarget:
             # push
             ("git add -A && git commit -m x && git push", r, "Bash"): "r|push",
             # 解けない場所・作業ディレクトリを動かす
+            # B-377＝明示した場所が解けない＝「別のリポジトリ」として通さない
+            (f'git -C "{tmp_path / "no-such"}" commit -m x', r, "Bash"): "REFUSE_UNRESOLVED",
+            (f'git --git-dir="{tmp_path / "no-such"}" commit -m x', r, "PowerShell"): "REFUSE_UNRESOLVED",
             ("git -C $HOME/r commit -m x", r, "Bash"): "REFUSE_OPAQUE",
             ("git -C ~/r commit -m x", r, "Bash"): "REFUSE_OPAQUE",
             ("GIT_DIR=/x/.git git commit -m x", r, "Bash"): "REFUSE_OPAQUE",
@@ -635,12 +744,41 @@ class TestCommitTarget:
     @pytest.mark.skipif(os.name != "nt", reason="`\\` 区切りのパスは Windows でだけパスとして読める")
     def test_bash_drops_unquoted_backslashes_like_git_would_see(self, tmp_path):
         """bash は引用符なしの `\\` を落とす＝git に届くのは別のパス（git も同じく失敗する）。
-        PowerShell では `\\` はそのまま届く。"""
+        PowerShell では `\\` はそのまま届く。解けない場所は B-377 から断る（旧：素通し）。"""
         repo, _, outside = _hooked_repo(tmp_path)
         back = str(repo).replace("/", "\\")
         got = _targets(tmp_path, repo, [[f"git -C {back} commit -m x", str(outside), "Bash"],
                                         [f"git -C {back} commit -m x", str(outside), "PowerShell"]])
-        assert got == ["null", "r"]
+        assert got == ["REFUSE_UNRESOLVED", "r"]
+
+    @pytest.mark.skipif(os.name != "nt", reason="MSYS のドライブの書き方（/d/…）は Windows の Git Bash だけのもの")
+    def test_git_bash_drive_paths_are_this_repository(self, tmp_path):
+        """B-377 の実測の形＝`git -C /d/dev/radiosim-repo commit`。Git Bash は `/d/…` を
+        `D:/…` に読み替えて git に渡すので、コミットは本当にこのリポジトリへ入る。旧は
+        node から直に解いて null＝「別のリポジトリ」として何も検査せずに通した（3 本）。
+        PowerShell は読み替えない＝git にも解けない形なので断る。"""
+        repo, _, outside = _hooked_repo(tmp_path)
+        drive, rest = os.path.splitdrive(str(repo))
+        msys = f"/{drive[0].lower()}{rest.replace(os.sep, '/')}"
+        got = _targets(tmp_path, repo, [
+            [f"git -C {msys} add x && git -C {msys} commit -q -F - <<'EOF'\nm\nEOF", str(outside), "Bash"],
+            [f'git -C "{msys}" push', str(outside), "Bash"],
+            [f"git -C {msys} commit -m x", str(outside), "PowerShell"],
+        ])
+        assert got == ["r", "r|push", "REFUSE_UNRESOLVED"]
+
+    def test_msys_drive_is_read_only_on_windows(self, tmp_path):
+        src = _GATE.replace("\\", "/")
+        probe = tmp_path / "_probe_msys.mjs"
+        probe.write_text(
+            f'import {{ msysDrive }} from "file:///{src}";\n'
+            "process.stdout.write(JSON.stringify([\n"
+            "  msysDrive('/d/dev/r', 'win32'), msysDrive('/D', 'win32'), msysDrive('/tmp/x', 'win32'),\n"
+            "  msysDrive('/dev/r', 'win32'), msysDrive('D:/dev/r', 'win32'), msysDrive('/d/dev/r', 'linux'),\n"
+            "]));\n", encoding="utf-8")
+        out = subprocess.run(["node", str(probe)], capture_output=True, text=True, encoding="utf-8",
+                             check=True, timeout=60)
+        assert json.loads(out.stdout) == ["D:/dev/r", "D:/", "/tmp/x", "/dev/r", "D:/dev/r", "/d/dev/r"]
 
     def test_a_linked_worktree_is_this_repository(self, tmp_path):
         repo, _, outside = _hooked_repo(tmp_path)
@@ -770,3 +908,52 @@ class TestHookTreeFor:
         out = subprocess.run(["node", str(probe)], capture_output=True, text=True, encoding="utf-8",
                              check=True, timeout=60, env=_ceiling_env(tmp_path))
         assert json.loads(out.stdout) == ["r", "r", "r", "wt"]
+
+
+# ============================================================
+# B-377：ゲートは自分の持ち時間で止めて断る（配線の時間切れに殺されると通ってしまう）
+# ============================================================
+# 🔴 2026-11-08（Link 1.0 ステージ9）＝フルが配線の 900 秒を超え、7 本のコミットと
+# push が「ちょうど 15 分待って」検査なしで通った。Claude Code はフックの時間切れを
+# 止めない誤りとして扱い、殺されたゲートは何も言えない。
+class TestOwnBudget:
+    def _budget_ms(self, tmp_path) -> int:
+        src = _GATE.replace("\\", "/")
+        probe = tmp_path / "_probe_budget.mjs"
+        probe.write_text(f'import {{ GATE_BUDGET_MS }} from "file:///{src}";\n'
+                         "process.stdout.write(String(GATE_BUDGET_MS));\n", encoding="utf-8")
+        out = subprocess.run(["node", str(probe)], capture_output=True, text=True, encoding="utf-8",
+                             check=True, timeout=60)
+        return int(out.stdout)
+
+    def test_a_run_past_its_time_is_stopped_and_never_a_pass(self, tmp_path):
+        """持ち時間を過ぎた pytest は止まり、`timedOut` で返る（合格にしない）。"""
+        (tmp_path / "test_slow.py").write_text(
+            "import time\n\ndef test_slow():\n    time.sleep(30)\n", encoding="utf-8")
+        src = _GATE.replace("\\", "/")
+        probe = tmp_path / "_probe_run.mjs"
+        probe.write_text(
+            f'import {{ runPytest }} from "file:///{src}";\n'
+            f"const r = runPytest({json.dumps(sys.executable)}, {json.dumps(str(tmp_path))}, "
+            "['test_slow.py', '-q', '-p', 'no:cacheprovider'], 1500);\n"
+            "process.stdout.write(JSON.stringify({timedOut: r.timedOut, code: r.code}));\n",
+            encoding="utf-8")
+        started = time.monotonic()
+        out = subprocess.run(["node", str(probe)], capture_output=True, text=True, encoding="utf-8",
+                             check=True, timeout=60)
+        got = json.loads(out.stdout)
+        assert got["timedOut"] is True and got["code"] != 0
+        assert time.monotonic() - started < 25, "持ち時間で止まらず、試験の終わりまで待った"
+
+    def test_real_wiring_outlasts_the_gates_own_budget(self, tmp_path):
+        """配線の時間切れがゲートの持ち時間より 1 分以上長いこと＝ゲートが先に答える。
+        逆だと、配線がゲートを殺してコマンドを通す（B-377 の (B) そのもの）。"""
+        path = os.path.join(_REPO, ".claude", "settings.local.json")
+        if not os.path.exists(path):
+            pytest.skip(structural_skip(".claude/ は git-ignore（CI には存在しない）。"))
+        with open(path, encoding="utf-8") as f:
+            hooks = json.load(f).get("hooks", {})
+        wired = [h for g in hooks.get("PreToolUse", []) for h in g.get("hooks", [])
+                 if "pre-commit-gate.mjs" in h.get("command", "")]
+        assert len(wired) == 1, wired
+        assert wired[0].get("timeout", 60) * 1000 >= self._budget_ms(tmp_path) + 60_000, wired[0]

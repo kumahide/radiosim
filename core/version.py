@@ -8,19 +8,38 @@ version.py
 
 import re
 
-APP_NAME    = "RadioSim Pro"
-APP_VERSION = "4.0a1"
+APP_NAME    = "RadioSim Link"
+APP_VERSION = "1.0b1"
 APP_FULL    = f"{APP_NAME} {APP_VERSION}"
 COPYRIGHT   = "© 2026 BearValley AI Craftworks. All rights reserved."
 USER_AGENT  = f"Mozilla/5.0 RadioSim/{APP_VERSION}"
+
+# GitHub のタグの頭（判断点 ⑯）＝タグは「製品名の小文字-版の字」（`link-1.0`・
+# `link-1.0RC1`・`link-1.0.1`・`v` なし）。製品名は `APP_VERSION` に入れない。
+# 🔑 同じリポジトリに Pro 3.9.x（接頭辞なしの `3.9.1`・`v3.9RC1`）と Field・Drone の
+# タグが並ぶ＝更新の確認はこの頭のタグだけを読む（`core/update_check.py`）。
+TAG_PREFIX  = "link-"
 
 # 正式版に与える 4 つ目の数。**プレリリースの通し番号より必ず大きい**こと以外に
 # 意味は無い（RC は 1 桁台なので、桁を分けておけば衝突しない）。
 _FINAL_RANK = 9999
 
 
+def set_app_name(name: str) -> None:
+    """製品名を差し替える（Link 1.0 ステージ11c・上に載る非公開の層が起動の最初に呼ぶ）。
+
+    窓の題（`webui/server.py` が `index.html` の `<title>` に入れる）・「設定」の枠の版の表示・
+    `APP_FULL` が変わる。⚠️ 保存先のフォルダ（`core.config.PRODUCT_DIR_NAME`）・タグの頭・
+    `USER_AGENT` は変えない＝同じ AppId で Lite を置き換え、設定とキャッシュを引き継ぐ
+    （2026-11-09 経営者の決定）。読む側は `version.APP_NAME` を毎回引く（`from` で写さない）。
+    """
+    global APP_NAME, APP_FULL
+    APP_NAME = name
+    APP_FULL = f"{APP_NAME} {APP_VERSION}"
+
+
 def version_tuple(v: str = APP_VERSION) -> tuple[int, int, int, int]:
-    """版の字を Windows の 4 数字バージョンへ直す（`radiosim.spec` の EXE 情報が使う）。
+    """版の字を Windows の 4 数字バージョンへ直す（`buildtools/build_link.py` の version.txt＝インストーラの版比べが使う）。
 
     `'2.0'` → `(2, 0, 0, 9999)` ／ `'2.1.3'` → `(2, 1, 3, 9999)` ／
     `'2.0RC2'` → `(2, 0, 0, 2)` ／ `'3.0a1'` `'3.0b1'` → `(3, 0, 0, 0)`。

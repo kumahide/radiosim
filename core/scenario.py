@@ -20,7 +20,7 @@ UI 知識ゼロ・ヘッドレス。単一（launcher/graph）・バッチ（bat
 **進捗の「フェーズ」の宣言**（2.4b3 の宿題・B-006/I-008 の構造対策）：
 既存 3 フローは「進捗をコールバックが取れるフェーズに合わせ、重いフェーズが管轄外になる」
 同じ欠陥を別々に持っていた（バッチ＝B-006／単一＝I-008）。トランスポートは
-`views/progress.ProgressPump` へ畳んだが、**配分の意味論は各フローが手書きのまま**。
+旧画面の `ProgressPump`（4.0 で撤去）へ畳んだが、**配分の意味論は各フローが手書きのまま**。
 4 つ目を作るこの版で、`Phases`（名前＋重み）としてランナー側へ入れる。
 既存 3 フローを移すかは、ここで形が固まってから判断する（先に全面移行しない）。
 """
@@ -37,6 +37,7 @@ from typing import Callable
 import numpy as np
 
 from core import config
+from core import engine
 from core import i18n
 from core import models
 from core import simulation as sim
@@ -48,8 +49,8 @@ logger = logging.getLogger("radiosim")
 # 条件（1 条件＝ベース SimParams への上書き）
 # ============================================================
 # 上書きできる項目＝**terrain を作り直さずに効く**もの（＝座標とサンプル数以外）。
-# k_factor はリンクバジェットには効かない（表示上の current_k のみ）が、値としては
-# 上書きできる＝レポートの「環境」欄に出る。スイープ軸からは外してある（下記）。
+# k_factor はリンクバジェットにも表示にも効かない（4.0 で現在値の欄を外した＝I-114）が、
+# 値としては上書きできる＝レポートの「環境」欄に入力値として出る。スイープ軸からは外してある（下記）。
 # 座標／地形の解像度を変えると DEM 取得が要り「同一経路を掘る」前提から外れる
 # ため、ここには含めない（経路自体の比較はバッチの仕事＝2026-07-25 決定）。
 OVERRIDABLE: tuple[str, ...] = (
@@ -61,9 +62,8 @@ OVERRIDABLE: tuple[str, ...] = (
 # スイープの軸に選べる項目＝上書き可能なもののうち**連続量、かつリンクバジェットに
 # 効くもの**。
 #   - env_type / diff_method は離散の選択肢なので軸にせず、比較（A-1）で扱う。
-#   - **k_factor（ライス K）は軸にしない**＝[models.calculate_propagation] で
-#     `current_k = initial_k - diff_loss/3`（表示・参考値）にしか入らず、損失にも
-#     判定にも効かない。振っても p_rx / margin が動かない軸を並べると「効くはず」と
+#   - **k_factor（ライス K）は軸にしない**＝[models.calculate_propagation] は受けるだけで
+#     損失にも判定にも効かない（4.0 までは表示の推定値 `current_k` にだけ入っていた）。振っても p_rx / margin が動かない軸を並べると「効くはず」と
 #     誤読させる（2026-07-25 ユーザー指摘）。上書き自体は OVERRIDABLE に残る。
 SWEEP_AXES: tuple[str, ...] = (
     "freq_mhz", "p_tx", "gain_tx", "gain_rx", "sens",
@@ -249,17 +249,23 @@ def evaluate(
     base:    sim.SimParams,
     conditions: list[Condition],
     on_point: "Callable[[int, int], None] | None" = None,
+    cancel:   "threading.Event | None" = None,
+    calc:     "Callable[..., models.LinkBudgetResult] | None" = None,
 ) -> list[ScenarioPoint]:
     """固定した terrain の上で条件を順に評価する（純計算・ネットワーク無し）。
 
     ここが 2.5 の心臓部＝「DEM 取得 1 回 + run_calculation を N 回」。
     terrain も base も**書き換えない**（→ モジュール docstring の不変条件）。
+    `cancel` が立てば次の条件へ進まず `sim.Cancelled` を投げる。
+    `calc` は計算の差し替え（省略＝`engine.calculate`＝新しい画面の試験が使う）。
     """
+    calc = calc or engine.calculate
     points: list[ScenarioPoint] = []
     total = len(conditions)
     for i, cond in enumerate(conditions, 1):
+        engine.raise_if_cancelled(cancel)
         p = _apply(base, cond.overrides)
-        result = sim.run_calculation(terrain, p.h_tx, p.h_rx, p)
+        result = calc(terrain, p)
         points.append(ScenarioPoint(
             label=cond.label, overrides=dict(cond.overrides),
             h_tx=p.h_tx, h_rx=p.h_rx, result=result,
@@ -325,8 +331,12 @@ def run_scenario(
     on_phase:    "Callable[[str], None] | None" = None,
     on_progress: "Callable[[int], None] | None" = None,
     artifacts:   "Callable[[ScenarioRun], None] | None" = None,
+    cancel:      "threading.Event | None" = None,
 ) -> None:
     """条件探索をバックグラウンドスレッドで実行する。
+
+    `cancel`（省略できる・4.0 ステージ6）が立つと、取得は次の標本から・計算は次の条件から
+    止まり、`sim.Cancelled` が `on_error` へ渡る（取り消した地形はキャッシュに載らない）。
 
     `artifacts` を渡すと**このワーカースレッドの中で** RENDER フェーズとして呼ぶ
     （レポート生成＝matplotlib Agg と文字列組み立てのみで tkinter に触れない）。
@@ -348,24 +358,19 @@ def run_scenario(
         try:
             t0 = time.perf_counter()
             phases.start(FETCH)
-            raw = _fetch_sync(base_params, phases)
-            terrain = models.calculate_terrain_profile(
-                raw_elevs=raw,
-                lat_tx=base_params.lat_tx, lon_tx=base_params.lon_tx,
-                lat_rx=base_params.lat_rx, lon_rx=base_params.lon_rx,
-                # ⚠️ **標高を読んだ位置をそのまま渡す**（B-150／落としたのが B-157）
-                #    ＝渡さないと等間隔として並べ直され、画素の縁で刻んだ標高が
-                #    別の距離に貼りつく。ここを落としても*この面の中だけ*を見る
-                #    テストは全部緑のままなので、守っているのは面をまたぐ一致の
-                #    ゲート（`TestScenarioBaseMatchesSingleRun`）。
-                frac_axis=base_params.sample_fracs,
-            )
+            # キャッシュ付きの取得（同じ経路で条件を変えて何度も回すのが条件探索の使い方
+            # そのもの＝2 回目以降は取得が消える・設計哲学④）。⚠️ 標高を読んだ位置は
+            # `engine.fetch_terrain` がそのまま地形へ渡す（B-150／落としたのが B-157）＝
+            # 守っているのは面をまたぐ一致のゲート（`TestScenarioBaseMatchesSingleRun`）。
+            total = base_params.num
+            terrain = engine.fetch_terrain(
+                base_params, lambda n: phases.advance(n, total), cancel=cancel)
             t_fetch = time.perf_counter() - t0
 
             phases.start(CALC)
             t1 = time.perf_counter()
             points = evaluate(terrain, base_params, conditions,
-                              on_point=phases.advance)
+                              on_point=phases.advance, cancel=cancel)
             logger.info(
                 "Scenario complete: kind=%s points=%d (fetch %.2fs / calc %.3fs)",
                 kind, len(points), t_fetch, time.perf_counter() - t1,
@@ -382,40 +387,11 @@ def run_scenario(
                             time.perf_counter() - t2)
             phases.finish()
             on_complete(run)
+        except sim.Cancelled as ex:  # 取り消しは失敗ではない（traceback を残さない）
+            logger.info("Scenario cancelled: %s", ex)
+            on_error(ex)
         except Exception as ex:      # 失敗は呼び出し側へ 1 本化して渡す
             logger.exception("Scenario error: %s", ex)
             on_error(ex)
 
     threading.Thread(target=_work, daemon=True).start()
-
-
-def _fetch_sync(params: sim.SimParams, phases: Phases) -> np.ndarray:
-    """標高取得（非同期 API を同期化）。**キャッシュ付きを使う**。
-
-    バッチと同じく `fetch_elevations_cached` を通す＝同じ経路で条件を変えて
-    何度も回すのが条件探索の使い方そのものなので、2 回目以降は取得が消える
-    （設計哲学④＝外部 API に優しい）。
-    """
-    out: list[np.ndarray] = []
-    err: list[Exception] = []
-    done = threading.Event()
-    total = params.num
-
-    def _on_complete(elevs: np.ndarray) -> None:
-        out.append(elevs)
-        done.set()
-
-    def _on_error(ex: Exception) -> None:
-        err.append(ex)
-        done.set()
-
-    sim.fetch_elevations_cached(
-        params,
-        on_progress=lambda n: phases.advance(n, total),
-        on_complete=_on_complete,
-        on_error=_on_error,
-    )
-    done.wait()
-    if err:
-        raise err[0]
-    return out[0]

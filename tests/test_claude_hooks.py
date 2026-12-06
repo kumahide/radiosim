@@ -753,6 +753,120 @@ class TestTheVersionVocabularyComesFromTheRoadmap:
         assert audit["undeclared"] == [] and audit["ambiguous"] == []
 
 
+class TestThreeDigitVersionsAreReadWhole:
+    """🔴 **版の字を読む所は、`version.py` が名乗りうる版の字をすべて読める**（I-248・2026-11-07）。
+
+    3.9.1 を出した日から、`\\d+\\.\\d+` を書き写した 17 か所が 3 桁の版を `3.9` に丸めるか
+    読めなかった＝`destination_of("✅ 3.9.1 確定")` が `3.9` 行き・現在地表の `3.9.1` の行を
+    どの検査も飛ばしていた。⇒ 字面を両ファイルに 1 つ（`VER_LIT`）置いて組み立て直した。
+    下は読む口ごとに 1 つずつ＝字面を 2 桁へ戻すと全部落ちる（変異で確かめた）。
+    🔑 `Link 1.0`（判断点 ⑯＝§4.x の改番の先）も見出しと表の版として読む。
+    """
+
+    def test_the_literal_is_one_and_the_copies_agree(self, hook, memcheck):
+        assert hook.VER_LIT == memcheck._VER_LIT
+        assert hook.VER_PRODUCT == memcheck._VER_PRODUCT
+
+    def test_a_three_digit_declaration_is_its_own_destination(self, hook):
+        """I-248 の再現手順の期待結果そのもの。"""
+        assert hook.destination_of("✅ 3.9.1 確定") == ("assigned", ["3.9.1"])
+        assert hook.declared_versions("行き先＝`3.9.1`", frozenset()) == ["3.9.1"]
+
+    def test_a_unit_after_three_digits_does_not_backtrack_to_two(self, hook):
+        """単位で落ちたとき、後戻りして頭の `3.9` を版として拾わない。"""
+        assert hook.declared_versions("3.9.1 GHz 確定", frozenset({"3.9"})) == []
+
+    def test_the_current_version_keeps_its_patch(self, hook, memcheck):
+        assert memcheck._version_base("3.9.1") == "3.9.1"
+        assert memcheck._version_base("3.9.1RC1") == "3.9.1"
+        assert memcheck._version_base("4.0a1") == "4.0"
+        assert memcheck._VERSION_STAGE_RE.match("3.9.1RC1").groups() == ("3.9.1", "RC", "1")
+        assert hook._VERSION_STAGE.match("3.9.1").group(1) == "3.9.1"
+
+    def test_dashboard_rows_and_headings_read_three_digits_and_link(self, hook, memcheck):
+        assert memcheck._row_version("**3.9.1**") == "3.9.1"
+        assert memcheck._row_version("Link 1.0") == "4.0"      # 系列の版で読む（判断点 ⑯）
+        assert memcheck._row_version("3.0〜3.5") is None
+        assert memcheck._heading_version("## ✅ 3.9.1 — 開発終了") == "3.9.1"
+        assert memcheck._heading_version("## 🚧 Link 1.0 — 判定契約 v2") == "4.0"
+        assert memcheck._FMT_VERSION_H2_RE.match("## 🚧 Link 1.0 — 判定契約 v2")
+        assert hook._NEXT_VERSION_HEADING.match("## 🔜 Link 1.0.1 — x").group(1) == "1.0.1"
+        assert memcheck.roadmap_section(
+            ["## 🚧 Link 1.0 — 判定", "本文", "## ⬜ Link 1.x — 先"], "4.0") == ["## 🚧 Link 1.0 — 判定", "本文"]
+
+    def test_the_dashboard_row_of_a_three_digit_version_is_checked(self, memcheck):
+        """現在地表の `3.9.1` の行が、段階の検査に掛かること（以前は版の形に合わず黙った）。"""
+        rows = [(23, "| 3.9.1 | 🚧 ベータ | — |")]
+        got = memcheck.check_dashboard_stage(rows, "3.9.1", published=True)
+        assert got and "3.9.1" in got[0], got
+
+    def test_a_patch_row_does_not_demand_its_own_section(self, memcheck):
+        """3 桁の版は次のマイナーのセクションの行で追う設計＝H2 が無くても鳴らさない。"""
+        rows = [(23, "| 3.9.1 | 🚧 RC | — |"), (24, "| 4.0 | 🚧 アルファ | — |")]
+        headings = [(30, "## 🚧 4.0 — 判定"), (90, "## 🗄 アーカイブ")]
+        assert memcheck.check_section_placement(rows, headings, 90) == []
+
+    def test_prose_readers_take_three_digits_whole(self, memcheck):
+        assert memcheck._RELEASE_ENUM_RE.search("3.9.1 リリース済").group(0).startswith("3.9.1")
+        assert memcheck._DONE_EVIDENCE_RE.search("対応: 3.9.1 で直した").group(0) == "3.9.1"
+        assert memcheck._GROUNDWORK_RE.search("⏳布石（3.9.1）: x").group(2) == "3.9.1"
+        assert memcheck._TRIGGER_RES[0].search("確定は §3.9.1 の公開で").group(1) == "3.9.1"
+        assert memcheck._TRIGGER_RES[1].search("3.9.1 の公開で決める").group(1) == "3.9.1"
+
+
+class TestLinkVersionsReadAsLineage:
+    """🔑 **`Link X.Y` は数で比べるとき系列の版 `(X+3).Y` で読む**（判断点 ⑯・2026-11-08）。
+
+    台帳と版計画を `Link 1.0` へ改番すると、`1.0` のまま比べる口は 3.x より古い版と読み、
+    済んだ版の印・先の版の除外・布石・判断の期限が逆を向く。⇒ 入口で読み替え、表示だけ戻す。
+    ⚠️ check 24（改番の旧い意味）だけは生の行を読む＝`Link 1.0 ステージ` を旧い `4.0` と鳴らさない。
+    """
+
+    def test_the_copies_agree(self, hook, memcheck):
+        assert hook.LINK_OFFSET == memcheck._LINK_OFFSET
+        assert hook.LINK_VER_PAT == memcheck._LINK_VER_PAT
+
+    def test_to_lineage_and_back(self, hook, memcheck):
+        for raw, want in (("Link 1.0", "4.0"), ("`Link 1.0a1`", "`4.0a1`"),
+                          ("Link 1.0.1 確定", "4.0.1 確定"), ("## ⬜ Link 1.x — 先", "## ⬜ 4.x — 先"),
+                          ("3.9.1 と RadioSimLink 1.0", "3.9.1 と RadioSimLink 1.0")):
+            assert hook.to_lineage(raw) == want and memcheck._to_lineage(raw) == want
+            assert hook.to_lineage(want) == want            # 何度かけても同じ
+        assert hook.to_product("4.0a1") == "Link 1.0a1"
+        assert hook.to_product("3.9.1") == "3.9.1"
+
+    def test_the_app_version_of_link_is_the_lineage(self, hook):
+        link = 'APP_NAME    = "RadioSim Link"\nAPP_VERSION = "1.0a1"\n'
+        pro = 'APP_NAME    = "RadioSim Pro"\nAPP_VERSION = "4.0a1"\n'
+        assert hook.app_lineage_version(link, "1.0a1") == "4.0a1"
+        assert hook.app_lineage_version(pro, "4.0a1") == "4.0a1"
+
+    def test_a_link_destination_is_the_lineage(self, hook):
+        assert hook.destination_of("未着手（✅ 行き先＝`Link 1.0` に確定）") == ("assigned", ["4.0"])
+        assert hook.declared_versions("Link 1.0 で直す", frozenset({"4.0"})) == ["4.0"]
+        assert "4.0" in hook.known_versions(["## 🔜 Link 1.0 — 新しい画面"])
+
+    def test_the_index_shows_the_product_and_marks_past_versions(self, hook):
+        doc = _doc(_item("B-002", "対応中（行き先＝`3.9`）"),
+                   _item("B-001", "未着手（✅ 行き先＝Link 1.0 に確定）"))
+        block = hook.ledger_index(doc, known=frozenset({"3.9", "4.0"}), current="4.0a1")
+        rows = {r.split(" | ")[0].strip("| "): r.split(" | ")[3]
+                for r in block if r.startswith("| ") and not r.startswith("| ID ")}
+        assert rows == {"B-002": "⚠️ 3.9（済んだ版）", "B-001": "Link 1.0"}
+
+    def test_comparing_readers_take_link_as_later_than_3x(self, memcheck):
+        assert memcheck._names_version("## 🔜 Link 1.0 — x", "4.0")
+        assert memcheck.check_stale_triggers(["- 確定は Link 1.0 の a→b"], "4.0a1") == []
+        assert memcheck.check_stale_triggers(["- 確定は Link 1.0 の a→b"], "4.0")
+
+    def test_the_renumber_check_reads_raw_lines(self, memcheck):
+        roadmap = ["| 新 | 中身 | 旧 | 旧番号のまま残ると誤読する語 |", "|---|---|---|---|",
+                   "| Link 1.0 | 新しい画面 | 4.0 | `ステージ` |", "",
+                   "- Link 1.0 ステージ8 を進める", "- 4.0 ステージ8 を進める"]
+        got = memcheck.check_renumber_leftovers(roadmap, {})
+        assert len(got) == 1 and ":6 " in got[0], got
+
+
 class TestStrongAndWeakEvidenceAskForDifferentThings:
     """**宣言形は語彙を要求しない／素の言及は語彙で裏を取る**（2026-09-22・B-263）。
 
@@ -1634,6 +1748,19 @@ class TestDashboardStageMatchesVersion:
         assert ["tag", "--list"] in asked, "入口が git にタグを聞いていない"
         assert any("未公開" in f for f in found), (
             "タグが無いのに「リリース済」が素通りした＝入口が published を渡していない")
+
+    def test_link_tags_are_read_as_the_lineage_version(self, memcheck, monkeypatch):
+        """判断点 ⑯＝Link 1.0 の公開の証跡は `link-1.0`・系列の版は `4.0`。"""
+        assert memcheck._lineage_tags(
+            ["3.9.1", "v3.9RC1", "link-1.0", "link-1.0RC1", "field-2.0"]) == [
+            "3.9.1", "v3.9RC1", "4.0", "4.0RC1"]
+        monkeypatch.setattr(memcheck, "_current_version", lambda: "4.0")
+        monkeypatch.setattr(memcheck, "_dashboard_rows",
+                            lambda: [(22, "| Link 1.0 | ✅ リリース済 | — |")])
+        monkeypatch.setattr(memcheck, "_git", lambda args: ["3.9.1", "link-1.0"])
+        assert not any("未公開" in f for f in memcheck.check_roadmap_stage())
+        monkeypatch.setattr(memcheck, "_git", lambda args: ["3.9.1", "field-4.0"])
+        assert any("未公開" in f for f in memcheck.check_roadmap_stage())
 
     def test_missing_row_is_flagged(self, memcheck):
         rows = self._rows("| 3.2 | ✅ リリース済 | — |")
@@ -2986,8 +3113,10 @@ class TestCanonMovedButKept:
 
 
 def _load_analyzer():
-    path = os.path.abspath(os.path.join(
-        _HOOK_DIR, "..", "tools", "token-usage", "analyze_usage.py"))
+    # realpath＝`.claude` がジャンクションの作業フォルダ（O-052）でも、追跡しない道具の
+    # 置き場（元のフォルダ）へ届く。abspath は `..` を字面で畳むのでジャンクションの手前へ戻る
+    path = os.path.join(os.path.realpath(_HOOK_DIR), "..", "tools", "token-usage", "analyze_usage.py")
+    path = os.path.normpath(path)
     spec = importlib.util.spec_from_file_location("_analyze_usage", path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
@@ -3149,7 +3278,8 @@ class TestSessionSplitAdvice:
         reason = got.get("reason", "")
         assert "200,000" in reason, f"いまの 1 往復の費用が出ていない: {reason}"
         assert f"{budget._FRESH_CONTEXT:,}" in reason, "比較対象（立ち上げ）が無い"
-        assert "6.1 倍" in reason, f"何倍高いかが出ていない: {reason}"
+        ratio = 200_000 / budget._FRESH_CONTEXT
+        assert f"{ratio:.1f} 倍" in reason, f"何倍高いかが出ていない: {reason}"
 
     def test_the_same_threshold_is_not_repeated(
             self, budget, monkeypatch, capsys, tmp_path):
@@ -3196,12 +3326,12 @@ class TestMarginalCostTrigger:
 
     def test_an_expensive_short_session_fires(
             self, budget, monkeypatch, capsys, tmp_path):
-        """🔴 **これが鳴らなかった形**＝往復数は最初の閾値の半分以下、費用は 5 倍。"""
+        """🔴 **これが鳴らなかった形**＝往復数は最初の閾値の半分以下、1 往復 170k
+        （2026-08-18 の実例＝83 往復で 170k）。"""
         n = min(budget._THRESHOLDS) // 2
         got = self._run(budget, monkeypatch, capsys, tmp_path, n, 170_000)
         assert got.get("decision") == "block", (
-            f"{n} 往復・1 往復 170k（立ち上げの 5.2 倍）で鳴っていない＝"
-            "費用の梯子が外れている"
+            f"{n} 往復・1 往復 170k で鳴っていない＝費用の梯子が外れている"
         )
 
     def test_a_cheap_long_session_does_not_fire_on_cost(
@@ -3254,6 +3384,15 @@ class TestMarginalCostTrigger:
         """
         first = min(budget._COST_MULTIPLES) * budget._FRESH_CONTEXT
         assert 80 <= first / 1_635 <= 120, f"最初の倍率が実測と合っていない: {first:,}"
+
+    def test_the_top_cost_level_fits_in_the_context_window(self, budget):
+        """**一番上の段も鳴りうること**（O-048・2026-12-04）。
+
+        ⚠️ 立ち上げの想定を 33k→55k に直したとき、倍率を据え置くと 10 倍＝550k が
+        文脈の上限 400k を超え、**一度も鳴らない段**になる（壊れ方①）。
+        """
+        top = max(budget._COST_MULTIPLES) * budget._FRESH_CONTEXT
+        assert top <= 400_000, f"一番上の段が文脈の上限を超えている: {top:,}"
 
     def test_the_old_integer_state_is_still_read(self, budget, tmp_path):
         """移行の瞬間に**全部言い直さない**こと（旧状態は整数だった）。"""
@@ -4712,6 +4851,124 @@ def test_language_gate_is_wired_into_stop():
 
 
 # ============================================================
+# 経営者に会話を閉じる作業を頼む文（O-031）
+# ============================================================
+_CLOSE_PATH = os.path.abspath(os.path.join(_HOOK_DIR, "close_request_gate.py"))
+
+
+@pytest.fixture(scope="module")
+def closegate():
+    """`.claude/close_request_gate.py` を単体モジュールとして読み込む。"""
+    if not os.path.exists(_CLOSE_PATH):
+        pytest.skip(structural_skip(".claude/ は git-ignore（CI には存在しない）。"))
+    spec = importlib.util.spec_from_file_location("_close_request_gate", _CLOSE_PATH)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["_close_request_gate"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestCloseRequestGate:
+    """**経営者に会話を閉じる作業を頼む文だけを拾い、窓口が自分で閉じる文・課題を閉じる文は拾わない**
+    こと（線は 2026-11-07 の実測＝会話の記録 449 本で 42 件・本物 41 件）。"""
+
+    # ---- 拾う（会話の記録にあった実例・型ごと）--------------------------------
+    @pytest.mark.parametrize("kind, text", [
+        ("依頼", "お手数ですが、サイドバーから「窓口 34 本目」を閉じてください。"),
+        ("依頼", "56 本目を左の一覧から閉じていただけますか？"),
+        ("依頼", "28 本目をサイドバーから閉じてもらえますか？"),
+        ("依頼の予告", "もし閉じる操作が止められたら、26 本目が経営者に閉じるよう頼みます。"),
+        ("依頼の予告", "評価者の会話を閉じるお願いは前の番でしてあります。"),
+        ("問い", "このセッションはここで閉じていただいて大丈夫です。"),
+        ("問い", "57 本目を閉じますか？"),
+        ("手順", "残りの会話は、サイドバーで右クリックして閉じる形です。"),
+    ])
+    def test_request_is_caught(self, closegate, kind, text):
+        found = closegate.evidence(text)
+        assert found and found[0][0] == kind, (kind, found)
+
+    # ---- 拾わない --------------------------------------------------------
+    @pytest.mark.parametrize("text", [
+        "最初に、自分を切り離してから 57 本目を閉じます。",                   # 窓口が自分で閉じる
+        "古い窓口を閉じるのは新しい窓口の仕事で、経営者に閉じさせない。",     # 規則の説明
+        "`B-356` を閉じてよいかを問います。",                                  # 課題（会話を指す語が無い）
+        "I-252 はこれを確かめてから閉じます。",
+        "57 本目の「サイドバーから 56 本目を閉じてください」という文を是正した。",  # 引用
+        "57 本目は閉じられていません（画面に開いている）。次の番の頭でやり直します。",
+        "",
+    ])
+    def test_own_closing_is_not_caught(self, closegate, text):
+        assert not closegate.evidence(text), closegate.evidence(text)
+
+    def test_session_word_in_previous_sentence_counts(self, closegate):
+        assert closegate.evidence("窓口 56 本目がまだ残っています。お手すきのときに閉じてください。")
+
+    # ---- ターンの切り出し（wrap_up の問いを含む）------------------------------
+    @staticmethod
+    def _log(*entries):
+        return [json.dumps(e, ensure_ascii=False) for e in entries]
+
+    @staticmethod
+    def _wrap(ask, recap="済みました。"):
+        return {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "mcp__ccd_turn__wrap_up", "input": {"ask": ask, "recap": recap}}]}}
+
+    def test_wrap_up_ask_is_judged(self, closegate):
+        lines = self._log({"type": "user", "message": {"content": "承認する"}},
+                          self._wrap("56 本目を左の一覧から閉じていただけますか？"))
+        assert closegate.verdict(closegate.turn_texts(lines))
+
+    def test_only_the_current_turn_is_judged(self, closegate):
+        lines = self._log(self._wrap("32 本目を閉じてもらえますか？"),
+                          {"type": "user", "message": {"content": "はい"}},
+                          {"type": "assistant", "message": {"content": [
+                              {"type": "text", "text": "32 本目は自分で閉じました。"}]}})
+        assert closegate.verdict(closegate.turn_texts(lines)) is None
+
+    def _run(self, payload):
+        proc = subprocess.run([sys.executable, _CLOSE_PATH], input=json.dumps(payload),
+                              capture_output=True, text=True, encoding="utf-8", timeout=30)
+        return proc.stdout
+
+    def test_blocks_through_the_hook(self, closegate, tmp_path):
+        log = tmp_path / "t.jsonl"
+        log.write_text("\n".join(self._log({"type": "user", "message": {"content": "お願いします"}})),
+                       encoding="utf-8")
+        out = json.loads(self._run({"transcript_path": str(log),
+                                    "last_assistant_message": "サイドバーから 57 本目を閉じてください。"}))
+        assert out["decision"] == "block" and "set_pinned" in out["reason"]
+
+    def test_reads_utf8_stdin_without_io_encoding(self, closegate):
+        """フックは `PYTHONIOENCODING` 無しで起動される＝既定の文字コードで読むと日本語が化けて素通りする。"""
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
+        env["PYTHONUTF8"] = "0"   # 3.15 は UTF-8 が既定＝配線の `python`（3.14）と同じ読み方にそろえる
+        payload = json.dumps({"last_assistant_message": "サイドバーから 57 本目を閉じてください。"},
+                             ensure_ascii=False).encode("utf-8")
+        proc = subprocess.run([sys.executable, _CLOSE_PATH], input=payload, capture_output=True,
+                              env=env, timeout=30)
+        assert b'"decision": "block"' in proc.stdout, proc.stdout[:200]
+
+    def test_second_stop_never_blocks(self, closegate):
+        assert self._run({"last_assistant_message": "サイドバーから 57 本目を閉じてください。",
+                          "stop_hook_active": True}) == ""
+
+    def test_broken_input_never_blocks(self, closegate):
+        assert self._run({"transcript_path": "Z:/no/such/file.jsonl"}) == ""
+
+
+def test_close_request_gate_is_wired_into_stop():
+    """配線されていないゲートは無いのと同じ（`settings.local.json` の Stop に載っていること）。"""
+    path = os.path.abspath(os.path.join(_HOOK_DIR, "settings.local.json"))
+    if not os.path.exists(path):
+        pytest.skip(structural_skip(".claude/ は git-ignore（CI には存在しない）。"))
+    with open(path, encoding="utf-8") as f:
+        hooks = json.load(f).get("hooks", {})
+    commands = [h.get("command", "") for g in hooks.get("Stop", []) for h in g.get("hooks", [])]
+    assert any("close_request_gate.py" in c for c in commands), commands
+
+
+# ============================================================
 # リレーを起こしたら終わりを見張る（I-230 の③）
 # ============================================================
 _RELAY_GATE_PATH = os.path.abspath(os.path.join(_HOOK_DIR, "relay_watch_gate.py"))
@@ -4939,11 +5196,12 @@ class TestLedgerIndex:
     _KNOWN = frozenset({"3.4", "3.6", "4.0"})
 
     def _rows(self, block):
-        return [ln for ln in block if ln.startswith("| ") and not ln.startswith("| ID |")]
+        return [ln for ln in block if ln.startswith("| ") and not ln.startswith("| ID ")]
 
-    @staticmethod
-    def _cells(row):
-        """表の 1 行を列に分ける＝ID・重要度・製品・行先・状態・件名（経営者の指定の順）。"""
+    # 列＝ID・重要度・製品・行先・状態・件名（2026-11-05 経営者の指定の順）
+    _ID, _SEV, _PROD, _DEST = 0, 1, 2, 3
+
+    def _cells(self, row):
         return [c.strip() for c in row.strip().strip("|").split(" | ")]
 
     def test_行き先_状態_ID_の順に並ぶ(self, hook):
@@ -4958,7 +5216,7 @@ class TestLedgerIndex:
             _ARCHIVE_HEAD, _item("B-001", "済", resp="`abc1234`"), _item("I-001", "却下"),
         )
         block = hook.ledger_index(doc, known=self._KNOWN)
-        ids = [self._cells(r)[0] for r in self._rows(block)]
+        ids = [self._cells(r)[self._ID] for r in self._rows(block)]
         assert ids == ["B-008", "B-009", "I-005", "B-007", "B-010"]
         assert "閉じた項目（済・却下）2 件" in "\n".join(block)
         assert "（未対応 5 件）" in block[1]
@@ -4970,16 +5228,16 @@ class TestLedgerIndex:
         audit = hook.assignment_audit(doc, known=self._KNOWN)
         assert audit["assigned"] == {"3.6": ["B-003"]}
         assert audit["pending"] == ["B-002"] and audit["undeclared"] == ["B-001"]
-        dest = {self._cells(r)[0]: self._cells(r)[3] for r in
-                self._rows(hook.ledger_index(doc, known=self._KNOWN))}
+        cells = [self._cells(r) for r in self._rows(hook.ledger_index(doc, known=self._KNOWN))]
+        dest = {c[self._ID]: c[self._DEST] for c in cells}
         assert dest == {"B-003": "3.6", "B-002": "判断待ち", "B-001": "⚠️ 未記入"}
 
     def test_済んだ版への宣言に印を付ける(self, hook):
         """初回の生成で B-175 が `3.4`（出荷済み）のまま見つかった形。"""
         doc = _doc(_item("B-002", "対応中（行き先＝`3.4`）"), _item("B-001", "未着手（✅ 3.6 確定）"))
         rows = self._rows(hook.ledger_index(doc, known=self._KNOWN, current="3.6a1"))
-        assert self._cells(rows[0])[:4] == ["B-002", "—", "Link", "⚠️ 3.4（済んだ版）"]
-        assert self._cells(rows[1])[:4] == ["B-001", "—", "Link", "3.6"]
+        got = [(c[self._ID], c[self._PROD], c[self._DEST]) for c in map(self._cells, rows)]
+        assert got == [("B-002", "Link", "⚠️ 3.4（済んだ版）"), ("B-001", "Link", "3.6")]
 
     def test_件名の縦棒で表を壊さない(self, hook):
         doc = _doc(_item("B-001", "未着手（✅ 3.6 確定）", title="a | b"))
@@ -4990,7 +5248,7 @@ class TestLedgerIndex:
         doc = _doc("### ★ B-001: t", "", "- ★ **重要度**: **高**（主要機能）",
                    "- ★ **状態**: 未着手（✅ 3.6 確定）")
         row = self._rows(hook.ledger_index(doc, known=self._KNOWN))[0]
-        assert self._cells(row)[1] == "高"
+        assert self._cells(row)[self._SEV] == "高"
 
     @pytest.mark.parametrize("title, want", [
         ("Field の集計で…", "Field"),
@@ -5019,7 +5277,8 @@ class TestLedgerIndex:
                    _item("B-001", "対応中（行き先＝Field phase 1）", title="Field の t"))
         rows = [self._cells(r) for r in
                 self._rows(hook.ledger_index(doc, known=self._KNOWN, current="4.0a1"))]
-        assert [r[2:4] for r in rows] == [["Field", "phase 1"], ["Field", "4.0"]]
+        # 系列の 4.0 は表示用の製品の字で `Link 1.0`（判断点 ⑯・`session_context` の表示の口）
+        assert [[r[self._PROD], r[self._DEST]] for r in rows] == [["Field", "phase 1"], ["Field", "Link 1.0"]]
         audit = hook.assignment_audit(doc, known=self._KNOWN)
         assert audit["undeclared"] == [] and audit["assigned"]["Field phase 1"] == ["B-001"]
 
@@ -5037,7 +5296,7 @@ class TestLedgerIndex:
         doc.insert(doc.index("### ★ B-001: t") + 1, "- **製品**: 開発環境")
         block = hook.ledger_index(doc, known=self._KNOWN)
         assert "| ID | 重要度 | 製品 | 行先 | 状態 | 件名 |" in block
-        rows = [[self._cells(r)[i] for i in (2, 3, 0)] for r in self._rows(block)]
+        rows = [[self._cells(r)[i] for i in (self._PROD, self._DEST, self._ID)] for r in self._rows(block)]
         assert rows == [["Link", "判断待ち", "B-002"], ["Field", "3.6", "B-004"],
                         ["Field", "判断待ち", "B-003"], ["開発環境", "3.6", "B-001"]]
         assert any(ln.startswith("製品＝Link 1 ／ Field 2 ／ 開発環境 1") for ln in block)
@@ -5434,6 +5693,60 @@ class TestOrgRecordsCheck:
         import inspect
         src = inspect.getsource(memcheck.main)
         assert src.index("check_org_records_real()") < src.index("blocking += dashboard")
+
+
+def _staged_log(stage_lines=("- 段階：試行中",), state="実装済み（試す）", num="048", extra=()):
+    """O-037 以降の節 1 つ＋規則の前の節（段階の行なし）＋済の節（段階の行なし）。"""
+    return [
+        "# 実績記録", "",
+        f"## O-{num} 段階を持つはずの節", f"- 状態：{state}", *stage_lines, *extra, "- 先行：なし", "",
+        "## O-036 段階の規則の前の節", "- 状態：進行中", "- 先行：なし", "",
+        "## O-040 済んだ節", "- 状態：済", "- 経営者受け入れ：2026-11-01「受け入れる」", "- 先行：なし",
+    ]
+
+
+class TestOrgStagesCheck:
+    """check 31＝済・中止でない節の段階の行（O-037）。2026-11-10 に O-048〜O-050 が
+    行なし・語の外のままダッシュボードで「未記録」になっていた。"""
+
+    @pytest.mark.parametrize("kw", [
+        {},
+        {"stage_lines": ("- 段階：試行中（設定済み・確かめ待ち）",)},   # 補足は括弧の中なら通す
+        {"stage_lines": (), "state": "済", "extra": ("- 経営者受け入れ：2026-11-10「受け入れる」",)},
+        {"stage_lines": (), "state": "中止", "extra": ("- 経営者中止：2026-11-10「やめます」",)},
+        {"stage_lines": (), "num": "036"},                               # 規則の前の節は求めない
+        {"stage_lines": (), "state": "評価済み"},                        # 状態が読めない節は parse が止める
+    ])
+    def test_passes(self, org, kw):
+        assert org.stage_errors(_staged_log(**kw)) == []
+
+    @pytest.mark.parametrize("kw, fragment", [
+        ({"stage_lines": ()}, "1 行（今は 0 行）"),                       # O-049・O-050 の形
+        ({"stage_lines": ("- 段階：試行中", "- 段階：適用")}, "1 行（今は 2 行）"),
+        ({"stage_lines": ("- 段階：設定済み・確かめ待ち",)}, "語の外"),   # O-048 の形
+        ({"stage_lines": ("- 段階：",)}, "語の外"),
+        ({"state": "進行中", "stage_lines": ("- 段階：実装済み",)}, "語の外"),
+    ])
+    def test_fails(self, org, kw, fragment):
+        errors = org.stage_errors(_staged_log(**kw))
+        assert len(errors) == 1 and errors[0].startswith("O-048: ") and fragment in errors[0]
+
+    def test_words_match_the_dashboard(self, org):
+        # ダッシュボードは語の外を黙って「未記録」にする＝語の一覧がずれると検査が嘘になる
+        path = os.path.join(_HOOK_DIR, "org", "tools", "dashboard_live.py")
+        spec = importlib.util.spec_from_file_location("dashboard_live_for_stages", path)
+        assert spec is not None and spec.loader is not None
+        dash = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dash)
+        assert dash.STAGES == org.STAGES
+
+    def test_real_record_and_blocking(self, memcheck):
+        assert memcheck.check_org_stages(["O-048: x"]) == [
+            ".claude/org/work_log.md: O-048: x（O-037・check 31）"]
+        assert memcheck.check_org_stages_real() == []
+        import inspect
+        src = inspect.getsource(memcheck.main)
+        assert src.index("check_org_stages_real()") < src.index("blocking += dashboard")
 
 
 class TestGitHooksWired:

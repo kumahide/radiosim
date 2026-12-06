@@ -16,7 +16,7 @@ sensitivity.py
   地面反射の包絡線（`core/ground_reflection.py`）。
   ⛔ **DEM 標高±は 3.4RC1 から出さない**（B-232＝一律シフトでは幅が原理的に
   ゼロで、帳票が「変化なし」と誤った開示を出していた）。多ホップの argmin も
-  同じ摂動を使うため注記ごと止めている（`report_multihop.py`）。設計し直しは 3.5。
+  同じ摂動を使うため注記ごと止めている（Pro の `radiosim_pro/report_multihop.py`）。設計し直しは 3.5。
 
 ステージ4 は**計算のみ**。帳票への表示配線はステージ6。
 """
@@ -26,15 +26,16 @@ from typing import Callable
 
 import numpy as np
 
+from core import calc_profile
 from core import ground_reflection
 from core import models
 from core import terrain_grid
 from core.assumptions import OPEN, Assumption
 
 #: 式（幅の出し方）の前提（I-239・器と 3 値の意味は `core/assumptions.py`）。
+#: ⚠️ ここの幅は軸を 1 つずつ動かした表＝複数の前提が同時に不利な場合は見ない。判定（OK／NG／
+#: REVIEW）はこの幅を使わず、`verdict.judge` が全組み合わせで見る（I-235・宣言は `verdict.ASSUMPTIONS`）。
 ASSUMPTIONS: tuple[Assumption, ...] = (
-    Assumption("one_axis_at_a_time", "軸は 1 つずつ動かす＝複数の前提が同時に不利な場合の幅は保証しない",
-               OPEN, issue="I-235"),
     Assumption("resolution_axis_reaches_no_report", "解像度の軸は計算できても、どの帳票にも出ない",
                OPEN, issue="B-231"),
     Assumption("no_dem_elevation_axis", "DEM 標高 ±3 m の軸は一律シフトでは幅が常に 0 なので出さず、伏せたまま",
@@ -84,6 +85,7 @@ class HopInputs:
     gain_tx:     float
     gain_rx:     float
     sens:        float
+    profile:     str = calc_profile.DEFAULT_PROFILE
 
 
 def _margin_for(
@@ -91,10 +93,12 @@ def _margin_for(
     h_tx: float, h_rx: float, freq_mhz: float, veg_h: float, initial_k: float,
     diff_method: str, env_type: str, rain_rate: float,
     p_tx: float, gain_tx: float, gain_rx: float, sens: float,
+    profile: str = calc_profile.DEFAULT_PROFILE,
 ) -> float:
     """既存パイプラインを1回まわして余裕度[dB]だけを返す（新しい式は無い）。"""
     prop = models.calculate_propagation(
         terrain, h_tx, h_rx, freq_mhz, veg_h, initial_k, diff_method, env_type, rain_rate,
+        profile=profile,
     )
     result = models.calculate_link_budget(prop, freq_mhz, p_tx, gain_tx, gain_rx, sens)
     return result.actual_margin
@@ -104,7 +108,7 @@ def _margin_for_hop(hop: HopInputs) -> float:
     return _margin_for(
         hop.terrain, hop.h_tx, hop.h_rx, hop.freq_mhz, hop.veg_h, hop.initial_k,
         hop.diff_method, hop.env_type, hop.rain_rate,
-        hop.p_tx, hop.gain_tx, hop.gain_rx, hop.sens,
+        hop.p_tx, hop.gain_tx, hop.gain_rx, hop.sens, hop.profile,
     )
 
 
@@ -115,7 +119,7 @@ def rebuild_terrain(
 ) -> models.TerrainProfile:
     """`terrain` と同じ緯度経度・曲率・標本位置のまま、標高だけ差し替えて作り直す。
 
-    🔑 **公開関数にした理由（ステージ6）**＝多ホップの argmin（`report_multihop.py`）が
+    🔑 **公開関数にした理由（ステージ6）**＝多ホップの argmin（Pro の `radiosim_pro/report_multihop.py`）が
     「全ホップへ同じ DEM オフセットを一括適用する」ために同じ再構築を要る。
     private のままだと帳票層が同じロジックを書き写すことになる（二重管理）。
     """
@@ -130,7 +134,7 @@ def rebuild_terrain(
 def shift_dem(terrain: models.TerrainProfile, delta_m: float) -> models.TerrainProfile:
     """`terrain` の標高を一律 `delta_m` だけ底上げ/沈める（緯度経度を使わない軽量版）。
 
-    🔑 **多ホップの argmin（ステージ6・`report_multihop.py`）専用**＝`rebuild_terrain` は
+    🔑 **多ホップの argmin（ステージ6・Pro の `radiosim_pro/report_multihop.py`）専用**＝`rebuild_terrain` は
     緯度経度から水平距離・曲率補正を作り直すが、DEM の系統誤差は**曲率と無関係に
     標高だけ動く**ので、既存の曲率補正量（`elevs_with_curve − raw_elevs`、`nan` は
     0 扱い）を保ったまま両方へ同じ量を足すだけでよい。`report.batch.PathResult`
@@ -159,6 +163,7 @@ def compute_link_sensitivity(
     p_tx: float, gain_tx: float, gain_rx: float, sens: float,
     *,
     fetch_alt_resolution: "Callable[[str], np.ndarray] | None" = None,
+    profile: str = calc_profile.DEFAULT_PROFILE,
 ) -> SensitivityResult:
     """1本の回線について、摂動軸ごとの余裕度[dB]の幅を計算する。
 
@@ -168,10 +173,11 @@ def compute_link_sensitivity(
         fetch_alt_resolution: 解像度軸を計算する場合のみ渡す。`level` を受け取り
             その解像度の標高配列を返す callable（DEM 再取得＝I/O はこの層に持ち込まず
             呼び出し側が担当する）。`None` なら解像度軸は省く。
+        profile: 計算のプロファイル。**製品の経路は必ず渡す**（帳票の余裕度と同じ方式で振る）。
     """
     baseline_margin = _margin_for(
         terrain, h_tx, h_rx, freq_mhz, veg_h, initial_k, diff_method, env_type, rain_rate,
-        p_tx, gain_tx, gain_rx, sens,
+        p_tx, gain_tx, gain_rx, sens, profile,
     )
 
     def margin_with(*, raw_elevs=None, veg_h_v=None, env_type_v=None, diff_method_v=None) -> float:
@@ -184,7 +190,7 @@ def compute_link_sensitivity(
             initial_k,
             diff_method if diff_method_v is None else diff_method_v,
             env_type if env_type_v is None else env_type_v,
-            rain_rate, p_tx, gain_tx, gain_rx, sens,
+            rain_rate, p_tx, gain_tx, gain_rx, sens, profile,
         )
 
     axes: "dict[str, AxisRange]" = {}
@@ -231,6 +237,7 @@ def compute_link_sensitivity(
     # 🔑 再計算不要＝baseline の PropagationResult から後処理するだけ。
     prop = models.calculate_propagation(
         terrain, h_tx, h_rx, freq_mhz, veg_h, initial_k, diff_method, env_type, rain_rate,
+        profile=profile,
     )
     baseline_result = models.calculate_link_budget(prop, freq_mhz, p_tx, gain_tx, gain_rx, sens)
     total_loss_max_compose = (
@@ -254,12 +261,14 @@ def compute_link_sensitivity(
             alt_terrain = rebuild_terrain(terrain, lat_tx, lon_tx, lat_rx, lon_rx, alt_raw)
             margins.append(_margin_for(
                 alt_terrain, h_tx, h_rx, freq_mhz, veg_h, initial_k,
-                diff_method, env_type, rain_rate, p_tx, gain_tx, gain_rx, sens,
+                diff_method, env_type, rain_rate, p_tx, gain_tx, gain_rx, sens, profile,
             ))
         resolution_axis = AxisRange("resolution", baseline_margin, min(margins), max(margins))
 
     # ── 地面反射の包絡線 ────────────────────────────────────
-    envelope = ground_reflection.compute_two_ray_envelope(terrain, h_tx, h_rx, freq_mhz)
+    # 🔑 v2 は遮られた経路（基準の回折損 > 0）で出さない（B-338）＝開示の言葉が残る。
+    envelope = ground_reflection.envelope_for_link(
+        terrain, h_tx, h_rx, freq_mhz, diff_loss_db=prop.diff_loss, profile=profile)
 
     return SensitivityResult(
         baseline_margin   = baseline_margin,

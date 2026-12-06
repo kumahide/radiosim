@@ -19,9 +19,9 @@ dem.py
 
 ネットワーク（requests）・PIL・numpy への依存はここに閉じ込める。ロギングだけは
 アプリ共通の logger（config.py）を借りる（config → dem の一方向依存・逆流なし）。
-infrastructure.py を config.py ＋ dem.py（本体）へ分割した際に切り出した DEM 層。
 """
 
+import enum
 import hashlib
 import io
 import math
@@ -30,9 +30,10 @@ import queue
 import threading
 import time
 import urllib.request
-from typing import NamedTuple
-from typing import Protocol
+from typing import NamedTuple, Protocol
 from datetime import date
+
+__lazy_modules__ = ["requests"]  # 起動の経路で読まない（I-232＝3.15 の遅延 import・初めて使うときに読む）
 
 import numpy as np
 import requests
@@ -42,8 +43,8 @@ from core import dem_sources
 from core import terrain_grid
 from core import tile_sources
 from core import version
-from core.assumptions import GUARD, OPEN, Assumption
-from core.config import cache_log_base_dir, logger
+from core.assumptions import GUARD, Assumption
+from core.config import logger, shared_cache_base_dir
 
 #: 式（標高の復号）の前提（I-239・器と 3 値の意味は `core/assumptions.py`）。
 ASSUMPTIONS: tuple[Assumption, ...] = (
@@ -51,17 +52,25 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
                GUARD, ("get_elevation", "network_failed"),
                "tests/test_dem.py::TestFailedTileNegativeCache"
                "::test_unexpected_exception_returns_nan_and_sets_network_failed"),
-    Assumption("zero_is_sea_level", "`0.0` は海抜 0 m・404（海上・日本域外）・無効画素を区別しない",
-               OPEN, issue="I-247"),
+    Assumption("zero_is_told_apart_from_sea_level",
+               "404（海上・日本域外）と無効画素の標本は `0.0` を返すが、標本ごとの `ElevStatus` で海抜 0 m の"
+               "値と見分ける（判定での扱いは `verdict.ASSUMPTIONS`＝I-247）",
+               GUARD, ("ElevStatus", "last_elevation_status"),
+               "tests/test_dem.py::TestElevationStatus::test_status_follows_the_invariant"),
+    Assumption("bilinear_stays_in_one_layer",
+               "双線形の 4 近傍は、点を含む画素と同じ層からだけ取る（欠けた近傍は重みから外し、別の層で埋めない）",
+               GUARD, ("_bilinear_in_layer",),
+               "tests/test_dem_bilinear.py::TestBilinearRead"
+               "::test_a_missing_neighbour_tile_is_not_filled_from_another_layer"),
 )
 
 # ============================================================
 # DEM タイルキャッシュのルートディレクトリ
-#   基準は config.cache_log_base_dir()（ポータブル＝exe／スクリプトの位置、
-#   非ポータブル＝%LOCALAPPDATA%\RadioSim）で cwd に依存しない（B-014）。
+#   基準は config.shared_cache_base_dir()（ポータブル＝exe／スクリプトの位置、
+#   非ポータブル＝%LOCALAPPDATA%\RadioSim＝Pro 3.9 と共有）で cwd に依存しない（B-014）。
 #   テストは dem.CACHE_DIR を monkeypatch して一時ディレクトリへ差し替える。
 # ============================================================
-CACHE_DIR = os.path.join(cache_log_base_dir(), "terrain_cache")
+CACHE_DIR = os.path.join(shared_cache_base_dir(), "terrain_cache")
 
 # ============================================================
 # DEM タイルクライアント
@@ -133,8 +142,8 @@ BASEMAP_SUBDIR: str = "basemap_pale"
 #: 定数を読むこと。
 BASEMAP_EXTRA_SUBDIR: str = "basemap"
 
-# 組み込み背景地図の URL テンプレート（B-248・`views/map_window.py:_TILE_LAYERS`
-# と同じ値をここにも持つ）。⚠️ **表示名・出典表記は views 側が i18n 越しに持つ**
+# 組み込み背景地図の URL テンプレート（B-248）。⚠️ **表示名・出典表記は
+# `report/map_graphics.py` の `ATTR_KEYS` が i18n 越しに持つ**
 # （言語追従が要る）ので、ここは URL 解決専用＝重複はこの非対称のため意図的
 # （`core/tile_sources.py` の docstring と同じ理由）。
 _BASEMAP_BUILTIN_URLS: dict[str, str] = {
@@ -224,10 +233,21 @@ def set_proxy(url: str) -> None:
     logger.info("Proxy configured: %r", _proxy_url or "(system)")
 
 
+def _trust_os_certificates() -> None:
+    """初めての通信の直前に truststore を入れる（社内のプロキシの証明書を OS のストアで信じる）。
+    起動では入れない（I-232＝注入が `urllib3`・`requests` を読み WMI へ問う＝約 0.13 秒）。"""
+    try:
+        import truststore
+        truststore.inject_into_ssl()
+    except Exception:                                    # 無くても動く（OS の既定で信じる）
+        pass
+
+
 def _get_session() -> "requests.Session":
     global _http_session
     with _session_lock:
         if _http_session is None:
+            _trust_os_certificates()
             s = requests.Session()
             s.headers.update({"User-Agent": version.USER_AGENT})
             if _proxy_url:
@@ -354,6 +374,52 @@ def network_failed() -> bool:
 _source_tile = threading.local()
 
 
+# 🔑 **直前の `get_elevation` で、通信が相手の答え（200 か 404）を得たか**（B-370 ②）。
+# 打ち切り（`simulation.fetch_elevations`）が「外へ出られている」証拠に数えるのは
+# これだけ＝キャッシュ（メモリ・ディスク）から読めた値は数えない。数えると、片端の
+# 地形がキャッシュ済みの経路をオフラインで計算したとき、読めた標本が失敗の連続を
+# 断ち切り続けて打ち切りが働かない。
+# ⚠️ 先の層が通信に失敗し、後の層をキャッシュから読めた標本は**立たない**＝値は
+# 正しいが、外へ出られている証拠ではない。記録は `_fetch_tile` が 200／404 を
+# 受けたときだけ、消すのは `get_elevation` の入口だけ（取得・キャッシュの挙動は変えない）。
+_network_answer = threading.local()
+
+
+def network_answered() -> bool:
+    """**このスレッドの直前の `get_elevation`** で、通信が 200 か 404 の答えを得たか。"""
+    return bool(getattr(_network_answer, "flag", False))
+
+
+class ElevStatus(enum.IntEnum):
+    """標本 1 点の標高が**どう決まったか**（I-247・4.0 ステージ4）。
+
+    `get_elevation` の戻り値は `0.0` で 3 つの事情を同じ顔にする（海抜 0 m の正当な値を
+    含む）＝戻り値の意味は変えず、事情はこちらで持つ。判定へ渡すのは 4.0 ステージ6。
+    🔑 **不変条件**＝`FETCH_FAILED` ⟺ 戻り値が `nan` ⟺ `network_failed()`。
+    `NO_TILE`／`INVALID_PIXEL` ⟺ 戻り値が `0.0`。`VALUE` ⟺ それ以外。
+    ⚠️ **`INVALID_PIXEL` は「陸の欠損」と言い切れない**＝国土地理院の無効値の画素は
+    海岸のタイルの海の部分にも使われる（`_decode_gsi_dem`）。有効な画素の値がちょうど
+    `0.0` の点もここに入る（`elev != 0.0` で次の層へ降りる規則のまま）。
+    ⚠️ 値は CSV へ出さない（`elev_source` は変えない＝変更規約 2）＝内部と判定にだけ使う。
+    """
+    VALUE = 0          # どこかの層で有効な画素が取れた
+    NO_TILE = 1        # (a) 全層でタイルが無い（404＝海上・日本域外）・通信の失敗なし
+    INVALID_PIXEL = 2  # (b) どこかの層でタイルは取れたが、取れた層の画素がすべて無効値
+    FETCH_FAILED = 3   # 通信の失敗・想定外の例外（戻り値は `nan`）
+
+
+# 🔑 **直前の `get_elevation` の `ElevStatus`**（I-247）＝`network_failed()` と同じ口。
+_elev_status = threading.local()
+
+
+def last_elevation_status() -> ElevStatus:
+    """**このスレッドの直前の `get_elevation`** の標本の事情（`ElevStatus`）。
+
+    まだ 1 度も呼んでいないスレッドでは `FETCH_FAILED`（安全側＝値が無い）。
+    """
+    return getattr(_elev_status, "value", ElevStatus.FETCH_FAILED)
+
+
 def last_source_tile() -> "tuple | None":
     """**このスレッドの直前の `get_elevation`** が標高を返したタイルのキー
     `(layer_id, xtile, ytile)`。値を返さなかった（`nan`/`0.0`）なら None。"""
@@ -461,9 +527,91 @@ def _cache_subdir_for(src: "dem_sources.DemSourceSpec", layer_id: str, xtile: in
     return os.path.join(source_layer_dir(src, layer_id), str(xtile))
 
 
+def _layer_tile(
+    src: "dem_sources.DemSourceSpec", layer_id: str, zoom: int, xtile: int, ytile: int,
+) -> "np.ndarray | None":
+    """層 1 つのタイル 1 枚の画素配列（メモリ→ディスク→通信の順）。取れなければ None。
+
+    ⚠️ **ロックの中で通信しない**（`_cache_lock` の註）＝辞書を見るときだけ持つ。
+    負キャッシュへの登録は `_fetch_tile` の側（404 のときだけ＝B-010）。
+    """
+    tile_key     = (src.source_id, layer_id, xtile, ytile)
+    cache_subdir = _cache_subdir_for(src, layer_id, xtile)
+    cache_path   = os.path.join(cache_subdir, f"{ytile}.png")
+
+    # ── キャッシュ確認（ロック保持は辞書参照のみ）────────────
+    with _cache_lock:
+        if tile_key in _failed_tiles:
+            return None
+        cached = _tile_cache.get(tile_key)
+        epoch = _cache_epoch
+    if cached is not None:
+        return cached
+
+    # ── キャッシュミス：ロックを解放してネットワーク取得 ─────
+    arr = _fetch_tile(layer_id, zoom, xtile, ytile, cache_subdir, cache_path, src)
+    if arr is None:
+        logger.debug(
+            "DEM layer '%s' unavailable at tile(%d,%d), trying next",
+            layer_id, xtile, ytile,
+        )
+        return None
+    with _cache_lock:
+        # 読んでいる間に無効化があったら載せない（B-286）＝この 1 回だけ使う。
+        if _cache_epoch == epoch:
+            _tile_cache.setdefault(tile_key, arr)  # 競合時は先着優先
+    return arr
+
+
+def _bilinear_in_layer(
+    src: "dem_sources.DemSourceSpec", layer_id: str, zoom: int,
+    lat: float, lon: float, home: tuple[int, int], home_arr: np.ndarray, home_elev: float,
+) -> float:
+    """その層の 4 近傍の画素の中心から双線形で読む（計算プロファイル v2・B-339）。
+
+    🔑 **画素の値は画素の中心の点の値**（国土地理院の数値標高モデル＝メッシュの中心点の
+    標高）＝中心を格子点とみなして間を補間する。
+    ⚠️ **層をまたいで混ぜない**＝隣のタイルも同じ層だけを引く（`DEM_LAYERS` 直後の規則と
+    同じ根＝1 点の値の中で基準がすり替わる）。
+    ⚠️ **無効な近傍（欠損の画素・取れない隣のタイル）は重みから外して残りで割る**＝点を
+    含む画素（`home`）は有効と分かっていて、重みは必ず 1/4 以上ある（点は自分の画素の
+    中心から縦横に半画素以内）。⚠️ 隣のタイルが通信の失敗で取れなかった標本は、その回だけ
+    近傍が欠けた値になる（取れた側の値で読む＝`nan` にはしない）。
+    """
+    wx, wy = lonlat_to_pixel(lat, lon, zoom)
+    limit = TILE_SIDE * (2 ** zoom) - 1
+    u, w = wx - 0.5, wy - 0.5
+    i0, j0 = math.floor(u), math.floor(w)
+    fx, fy = u - i0, w - j0
+    total = 0.0
+    weight = 0.0
+    for di, dj, wt in ((0, 0, (1.0 - fx) * (1.0 - fy)), (1, 0, fx * (1.0 - fy)),
+                       (0, 1, (1.0 - fx) * fy), (1, 1, fx * fy)):
+        if wt <= 0.0:
+            continue
+        gx = min(max(i0 + di, 0), limit)
+        gy = min(max(j0 + dj, 0), limit)
+        tile = (gx // TILE_SIDE, gy // TILE_SIDE)
+        arr = home_arr if tile == home else _layer_tile(src, layer_id, zoom, *tile)
+        if arr is None:
+            continue
+        elev = _decode_elevation(arr[gy % TILE_SIDE, gx % TILE_SIDE], src)
+        if elev == 0.0:
+            continue
+        total += wt * elev
+        weight += wt
+    # 丸めの端で自分の画素の重みが 0 に落ちた（理屈では起きない）ときは v1 の値。
+    return total / weight if weight > 0.0 else home_elev
+
+
+#: タイル 1 辺の画素数（`terrain_grid.TILE_PIXELS` と同じ値＝写しではなく別名）。
+TILE_SIDE: int = terrain_grid.TILE_PIXELS
+
+
 def get_elevation(
     lat: float, lon: float,
     source: "dem_sources.DemSourceSpec | None" = None,
+    *, bilinear: bool = False,
 ) -> float:
     """
     DEM PNG タイルから標高 [m] を取得する。
@@ -473,6 +621,10 @@ def get_elevation(
             **単一の計算経路の中で降下するのは常にこの 1 ソースの `layers` だけ**
             （`core/dem.py` の `DEM_LAYERS` 直後の規則＝プロバイダをまたいだ
             降下フォールバックをしない）。
+        bilinear: 双線形で読むか（計算プロファイル v2・B-339）。偽＝点を含む画素の値
+            （最近傍・v1）。🔑 **どの層が答えるかは両方で同じ**＝点を含む画素がその層で
+            有効なら、その層の中で読む（`_bilinear_in_layer`）。`nan`／`0.0` の規約も同じ。
+            ⚠️ 製品の経路は必ず渡す（`calc_profile.reads_bilinear`）＝既定は試験と探針のため。
 
     `source.layers` の順（高精度 → 低精度）に試み、
     タイル取得成功かつデコード値が有効（!= 0.0）なら返す。
@@ -485,64 +637,34 @@ def get_elevation(
     `0.0`** を返す＝海抜 0m の正当な値・正常な海上経路を `nan` に巻き込まない
     （B-010 の鏡像の誤りをまた作らない）。
 
-    ⚠️ **`0.0` はいまも「海抜 0m」と「404 で取れなかった」を区別しない**（そこは
-    3.2 の対象外＝出力契約の `Elevation_m` は 3.3 まで意味を変えない、
-    `core/output_contract.py` の予告を参照）。区別できるようになったのは
-    「通信の失敗」の側だけ。呼ぶ側は `get_elevation()` → `network_failed()` と
+    ⚠️ **戻り値の `0.0` はいまも「海抜 0m」と「404 で取れなかった」と「無効画素」を
+    区別しない**（出力契約の `Elevation_m` の意味は変えない）。区別は直後の
+    `last_elevation_status()`（`ElevStatus`・I-247）が持つ。呼ぶ側は `get_elevation()` → `network_failed()` と
     続けて読めば、返ってきた値が `nan` かどうかと**同じ答え**が得られる
     （B-025 ②で先に立てた `network_failed()` をそのまま契約の判定に使い回す）。
     """
     src = source if source is not None else dem_sources.GSI_DEM
     _network_trouble.flag = False
+    _network_answer.flag = False
     _source_tile.key = None
+    _elev_status.value = ElevStatus.FETCH_FAILED   # 安全側から始め、決まった所で書く
+    saw_tile = False       # どこかの層でタイルが取れたか（I-247 の (a)／(b) の分かれ目）
     try:
         for layer_id, zoom in src.layers:
             xtile, ytile, px, py = _tile_coords(lat, lon, zoom)
-            tile_key     = (src.source_id, layer_id, xtile, ytile)
-            cache_subdir = _cache_subdir_for(src, layer_id, xtile)
-            cache_path   = os.path.join(cache_subdir, f"{ytile}.png")
-
-            # ── キャッシュ確認（ロック保持は辞書参照のみ）────────────
-            with _cache_lock:
-                if tile_key in _failed_tiles:
-                    continue
-                cached = _tile_cache.get(tile_key)
-                epoch = _cache_epoch
-
-            if cached is not None:
-                elev = _decode_elevation(cached[py, px], src)
-                if elev != 0.0:
-                    _network_trouble.flag = False
-                    _source_tile.key = tile_key
-                    return elev
-                logger.debug(
-                    "DEM layer '%s' returned invalid pixel at (%.6f,%.6f), trying next",
-                    layer_id, lat, lon,
-                )
+            arr = _layer_tile(src, layer_id, zoom, xtile, ytile)
+            if arr is None:
                 continue
-
-            # ── キャッシュミス：ロックを解放してネットワーク取得 ─────
-            arr = _fetch_tile(layer_id, zoom, xtile, ytile, cache_subdir, cache_path, src)
-
-            # ── 取得結果を書き込み ────────────────────────────────────
-            #   arr is None のときの負キャッシュ登録は _fetch_tile 側で行う
-            #   （404 = 恒久欠落のときだけ。一時失敗は登録しない = B-010）。
-            with _cache_lock:
-                if arr is None:
-                    logger.debug(
-                        "DEM layer '%s' unavailable at tile(%d,%d), trying next",
-                        layer_id, xtile, ytile,
-                    )
-                    continue
-                # 読んでいる間に無効化があったら載せない（B-286）＝この 1 回だけ使う。
-                if _cache_epoch == epoch:
-                    _tile_cache.setdefault(tile_key, arr)  # 競合時は先着優先
-
+            saw_tile = True
             elev = _decode_elevation(arr[py, px], src)
             if elev != 0.0:
-                # 別レイヤで通信に失敗していても、値が取れたなら失敗ではない。
+                if bilinear:
+                    elev = _bilinear_in_layer(src, layer_id, zoom, lat, lon,
+                                              (xtile, ytile), arr, elev)
+                # 別レイヤ（や隣のタイル）で通信に失敗していても、値が取れたなら失敗ではない。
                 _network_trouble.flag = False
-                _source_tile.key = tile_key
+                _source_tile.key = (src.source_id, layer_id, xtile, ytile)
+                _elev_status.value = ElevStatus.VALUE
                 return elev
             logger.debug(
                 "DEM layer '%s' returned invalid pixel at (%.6f,%.6f), trying next",
@@ -562,6 +684,9 @@ def get_elevation(
             "All DEM layers exhausted for lat=%.6f lon=%.6f (no network trouble, "
             "likely no coverage), returning 0.0", lat, lon,
         )
+        # (b) タイルはあったが画素が無効値／(a) 全層でタイルが無い（I-247）
+        _elev_status.value = (ElevStatus.INVALID_PIXEL if saw_tile
+                              else ElevStatus.NO_TILE)
         return 0.0
 
     except Exception as e:
@@ -735,11 +860,11 @@ def _fetch_tile(
         replace_existing = os.path.exists(cache_path)   # 在るのに読めない＝壊れている
 
     try:
-        logger.debug(
-            "Fetching tile: layer=%s zoom=%d x=%d y=%d",
-            layer_id, zoom, xtile, ytile,
-        )
+        logger.debug("Fetching tile: layer=%s zoom=%d x=%d y=%d", layer_id, zoom, xtile, ytile)
         res = _get_session().get(url, timeout=5)
+
+        if res.status_code in (200, 404):
+            _network_answer.flag = True     # 相手が答えた（B-370 ②）
 
         if res.status_code == 200:
             img_data = res.content
@@ -771,27 +896,19 @@ def _fetch_tile(
             # 恒久欠落 = 負キャッシュに登録して再リクエストを抑止。
             with _cache_lock:
                 _failed_tiles.add((src.source_id, layer_id, xtile, ytile))
-            logger.debug(
-                "tile absent (404) layer=%s tile=(%d,%d)",
-                layer_id, xtile, ytile,
-            )
+            logger.debug("tile absent (404) layer=%s tile=(%d,%d)", layer_id, xtile, ytile)
             return None
 
         # 404 以外の非 200（5xx/429 等）は一時失敗として扱い、負キャッシュには
         # 登録しない（次回リトライで取得し直せるようにする）。
-        logger.warning(
-            "tile: unexpected status %d layer=%s tile=(%d,%d)",
-            res.status_code, layer_id, xtile, ytile,
-        )
+        logger.warning("tile: unexpected status %d layer=%s tile=(%d,%d)",
+                       res.status_code, layer_id, xtile, ytile)
         _network_trouble.flag = True
         return None
 
     except requests.RequestException as e:
         # 一時失敗。負キャッシュには登録しない。
-        logger.warning(
-            "tile download failed: layer=%s tile=(%d,%d) error=%s",
-            layer_id, xtile, ytile, e,
-        )
+        logger.warning("tile download failed: layer=%s tile=(%d,%d) error=%s", layer_id, xtile, ytile, e)
         # ⚠️ `force` では古いキャッシュを返さない（B-284）＝呼び出し側は
         #   非 None を「取り直せた」と数えるので、更新できなかったタイルまで
         #   成功に入る。キャッシュ自体は消さずに残る。
@@ -903,3 +1020,26 @@ def fetch_basemap_tiles(
     work_q.join()
     return results
 
+
+def basemap_tile_png(source_id: str, z: int, x: int, y: int) -> "tuple[str, bytes | None]":
+    """背景地図の 1 枚を PNG のまま `(語, PNG)` で返す（新しい画面の `/tile/`＝外へ出るのはここ）。
+    語＝`cache`／`fetched`／`absent`（世界の外・404＝永久に無い）／`failed`（通信の失敗）。⚠️ 404 との
+    見分けはこのスレッドの印で（`_failed_tiles` の鍵はズームを持たず、別のズームの 404 と混ざる）。"""
+    src = _resolve_basemap_source(source_id)
+    if not (0 <= z <= src.max_zoom and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        return "absent", None
+    subdir, path = _basemap_tile_path(src, z, x, y)
+    word = "cache"
+    if not os.path.isfile(path):
+        _network_trouble.flag, word = False, "fetched"
+        try:
+            arr = _fetch_tile(src.source_id, z, x, y, subdir, path, src)
+        except Exception:   # noqa: BLE001 ─ 復号の失敗も「取れなかった」に畳む
+            arr, _network_trouble.flag = None, True
+        if arr is None:
+            return ("failed" if _network_trouble.flag else "absent"), None
+    try:
+        with open(path, "rb") as f:
+            return word, f.read()
+    except OSError:
+        return "failed", None

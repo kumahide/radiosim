@@ -31,6 +31,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "lang_ja":              "日本語",
         "lang_changed_msg":     "Restart the app to apply the language change.",
         "menu_settings":        "Settings",
+        "settings_display":     "Display",
+        "settings_network":     "Network",
         "menu_proxy_settings":  "Proxy Settings...",
         "menu_load_app_settings":"Load App Settings...",
         "menu_delete_all_cache":"Delete All Cache...",
@@ -107,8 +109,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "tile_src_bad_max_zoom": "max_zoom must be an integer from 1 to 22",
         "menu_about":           "About",
         "dlg_about_msg":        "{app}\n\nVersion: {ver}\n{copy}\n\n"
-                                "Development of RadioSim Pro ended with 3.9.1. "
-                                "Its successor is RadioSim Link.",
+                                "The successor to RadioSim Pro 3.x. Project files "
+                                "(.rsproj) saved in 3.x open here too.",
         "menu_check_updates":   "Check for Updates...",
         "dlg_update_title":     "Check for Updates",
         "dlg_update_latest":    "You are using the latest version ({ver}).",
@@ -126,8 +128,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "menu_check_updates_auto": "Check for Updates at Startup",
         "menu_check_updates_pre": "Include Pre-releases",
         "update_auto_note":     "This notice comes from the startup check (at most "
-                                "once a day). To stop it, uncheck Help > Check for "
-                                "Updates at Startup.",
+                                "once a day). To stop it, uncheck Check for Updates "
+                                "at Startup in Settings.",
         "menu_diagnostics":     "Save Diagnostic Package...",
         "dlg_diagnostics_title": "Diagnostic Package",
         "dlg_diagnostics_intro": "Pick what to include, then choose where to save "
@@ -149,17 +151,6 @@ _STRINGS: dict[str, dict[str, str]] = {
         "btn_save_diagnostics":  "Save...",
         "dlg_diagnostics_saved": "Diagnostic package saved:\n{path}",
         "fail_save_diagnostics": "The diagnostic package could not be saved.",
-        "legacy_leftover_title": "Leftover data from the old location",
-        "legacy_leftover_intro": "Data from before the 3.1 storage-location "
-                                "change is still next to the app (it was "
-                                "copied to the new location, not moved):",
-        "legacy_leftover_config":  "- Settings: {path}",
-        "legacy_leftover_results": "- Past results: {path}",
-        "legacy_leftover_hint":  "Once you've confirmed the new location has "
-                                "everything you need, you can delete these "
-                                "manually (RadioSim does not delete them for "
-                                "you). This notice reappears on every launch "
-                                "until they are gone.",
         "dlg_error":            "Error",
         "dlg_unexpected_error": "Unexpected error",
         # ⚠️ 本文は `fail_unexpected` / `fail_why_aborted` / `fix_retry_or_log` /
@@ -241,7 +232,6 @@ _STRINGS: dict[str, dict[str, str]] = {
         "btn_run":              "Run",
         "menu_file":            "File",
         "menu_load_settings":   "Load Parameters...",
-        "menu_open_results":    "Open Results Folder",
         "dlg_input_error":      "Input Error",
         "dlg_settings_ok":      "Settings imported.",
         "dlg_app_settings_ok":  "App settings imported.",
@@ -357,11 +347,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "pl_status":            "Status",
         "pl_env_type":          "Env Type",
         "pl_diff_model":        "Diff Model",
-        "pl_k_factor":          "K-Factor (est.)",
         "pl_f1_obs":            "F1 Obs",
         "pl_f1_depth":          "F1 Depth",
         "pl_slant_dist":        "Slant Dist",
-        "pl_dem_fail":          "DEM Fail",
+        "pl_horiz_dist":        "Horiz Dist",
 
         # ===== Env types =====
         "env_urban":            "Urban",
@@ -371,74 +360,23 @@ _STRINGS: dict[str, dict[str, str]] = {
         "env_unspecified":      "Unspecified",
 
         # ===== HTML per-path report =====
-        "html_path_title":      "Radio Link Report",
-        "html_generated":       "Generated",
-        "html_batch_mode":      "Multiple Paths",  # HTML footer (summary)
         "html_single_mode":     "Single Mode",  # HTML footer (per-path)
-        "html_report_memo":     "Note:",
-
-        # 単位の括り方。**言語ごとに字が違う**ので i18n が持つ（日本語は全角・
-        # 前の空白なし／英語は半角・前に空白）。ここを 1 か所にしておかないと、
-        # 画面とレポートで同じ量の単位が違う字で出る（2.8RC1 で実際にそうなった）。
-        "unit_wrap":            " ({unit})",
-        "html_status":          "Status",
-        "html_rx_level":        "RX Level",
-        "html_act_margin":      "Act Margin",
-        "html_total_loss":      "Total Loss",
-        "html_site_info":       "Site Info",
-        "html_tx_coords":       "TX Coords",
-        "html_rx_coords":       "RX Coords",
-        "html_tx_height":       "TX Height",
-        "html_rx_height":       "RX Height",
-        "html_slant_dist":      "Slant Dist",
-        "html_horiz_dist":      "Horiz Dist",
-        "html_aim_tx":          "TX aim (AZ/EL)",
-        "html_aim_rx":          "RX aim (AZ/EL)",
-        "html_map_title":       "Path Map",
         "html_map_unavailable": "Map unavailable (tiles could not be fetched).",
-        # 成果物（PNG / report.html / KML）の生成に失敗した経路の印（I-010）。
-        "html_artifact_missing": "no output",
-        "html_radio_settings":  "Radio Settings",
-        "html_frequency":       "Frequency",
-        "html_tx_power":        "TX Power",
-        "html_tx_gain":         "TX Gain",
-        "html_rx_gain":         "RX Gain",
-        "html_link_budget":     "Link Budget",
-        "html_eirp":            "EIRP",
-        "html_fspl":            "FSPL",
-        "html_diff_loss":       "Diff Loss",
-        "html_veg_loss":        "Veg Loss",
-        "html_env_loss":        "Env Loss",
-        "html_rain_loss":       "Rain Loss",
-        "html_gas_loss":        "Gas Loss",
-        "html_rx_ant_gain":     "RX Ant. Gain",
-        "html_threshold":       "Threshold",
-        "html_environment":     "Environment",
-        "html_env_type":        "Env Type",
-        "html_diff_model":      "Diff Model",
-        "html_rain_rate":       "Rain Rate",
-        "html_model_bullington": "Bullington",
-        "html_model_single":    "Single",
 
         # ===== Scenario explorer (A-1 compare / A-2 sweep) =====
         "scn_window_title":     "Condition Explorer",
         "scn_mode":             "Condition Explorer",
         "scn_tab_compare":      "Compare (base + N)",
         "scn_tab_sweep":        "Sweep (1 axis, N points)",
-        "scn_compare_title":    "Condition Comparison",
-        "scn_sweep_title":      "Parameter Sweep",
         # 枠名は `Path`＝「固定」は凍結方式の言い方で、🔒 のヒントが既に言っている
         # （同じ意味を 2 通りで言わない・I-048）。中身は col_start / col_end を
         # **共有**する＝バッチと同じ語で座標を呼ぶことを i18n の側で保証する。
         "scn_fixed_group":      " Path ",
-        "scn_fixed_path":       "Fixed path",   # レポート文中の表記＝据え置き
         # 凍結バーのラベル＝バッチの列と**同じ語**（`col_start` / `col_end`）。
         # 表記の注記「(lat, lon)」は付けない＝編集できない欄に入力の作法を書いても
         # 使い道が無く、バーの幅だけが伸びる（実測 +270px）。
         "scn_tx_coord":         "TX Coord",
         "scn_rx_coord":         "RX Coord",
-        "scn_samples":          "Samples",
-        "scn_margin_axis":      "Margin (dB)",
         "scn_base":             "Base",
         "scn_cond_n":           "Cond {n}",
         "scn_add_cond":         "+ Condition",
@@ -477,40 +415,17 @@ _STRINGS: dict[str, dict[str, str]] = {
         "scn_axis_diff_method": "Diffraction Model",
 
         # ===== HTML summary report =====
-        "html_batch_title":     "Multiple Paths Report",
-        # report_all.html（summary + all per-path sheets in one document）
-        "html_all_title":       "Multiple Paths Report (All Pages)",
-        "html_all_link":        "Print all pages at once (report_all.html)",
-        "html_total":           "Total",
-        "html_ok":              "OK",
-        "html_ng":              "NG",
-        "html_error":           "Error",
-        "html_col_id":          "ID",
-        "html_col_status":      "Status",
-        "html_col_freq":        "Freq (MHz)",
         "html_col_gain_tx":     "TX Gain (dBi)",
         "html_col_gain_rx":     "RX Gain (dBi)",
         "html_col_h_tx":        "h_tx (m)",
         "html_col_h_rx":        "h_rx (m)",
-        "html_col_rx":          "RX (dBm)",
-        "html_col_margin":      "Margin (dB)",
-        "html_col_fspl":        "FSPL",
         "html_col_diff":        "Diff",
         "html_col_veg":         "Veg",
         "html_col_env":         "Env",
         "html_col_rain":        "Rain",
         "html_col_gas":         "Gas",
-        "html_col_total_loss":  "Total Loss",
         "html_col_slant":       "Slant (m)",
-        "html_col_f1":          "F1 (%)",
-        "html_col_f1_depth":    "F1 Depth (×F1)",
-        "html_col_dem_fail":    "DEM Fail (%)",
         "html_col_note":        "Remarks",
-        "html_col_graph":       "Graph",
-        # DEM 取得に失敗した標本を含む経路（区間）の注記（I-143 決定 2）＝
-        # 台帳の下に 1 行だけ（列は持たない）。続けて "p03 (12.0 %), ..." が付く。
-        "html_dem_fail_notice":
-            "Paths with terrain-fetch failures: ",
 
         # ===== Notes on handling this result (3.0a1) =====
         # 🔑 **成果物が一人歩きした先で効くセクション**＝レポートを受け取った人は、公開文書も
@@ -544,12 +459,12 @@ _STRINGS: dict[str, dict[str, str]] = {
             "Gas attenuation: outside its valid range ({lo}-{hi} GHz).",
         "html_scope_veg_extrapolated":
             "Vegetation coefficient: defined for {lo}-{hi} GHz, extrapolated outside it.",
+        "html_scope_veg_discontinuous":
+            "Vegetation coefficient: changes to a different formula at {hi} GHz and above, "
+            "and the value jumps at that boundary (unverified).",
         "html_scope_diff_veg_serial":
             "Shadowed stretches are charged both diffraction loss and vegetation "
             "attenuation — the total reads high (safe side), and is unverified.",
-        "html_scope_rice_k_empirical":
-            "Rice K: empirical estimate from the diffraction loss (display only, "
-            "not used in the calculation).",
         "html_scope_resolution_high":
             "Terrain sampled at the \"high\" resolution step: one sample at each edge "
             "of every 5 m-layer DEM pixel the path crosses "
@@ -570,68 +485,28 @@ _STRINGS: dict[str, dict[str, str]] = {
         # ⚠️ 「実測と比べていない」とは書かない＝3.4 の実測残差表が同じシートに
         # 載る（B-244）。欠けているのは**実測による補正**のほう。
         "html_calib_none":      "not applied (not corrected with measurements)",
-
-        # ===== 感度表（3.4 ステージ6） =====
-        # 🔑 **「無い」と書いた地面反射の行を「幅」に置き換える**（→ report_common.py
-        # の `handling_section_html` docstring）。モデルは変えず、既存パイプラインを
-        # 摂動条件で数回まわした余裕度の幅を示すだけ。
-        "html_sensitivity_title":
-            "Sensitivity to input uncertainty",
-        "html_sensitivity_lead":
-            "Baseline margin: {baseline}. Shows how much the margin moves when "
-            "each input is perturbed one at a time (the model itself is "
-            "unchanged; unchanged rows are grouped below).",
-        "html_sens_col_axis":     "Input",
-        "html_sens_col_range":    "Margin range (dB)",
-        "html_sens_unchanged":
-            "No measurable change: {list}",
-        "html_sens_axis_dem_elev":
-            "DEM elevation ±{m} m",
-        "html_sens_axis_veg_h":
-            "Vegetation height ±{pct}%",
-        "html_sens_axis_env_type":
-            "Environment class (to the adjacent one)",
-        "html_sens_axis_diff_method":
-            "Diffraction model: single knife-edge vs. Bullington",
-        "html_sens_axis_diff_veg_compose":
-            "Diffraction + vegetation loss: summed vs. larger-of",
-        "html_sens_axis_resolution":
-            "Terrain resolution step",
-        "html_sens_axis_ground_reflection":
-            "Ground reflection (two-ray envelope — a width, not a position)",
-        "html_sens_ground_reflection_note":
-            "This width is a rough estimate — destructive (lower bound) and "
-            "constructive (upper bound) interference from the grazing angle "
-            "and surface roughness at the specular point. It does not say "
-            "where a null actually falls.",
-        "html_sens_worst_hop":
-            "Row shown for the weakest section: {hop}.",
-        "html_sens_argmin_same":
-            "Perturbing {axis} the same way across every section leaves the "
-            "weakest section unchanged ({hop}).",
-        "html_sens_argmin_shift":
-            "Perturbing {axis} the same way across every section shifts the "
-            "weakest section to {hop} (baseline: {baseline_hop}).",
-        "html_sens_base_only":
-            "Reference value for the base condition only — the other points "
-            "on this report were not evaluated.",
-        "html_sens_worst_path":
-            "Row shown for the weakest path: {path}. The other paths in this "
-            "report were not evaluated.",
+        # 判定の語の意味（4.0 ステージ6・判断点 ①＝`disclosure.verdict_lines`）。
+        # 🔑 OK は「評価した前提の範囲で成立」＝振っていない前提も名乗る（B-231・B-232）。
+        "html_verdict_scope":
+            "Verdict: OK and NG come out the same for every combination of the assumptions "
+            "evaluated (vegetation height ±{pct}%, environment class ±1 step, diffraction "
+            "model, diffraction + vegetation combination, ground reflection, refilled invalid "
+            "DEM pixels); REVIEW flips within them — check on site. Terrain resolution and "
+            "DEM elevation error are not varied.",
+        "html_verdict_flipped":   "Assumptions that flip this REVIEW: {list}.",
+        "html_verdict_flipped_n": "Assumptions that flip the REVIEW rows ({n}): {list}.",
+        "html_verdict_axis_veg_h":             "vegetation height",
+        "html_verdict_axis_env_type":          "environment class",
+        "html_verdict_axis_diff_method":       "diffraction model",
+        "html_verdict_axis_diff_veg_compose":  "diffraction + vegetation combination",
+        "html_verdict_axis_ground_reflection": "ground reflection",
+        "html_verdict_axis_dem_invalid_pixel": "invalid DEM pixels",
+        "html_verdict_no_tile":
+            "{n} samples with no DEM tile (sea or outside Japan) were computed at 0 m.",
+        "html_verdict_invalid_pixel":
+            "{n} samples on invalid DEM pixels were computed at 0 m.",
 
         # ===== 実測残差の層別表（3.4 ステージ6） =====
-        "html_residuals_title": "Measured-vs-predicted residuals, by layer",
-        "html_residuals_lead":
-            "Residual = predicted minus measured (feeder loss added back in). "
-            "Positive: the model reads high.",
-        "html_residuals_spot_excluded":
-            "Spot measurements are excluded from the stats below.",
-        "html_residuals_col_env":      "Environment",
-        "html_residuals_col_band":     "Band",
-        "html_residuals_col_distance": "Distance",
-        "html_residuals_col_n":        "n",
-        "html_residuals_col_median":   "Median (dB)",
-        "html_residuals_col_iqr":      "IQR (dB)",
 
         # 標高データの出典（B-134）＝**帳票と地形断面図の両方に出す 1 本の字**。
         # ⚠️ **これ以上長くしないこと**（B-135）＝断面図では距離軸のラベルと同じ行に
@@ -639,6 +514,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         # 🔑 地図タイルの出典（`tm_attr_*`）と**同じ書式**に揃えてある＝「地理院タイル」
         # は固有名なので、機関名を重ねなくても出所は特定できる。
         "html_elev_source_prefix": "Elevation data source",
+        "html_calc_profile":    "Calculation profile",
+        "html_input_hash":      "Input settings hash",
+        "html_terrain_hash":    "Terrain hash",
+        "html_hash_combined":   "{value} ({n} combined)",
         "html_elev_source_mixed":  "Multiple (varies by path)",
         "html_elev_source_gsi_dem": "GSI DEM",
 
@@ -727,7 +606,6 @@ _STRINGS: dict[str, dict[str, str]] = {
         "fail_load_project":    "The project file could not be opened.",
         "fail_save_settings":   "The settings could not be saved.",
         "fail_load_settings":   "The app settings could not be loaded.",
-        "fail_open_results":    "The Results folder could not be created.",
         "fail_refresh_common":  "The launcher values could not be taken in.",
         "fail_run_single":      "The run did not finish.",
         "fail_run_batch":       "The Multiple Paths run did not finish.",
@@ -755,7 +633,6 @@ _STRINGS: dict[str, dict[str, str]] = {
         "mh_waypoints":         " Waypoints ",
         "mh_hops_group":        " Section Settings ",
         "mh_result":            " Result ",
-        "mh_col_no":            "#",
         "mh_col_name":          "Name",
         "mh_col_coord":         "Coords (Lat, Lon)",
         "mh_col_height":        "Height (m)",
@@ -771,19 +648,6 @@ _STRINGS: dict[str, dict[str, str]] = {
         "mh_err_no_map":        "The map is not available from here.",
         "map_mode_waypoints":   "Add waypoints",
         "map_status_waypoint":  "Waypoints: click the map to append a point to the relay path.",
-        "mh_report_title":      "Relay Path Report",
-        "mh_mode_label":        "Relay Path",
-        "mh_overall":           "Overall",
-        # 集約カードの語は**判定で変わる**（I-052）。同じ数字が答えている問いが
-        # OK と NG で別物なので、語のほうを切り替える（値の出所は変えない）。
-        "mh_overall_margin":    "Overall margin (worst)",
-        "mh_overall_shortfall": "Largest shortfall",
-        "mh_hops":              "Sections",
-        "mh_worst_hop":         "Weakest section",
-        "mh_section":           "Section",
-        "mh_heights":           "Heights (TX / RX, m)",
-        "mh_worst_mark_note":   "The row with a thick bar at its left edge is the weakest section (the one that decides the overall verdict). Row shading shows each section's verdict (OK / NG / ERROR).",
-        "mh_regenerative_note": "Each section is an independent link budget (regenerative relay): losses are not added across sections, and the overall verdict is the weakest section. If any section could not be judged (ERROR), the overall verdict is ERROR as well — not NG, which means the link does not close. Passive reflectors are out of scope.",
         "mh_err_too_few":       "A relay path needs at least 2 waypoints (TX and RX).",
         "mh_err_too_many":      "Too many sections (max {max}).",
         "mh_err_rf_count":      "Radio settings do not match the sections ({hops} section(s) / {rf} setting(s)).",
@@ -814,6 +678,40 @@ _STRINGS: dict[str, dict[str, str]] = {
         "err_diff_method":      "diff_method must be one of",
         "err_label_start":      "TX Point",
         "err_label_end":        "RX Point",
+        # 新しい画面（webui・4.0 ステージ8）
+        "webui_computing":      "Updating the verdict…",
+        "webui_input":          "Waiting for input",
+        "webui_distance":       "Distance",
+        "webui_no_terrain":     "No terrain",
+        "webui_error":          "Could not calculate",
+        "webui_profile_later":  "The terrain profile will appear here.",
+        "webui_no_edge":        "Microsoft Edge was not found. The new screen opens in Edge.",
+        "webui_update_available": "A new version is available (current: {cur}, new: {new}).\n"
+                                  "{how}\nRelease page: {url}\n{note}",
+        "webui_grp_advanced":   "Details",
+        "webui_hint_start":     "e.g. 34.54, 132.41",
+        "webui_hint_end":       "e.g. 34.53, 132.41",
+        "webui_row_range":      "{label}: margin {base} dB at the default assumptions; "
+                                "across the assumptions {worst} to {best} dB",
+        "webui_calc_profile":   "Calculation profile: {id}",
+        "webui_calc_profile_v1": "Calculation profile: v1 (3.9.x method: OK / NG from the "
+                                 "default-assumption margin only; assumptions are not varied)",
+        "webui_scope_summary":  "Assumptions and scope of this result ({n})",
+        "webui_sheet_progress": "{done} / {total}",
+        "webui_pick_row":       "Select a row to see its terrain profile.",
+        "webui_col_verdict":    "Verdict",
+        "webui_save_csv":       "Save Results CSV",
+        "webui_save_kml":       "Save KML",
+        "webui_no_kml":         "KML is saved only from the multi-path sheet.",
+        "webui_save_path_kml":  "Save selected row KML",
+        "webui_no_path_kml":    "Select a row that has been computed, then save its KML.",
+        "webui_save_map_png":   "Save Map Image",
+        "webui_save_profile_png": "Save Profile Image",
+        "webui_no_profile":     "There is no terrain profile to save yet. On a sheet, select a row first.",
+        "webui_no_result":      "The results are not complete yet. Save after the calculation finishes.",
+        "webui_file_saved":     "Saved: {path}",
+        "webui_map_new_row":    "Add a row with TX here",
+        "webui_map_point_limit": "Up to {n} points. Remove a relay before adding one from the map.",
 
         # ===== Validation (batch) =====
         "verr_empty":           "Path list is empty.",
@@ -858,6 +756,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "lang_ja":              "日本語",
         "lang_changed_msg":     "アプリを再起動すると言語が切り替わります。",
         "menu_settings":        "設定",
+        "settings_display":     "表示",
+        "settings_network":     "通信",
         "menu_proxy_settings":  "プロキシ設定...",
         "menu_load_app_settings":"アプリ設定を読込む...",
         "menu_delete_all_cache":"全キャッシュ削除...",
@@ -931,8 +831,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "tile_src_bad_max_zoom": "max_zoom は 1〜22 の整数で指定してください",
         "menu_about":           "バージョン情報",
         "dlg_about_msg":        "{app}\n\nバージョン: {ver}\n{copy}\n\n"
-                                "RadioSim Pro の開発は 3.9.1 で終わりました。"
-                                "後継は RadioSim Link です。",
+                                "RadioSim Pro 3.x の後継のアプリです。"
+                                "3.x で保存したプロジェクトファイル（.rsproj）も開けます。",
         "menu_check_updates":   "更新の確認...",
         "dlg_update_title":     "更新の確認",
         "dlg_update_latest":    "お使いの版（{ver}）が最新です。",
@@ -948,11 +848,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "update_how_source":    "リポジトリからタグ {tag} を取得してください。",
         "menu_check_updates_auto": "起動時に更新を確認",
         "menu_check_updates_pre": "プレリリースも知らせる",
-        # ⚠️ Tk は空白でしか折らない＝1 文ずつ 1 行に収まる長さにし、文の間にだけ空白を
-        # 置く（長いと「。」が行頭へ落ちた＝2026-09-26 の画面確認）。数字と単位の間にも
-        # 空白を入れない（I-178 の画面の直し）。
-        "update_auto_note":     "起動時の確認（一日一回まで）による知らせです。 "
-                                "ヘルプの「起動時に更新を確認」を外すと止まります。",
+        "update_auto_note":     "起動時の確認（一日一回まで）による知らせです。"
+                                "設定の「起動時に更新を確認」を外すと止まります。",
         "menu_diagnostics":     "診断パッケージを保存...",
         "dlg_diagnostics_title": "診断パッケージ",
         "dlg_diagnostics_intro": "含める項目を選んでから、ZIP の保存先を指定して"
@@ -972,16 +869,6 @@ _STRINGS: dict[str, dict[str, str]] = {
         "btn_save_diagnostics":  "保存...",
         "dlg_diagnostics_saved": "診断パッケージを保存しました:\n{path}",
         "fail_save_diagnostics": "診断パッケージを保存できませんでした。",
-        "legacy_leftover_title": "旧配置に残っているデータ",
-        "legacy_leftover_intro": "3.1 の保存先変更より前のデータが、アプリの隣に"
-                                "まだ残っています（新しい保存先へはコピー済み・"
-                                "元は残す設計です）：",
-        "legacy_leftover_config":  "- 設定: {path}",
-        "legacy_leftover_results": "- 過去の結果: {path}",
-        "legacy_leftover_hint":  "新しい保存先に必要なものが揃っていることを確認"
-                                "できたら、これらは手動で削除してください（自動"
-                                "では削除しません）。消えるまで、この案内は起動の"
-                                "たびに表示されます。",
         "dlg_error":            "エラー",
         "dlg_unexpected_error": "予期しないエラー",
         # ⚠️ 本文は `fail_unexpected` / `fail_why_aborted` / `fix_retry_or_log` /
@@ -1059,7 +946,6 @@ _STRINGS: dict[str, dict[str, str]] = {
         "btn_run":              "実行",
         "menu_file":            "ファイル",
         "menu_load_settings":   "パラメータ読込...",
-        "menu_open_results":    "結果フォルダを開く",
         "dlg_input_error":      "入力エラー",
         "dlg_settings_ok":      "設定を読み込みました。",
         "dlg_app_settings_ok":  "アプリ設定を読み込みました。",
@@ -1175,11 +1061,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "pl_status":            "判定",
         "pl_env_type":          "環境区分",
         "pl_diff_model":        "回折モデル",
-        "pl_k_factor":          "ライスK（推定）",
         "pl_f1_obs":            "F1遮蔽率",
         "pl_f1_depth":          "F1侵入深さ",
         "pl_slant_dist":        "斜距離",
-        "pl_dem_fail":          "DEM取得失敗率",
+        "pl_horiz_dist":        "水平距離",
 
         # ===== Env types =====
         "env_urban":            "市街地",
@@ -1189,64 +1074,17 @@ _STRINGS: dict[str, dict[str, str]] = {
         "env_unspecified":      "未指定",
 
         # ===== HTML per-path report =====
-        "html_path_title":      "無線回線レポート",
-        "html_generated":       "生成日時",
-        "html_batch_mode":      "複数経路",
         "html_single_mode":     "個別シミュレーション",
-        "html_report_memo":     "メモ:",
-        "unit_wrap":            "（{unit}）",
-        "html_status":          "判定",
-        "html_rx_level":        "受信レベル",
-        "html_act_margin":      "マージン",
-        "html_total_loss":      "総損失",
-        "html_site_info":       "サイト情報",
-        "html_tx_coords":       "送信地点座標",
-        "html_rx_coords":       "受信地点座標",
-        "html_tx_height":       "送信アンテナ高",
-        "html_rx_height":       "受信アンテナ高",
-        "html_slant_dist":      "斜距離",
-        "html_horiz_dist":      "水平距離",
-        "html_aim_tx":          "TX指向 (AZ/EL)",
-        "html_aim_rx":          "RX指向 (AZ/EL)",
-        "html_map_title":       "経路地図",
         "html_map_unavailable": "地図は取得できませんでした（タイル未取得）。",
-        # 成果物（PNG / report.html / KML）の生成に失敗した経路の印（I-010）。
-        "html_artifact_missing": "成果物なし",
-        "html_radio_settings":  "無線設定",
-        "html_frequency":       "周波数",
-        "html_tx_power":        "送信電力",
-        "html_tx_gain":         "送信アンテナ利得",
-        "html_rx_gain":         "受信アンテナ利得",
-        "html_link_budget":     "リンクバジェット",
-        "html_eirp":            "EIRP",
-        "html_fspl":            "FSPL",
-        "html_diff_loss":       "回折損失",
-        "html_veg_loss":        "植生損失",
-        "html_env_loss":        "環境損失",
-        "html_rain_loss":       "降雨損失",
-        "html_gas_loss":        "大気損失",
-        "html_rx_ant_gain":     "受信アンテナ利得",
-        "html_threshold":       "受信感度",
-        "html_environment":     "伝搬環境",
-        "html_env_type":        "環境区分",
-        "html_diff_model":      "回折モデル",
-        "html_rain_rate":       "降雨強度",
-        "html_model_bullington": "Bullington",
-        "html_model_single":    "Single",
 
         # ===== 条件探索（A-1 比較 / A-2 スイープ） =====
         "scn_window_title":     "条件探索",
         "scn_mode":             "条件探索",
         "scn_tab_compare":      "比較（ベース＋条件）",
         "scn_tab_sweep":        "スイープ（1 軸 N 点）",
-        "scn_compare_title":    "条件比較レポート",
-        "scn_sweep_title":      "パラメータスイープレポート",
         "scn_fixed_group":      " 経路 ",
-        "scn_fixed_path":       "固定した経路",   # レポート文中の表記＝据え置き
         "scn_tx_coord":         "送信座標",
         "scn_rx_coord":         "受信座標",
-        "scn_samples":          "サンプル数",
-        "scn_margin_axis":      "マージン (dB)",
         "scn_base":             "ベース",
         "scn_cond_n":           "条件 {n}",
         "scn_add_cond":         "＋ 条件を追加",
@@ -1285,40 +1123,17 @@ _STRINGS: dict[str, dict[str, str]] = {
         "scn_axis_diff_method": "回折モデル",
 
         # ===== HTML summary report =====
-        "html_batch_title":     "複数経路レポート",
-        # report_all.html（サマリ＋全 per-path を 1 文書へ連結）
-        "html_all_title":       "複数経路レポート（全ページ）",
-        "html_all_link":        "全ページをまとめて印刷（report_all.html）",
-        "html_total":           "合計",
-        "html_ok":              "OK",
-        "html_ng":              "NG",
-        "html_error":           "エラー",
-        "html_col_id":          "ID",
-        "html_col_status":      "判定",
-        "html_col_freq":        "周波数 (MHz)",
         "html_col_gain_tx":     "送信利得 (dBi)",
         "html_col_gain_rx":     "受信利得 (dBi)",
         "html_col_h_tx":        "送信高 (m)",
         "html_col_h_rx":        "受信高 (m)",
-        "html_col_rx":          "受信レベル (dBm)",
-        "html_col_margin":      "マージン (dB)",
-        "html_col_fspl":        "FSPL (dB)",
         "html_col_diff":        "回折 (dB)",
         "html_col_veg":         "植生 (dB)",
         "html_col_env":         "環境 (dB)",
         "html_col_rain":        "降雨 (dB)",
         "html_col_gas":         "大気 (dB)",
-        "html_col_total_loss":  "総損失 (dB)",
         "html_col_slant":       "斜距離 (m)",
-        "html_col_f1":          "F1遮蔽 (%)",
-        "html_col_f1_depth":    "F1侵入深さ (×F1)",
-        "html_col_dem_fail":    "DEM失敗 (%)",
         "html_col_note":        "備考",
-        "html_col_graph":       "グラフ",
-        # DEM 取得に失敗した標本を含む経路（区間）の注記（I-143 決定 2）＝
-        # 台帳の下に 1 行だけ（列は持たない）。続けて「p03（12.0 %）、…」が付く。
-        "html_dem_fail_notice":
-            "地形の取得に失敗した標本を含む経路：",
 
         # ===== 結果の取扱に関する補足（3.0a1） =====
         "html_handling_title":  "結果の取扱に関する補足（机上のスクリーニング推定）",
@@ -1345,11 +1160,11 @@ _STRINGS: dict[str, dict[str, str]] = {
             "大気減衰：有効範囲（{lo}〜{hi} GHz）の外",
         "html_scope_veg_extrapolated":
             "植生減衰の係数：{lo}〜{hi} GHz の定義域外を外挿",
+        "html_scope_veg_discontinuous":
+            "植生減衰の係数：{hi} GHz 以上は別の式に切り替わり、境目で値が跳ぶ（未検証）",
         "html_scope_diff_veg_serial":
             "遮蔽区間：回折損と植生減衰を重ねて計上するため、"
             "合計は大きめ（安全側）に出る。合成方法自体は未検証",
-        "html_scope_rice_k_empirical":
-            "ライス K：回折損からの経験的な推定（表示のみ・計算には未使用）",
         "html_scope_resolution_high":
             "地形の解像度は「高」（経路が通る 5m 層 DEM 画素の縁ごとに標本を置いて計算・"
             "1 画素は日本で {px_lo}〜{px_hi} m）。段階を粗くすると回折損は小さく出るため、"
@@ -1363,61 +1178,32 @@ _STRINGS: dict[str, dict[str, str]] = {
             "回折損が増えるため、「高」との実測差は最大 +407%",
         "html_calib_profile":   "較正プロファイル",
         "html_calib_none":      "未適用（実測による補正なし）",
-
-        # ===== 感度表（3.4 ステージ6 / B-219 で表を1列に再構成） =====
-        "html_sensitivity_title": "入力の不確かさに対する感度",
-        "html_sensitivity_lead":
-            "基準条件のマージンは {baseline}。主な入力を 1 つずつ振ったときの"
-            "マージンの変動幅を示す（モデル自体は変えていない。変化しない項目は"
-            "まとめて記す）。",
-        "html_sens_col_axis":     "入力",
-        "html_sens_col_range":    "変動幅 (dB)",
-        "html_sens_unchanged":
-            "変化なし：{list}",
-        "html_sens_axis_dem_elev":
-            "DEM 標高 ±{m} m",
-        "html_sens_axis_veg_h":
-            "植生高 ±{pct}%",
-        "html_sens_axis_env_type":
-            "環境区分（隣の区分へ）",
-        "html_sens_axis_diff_method":
-            "回折モデル：single ⇄ Bullington",
-        "html_sens_axis_diff_veg_compose":
-            "回折損と植生減衰の合算：足し合わせ ⇄ 大きい方のみ",
-        "html_sens_axis_resolution":
-            "地形の解像度の段階",
-        "html_sens_axis_ground_reflection":
-            "地面反射（2 波干渉の包絡線。ヌルの位置ではなく変動の幅を示す）",
-        "html_sens_ground_reflection_note":
-            "この幅は、鏡面反射点の擦過角と地表の粗さから見積もった、破壊的干渉（下限）"
-            "と建設的干渉（上限）の目安。ヌルが実際に起きる位置までは分からない。",
-        "html_sens_worst_hop":
-            "ワースト区間（{hop}）についての行。",
-        "html_sens_argmin_same":
-            "{axis} を全区間へ同じ向きで振っても、ワースト区間は変わらない（{hop}）。",
-        "html_sens_argmin_shift":
-            "{axis} を全区間へ同じ向きで振ると、ワースト区間が {hop} に変わる"
-            "（基準は {baseline_hop}）。",
-        "html_sens_base_only":
-            "ベース条件（1 点）だけの参考値。この帳票に載る他の条件は計算していない。",
-        "html_sens_worst_path":
-            "ワースト経路（{path}）についての行。この帳票の他の経路は計算していない。",
+        "html_verdict_scope":
+            "判定：OK・NG は、評価した前提（植生高 ±{pct}%・環境区分 ±1 段・回折モデル・"
+            "回折損と植生減衰の合算・地面反射・DEM の無効画素の埋め直し）のどの組み合わせでも"
+            "同じ側に出た判定。REVIEW はその中で裏返る（現地確認）。地形の解像度と DEM 標高の"
+            "誤差は振っていない",
+        "html_verdict_flipped":   "この REVIEW を裏返す前提：{list}",
+        "html_verdict_flipped_n": "REVIEW の行（{n} 件）を裏返す前提：{list}",
+        "html_verdict_axis_veg_h":             "植生高",
+        "html_verdict_axis_env_type":          "環境区分",
+        "html_verdict_axis_diff_method":       "回折モデル",
+        "html_verdict_axis_diff_veg_compose":  "回折損と植生減衰の合算",
+        "html_verdict_axis_ground_reflection": "地面反射",
+        "html_verdict_axis_dem_invalid_pixel": "DEM の無効画素",
+        "html_verdict_no_tile":
+            "DEM のタイルが無い標本（海上・日本域外）{n} 点は標高 0 m として計算した",
+        "html_verdict_invalid_pixel":
+            "DEM の無効画素の標本 {n} 点は標高 0 m として計算した",
 
         # ===== 実測残差の層別表（3.4 ステージ6） =====
-        "html_residuals_title": "実測との残差（環境区分×帯域×距離帯）",
-        "html_residuals_lead":
-            "残差 = 予測 − 実測（給電線損失を補正した後の値）。正の値は予測が高め。",
-        "html_residuals_spot_excluded":
-            "スポット測定は以下の統計から除外しています。",
-        "html_residuals_col_env":      "環境区分",
-        "html_residuals_col_band":     "帯域",
-        "html_residuals_col_distance": "距離帯",
-        "html_residuals_col_n":        "件数",
-        "html_residuals_col_median":   "中央値 (dB)",
-        "html_residuals_col_iqr":      "ばらつき（四分位範囲、dB）",
 
         # 標高データの出典（B-134／B-216）
         "html_elev_source_prefix": "標高データの出典",
+        "html_calc_profile":    "計算プロファイル",
+        "html_input_hash":      "入力設定のハッシュ",
+        "html_terrain_hash":    "地形のハッシュ",
+        "html_hash_combined":   "{value}（{n} 件をまとめた値）",
         "html_elev_source_mixed":  "複数（経路ごとに異なる）",
         "html_elev_source_gsi_dem": "国土地理院 DEM",
 
@@ -1505,7 +1291,6 @@ _STRINGS: dict[str, dict[str, str]] = {
         "fail_load_project":    "プロジェクトファイルを開けませんでした。",
         "fail_save_settings":   "設定を保存できませんでした。",
         "fail_load_settings":   "アプリ設定を読み込めませんでした。",
-        "fail_open_results":    "結果フォルダを作れませんでした。",
         "fail_refresh_common":  "ランチャーの値を取り込めませんでした。",
         "fail_run_single":      "実行を最後まで完了できませんでした。",
         "fail_run_batch":       "複数経路の実行を最後まで完了できませんでした。",
@@ -1531,7 +1316,6 @@ _STRINGS: dict[str, dict[str, str]] = {
         "mh_waypoints":         " 地点 ",
         "mh_hops_group":        " 区間ごとの設定 ",
         "mh_result":            " 結果 ",
-        "mh_col_no":            "#",
         "mh_col_name":          "名前",
         "mh_col_coord":         "座標（緯度, 経度）",
         "mh_col_height":        "アンテナ高(m)",
@@ -1547,19 +1331,6 @@ _STRINGS: dict[str, dict[str, str]] = {
         "mh_err_no_map":        "このウィンドウからは地図を開けません。",
         "map_mode_waypoints":   "中継点を追加",
         "map_status_waypoint":  "中継点の追加: 地図をクリックすると経路に地点を足します。",
-        "mh_report_title":      "中継経路レポート",
-        "mh_mode_label":        "中継経路",
-        "mh_overall":           "全体判定",
-        # 集約カードの語は**判定で変わる**（I-052）。OK は「あと何 dB 積めるか」、
-        # NG は「あと何 dB 足りないか」＝問いが別物なので、語のほうを切り替える。
-        "mh_overall_margin":    "全体マージン（最小余裕）",
-        "mh_overall_shortfall": "最大不足",
-        "mh_hops":              "区間数",
-        "mh_worst_hop":         "ワースト区間",
-        "mh_section":           "区間",
-        "mh_heights":           "アンテナ高 (送 / 受, m)",
-        "mh_worst_mark_note":   "左端に太線のある行がワースト区間（全体判定を決めている区間）です。行の地の色は各区間の判定（OK / NG / ERROR）を表します。",
-        "mh_regenerative_note": "各区間は独立したリンクバジェットです（再生中継）。区間をまたいで損失は加算せず、全体判定は最も余裕の少ない区間で決まります。判定できなかった区間（ERROR）が 1 つでもあれば全体判定も ERROR です（回線が成立しない NG とは別物）。受動反射（反射板）は対象外です。",
         "mh_err_too_few":       "中継経路には地点が 2 つ以上必要です（送信点と受信点）。",
         "mh_err_too_many":      "区間が多すぎます（最大 {max}）。",
         "mh_err_rf_count":      "無線設定の数が区間数と合っていません（区間 {hops} / 設定 {rf}）。",
@@ -1590,6 +1361,39 @@ _STRINGS: dict[str, dict[str, str]] = {
         "err_diff_method":      "diff_method は次のいずれかです",
         "err_label_start":      "送信点",
         "err_label_end":        "受信点",
+        # 新しい画面（webui・4.0 ステージ8）
+        "webui_computing":      "判定を更新しています…",
+        "webui_input":          "入力待ち",
+        "webui_distance":       "距離",
+        "webui_no_terrain":     "地形なし",
+        "webui_error":          "計算できませんでした",
+        "webui_profile_later":  "ここに地形の断面図が出ます。",
+        "webui_no_edge":        "Microsoft Edge が見つかりません。新しい画面は Edge で開きます。",
+        "webui_update_available": "新しい版があります（お使いの版: {cur}・新しい版: {new}）。\n"
+                                  "{how}\nリリースのページ: {url}\n{note}",
+        "webui_grp_advanced":   "詳細",
+        "webui_hint_start":     "例: 34.54, 132.41",
+        "webui_hint_end":       "例: 34.53, 132.41",
+        "webui_row_range":      "{label}：既定の前提のマージン {base} dB・前提を振った幅 {worst}〜{best} dB",
+        "webui_calc_profile":   "計算プロファイル：{id}",
+        "webui_calc_profile_v1": "計算プロファイル：v1（3.9.x の方式。既定の前提のマージンだけで"
+                                 " OK / NG を決め、前提は振らない）",
+        "webui_scope_summary":  "この結果の前提と適用範囲（{n} 件）",
+        "webui_sheet_progress": "{done} / {total} 件",
+        "webui_pick_row":       "行を選ぶと、その経路の断面図が出ます。",
+        "webui_col_verdict":    "判定",
+        "webui_save_csv":       "結果の CSV を保存",
+        "webui_save_kml":       "KML を保存",
+        "webui_no_kml":         "KML は複数経路の面だけで保存できます。",
+        "webui_save_path_kml":  "選んだ行の KML を保存",
+        "webui_no_path_kml":    "計算できた行を選んでから、その行の KML を保存してください。",
+        "webui_save_map_png":   "地図の画像を保存",
+        "webui_save_profile_png": "断面図の画像を保存",
+        "webui_no_profile":     "保存する断面図がまだありません。作業面では先に行を選んでください。",
+        "webui_no_result":      "結果がまだそろっていません。計算が終わってから保存してください。",
+        "webui_file_saved":     "保存しました: {path}",
+        "webui_map_new_row":    "ここを TX に行を追加",
+        "webui_map_point_limit": "地点は {n} 個までです。地図から足す前に、中継点を削除してください。",
 
         # ===== Validation (batch) =====
         "verr_empty":           "経路リストが空です。",
@@ -1625,12 +1429,10 @@ _STRINGS: dict[str, dict[str, str]] = {
 
 _lang = "en"
 
-
 def set_lang(lang: str) -> None:
     global _lang
     if lang in _STRINGS:
         _lang = lang
-
 
 def available_languages() -> list:
     """`set_lang()` が受ける言語コード＝同梱の 2 つ ＋ 読み込めた外部訳。
@@ -1646,7 +1448,6 @@ def available_languages() -> list:
     """
     return list(_STRINGS)
 
-
 def current_lang() -> str:
     """いま使っている言語コード。
 
@@ -1655,11 +1456,9 @@ def current_lang() -> str:
     """
     return _lang
 
-
 def t(key: str) -> str:
     """現在の言語でキーに対応する文字列を返す。未定義の場合は英語フォールバック。"""
     return _STRINGS.get(_lang, _STRINGS["en"]).get(key, _STRINGS["en"].get(key, key))
-
 
 # ============================================================
 # 外部の言語ファイル（利用者が足す訳）
@@ -1668,7 +1467,8 @@ def t(key: str) -> str:
 #: いま読めない言語の画面に居るので、英語名では自分の言語を見つけられない。
 _EXTERNAL_NAME_KEY = "_name"
 #: **開かないキー**＝成果物（HTML レポート・KML）の語。出力契約なので画面の都合で
-#: 動かさない。実測で `html_*` 70 + `pl_*` 18 = 88 キー。
+#: 動かさない（数は 3.x の実測＝`html_*` 70 + `pl_*` 18。帳票だけの鍵は Link 1.0
+#: ステージ11b で Pro へ移した）。
 #: ⚠️ **`env_` と `scn_axis_` は動的に組まれる**（`t(f"env_{result.env_type}")` /
 #: `t(f"scn_axis_{axis}")`）＝**キーの名前がコードのどこにも書かれていない**ので、
 #: 1 つずつ数える形では必ず落ちる。⇒ 族ごと締め出す（2026-08-16・B-101 の 2 巡目）。
@@ -1685,28 +1485,18 @@ _ARTIFACT_PREFIXES = ("html_", "pl_", "env_", "scn_axis_")
 #: 防ごうとせず、**`tests/test_i18n_external.py` が成果物モジュールの `t()` を
 #: 走査して、ここに無いキーがあれば落ちる**（規約でなくゲートで押さえる）。
 #:
-#: ⚠️ **8 キーは画面にも出る**（`graph_*` / `legend_*` / `scn_compare_title` /
-#: `scn_sweep_title`）。ただし**その「画面」は断面図・比較グラフそのもの**＝保存
-#: すれば同じ図が成果物になるので、開けば結局出力契約が動く。⇒ 締め出す側に置く。
+#: ⚠️ **6 キーは画面にも出る**（`graph_*` / `legend_*`）。ただし**その「画面」は
+#: 断面図そのもの**＝保存すれば同じ図が成果物になるので、開けば結局出力契約が動く。
+#: ⇒ 締め出す側に置く。
+#: 帳票（中継経路の HTML・条件探索のグラフ・単位の括り方など）だけの鍵は Link 1.0
+#: ステージ11b で Pro の `register_strings` へ移した＝足した鍵は `_REGISTERED_KEYS`
+#: で締め出す（ここには書かない）。
 _ARTIFACT_KEYS = frozenset({
     # 断面図（PNG＝成果物。画面に出ている図と同一）
     "graph_alt_axis", "graph_dist_axis",
     "legend_fresnel", "legend_los", "legend_terrain", "legend_vegetation",
-    # 中継経路の HTML レポート
-    "mh_hops", "mh_mode_label", "mh_overall",
-    "mh_regenerative_note", "mh_report_title", "mh_worst_hop",
-    "mh_worst_mark_note",
-    # 同上・**動的に引かれる分**（列の定数 `_HOP_COL_KEYS` と、判定で切り替わる
-    # 集約カードの語＝`report/multihop.py overall_display()` が出す 2 つ）。
-    # ⚠️ ここは*名前の形*が `mh_` で揃っているのに接頭辞にしていない＝`mh_err_*`
-    # （入力の検証メッセージ＝画面の語）が同じ形をしているため。
-    "mh_col_no", "mh_heights", "mh_section",
-    "mh_overall_margin", "mh_overall_shortfall",
-    # 条件探索のグラフ・レポート
-    "scn_compare_title", "scn_fixed_path", "scn_margin_axis",
-    "scn_mode", "scn_samples", "scn_sweep_title",
-    # 単位の括り方（画面と成果物で同じ字にするための単一ソース＝2.8RC1）
-    "unit_wrap",
+    # 条件探索の面の名前＝画面のタブにも出るが、帳票（Pro）の足にも焼く
+    "scn_mode",
     # 地図タイルの出典表記（B-133＝3.0b1 で帳票の地図にも焼くようになった）。
     # ⚠️ **画面（地図ウィンドウの右下）にも出るが、締め出す側に置く**＝同じ語が帳票の
     # 地図 PNG に焼き込まれ、**出典の表示義務を果たしているのはその字**だから。
@@ -1717,13 +1507,48 @@ _ARTIFACT_KEYS = frozenset({
 #: 用語集ゲートが守っている画面語彙が黙って外れる）。
 _BUILTIN_LANGS = ("en", "ja")
 
-_PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
+#: `register_strings` で足した鍵（Link 1.0 ステージ11b）。足すのは帳票（Pro）の語
+#: ＝成果物の語なので、外部訳では開かない（`validate_external` が `"artifact"` で
+#: 却下し、`translatable_keys` から除く）。
+_REGISTERED_KEYS: set = set()
 
+def register_strings(tables: dict) -> None:
+    """別の部品（Pro の帳票）が持つ訳を同梱の表へ足す（Link 1.0 ステージ11b）。
+
+    `tables` は `{"en": {鍵: 値}, "ja": {鍵: 値}}`。同梱の 2 言語だけを受ける
+    （外部訳の言語へ足すと、その言語の検査〔`validate_external`〕を素通りする）。
+
+    🔴 **既にある鍵を別の値で上書きしない**＝公開側の画面語彙を Pro が黙って
+    書き換えると、用語集ゲートが守っている語が外れる。⇒ 値が違えば `ValueError`。
+    同じ値は通す（Pro のモジュールを読み直しても落ちない）。全部を確かめてから
+    書く＝途中で落ちても表は元のまま。
+    """
+    for lang, table in tables.items():
+        if lang not in _BUILTIN_LANGS:
+            raise ValueError(f"register_strings: unsupported language {lang!r}")
+        if not isinstance(table, dict):
+            raise ValueError(f"register_strings: table for {lang!r} is not a dict")
+        base = _STRINGS[lang]
+        for key, value in table.items():
+            if not isinstance(key, str) or not isinstance(value, str):
+                raise ValueError(f"register_strings: non-text entry {key!r}")
+            if key in base and base[key] != value:
+                raise ValueError(
+                    f"register_strings: {lang}.{key} already has another value")
+    for lang, table in tables.items():
+        _STRINGS[lang].update(table)
+        _REGISTERED_KEYS.update(table)
+
+def _is_artifact_key(key: str) -> bool:
+    """成果物の語か（外部訳で開かない鍵）。"""
+    return (key.startswith(_ARTIFACT_PREFIXES) or key in _ARTIFACT_KEYS
+            or key in _REGISTERED_KEYS)
+
+_PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
 
 def _placeholders(text: str) -> set:
     """`{dir}` `{n}` のような差し込み名の集合。"""
     return set(_PLACEHOLDER_RE.findall(text))
-
 
 def _format_signature(text: str) -> "set | None":
     """差し込み 1 つ 1 つの **(名前, 変換, 書式指定)** の集合（読めなければ `None`）。
@@ -1745,7 +1570,6 @@ def _format_signature(text: str) -> "set | None":
     except ValueError:
         return None                          # 書式として読めない＝採用しない
 
-
 class _AnyValue:
     """どんな書式指定にも応じる値（検査用）。属性・添字も自分を返す。"""
 
@@ -1758,13 +1582,11 @@ class _AnyValue:
     def __getitem__(self, key) -> "_AnyValue":
         return self
 
-
 class _AnyMapping(dict):
     """どの差し込み名にも `_AnyValue` を返す（名前の一致は別途見る）。"""
 
     def __missing__(self, key):                      # noqa: D105
         return _AnyValue()
-
 
 def _is_valid_format(text: str) -> bool:
     """`str.format()` に渡して壊れない書式文字列か（B-103）。
@@ -1790,7 +1612,6 @@ def _is_valid_format(text: str) -> bool:
         return False
     return True
 
-
 def validate_external(table: dict) -> tuple:
     """外部の訳 1 本を検査し、`(採用する訳, 却下した (キー, 理由) の列)` を返す。
 
@@ -1811,7 +1632,7 @@ def validate_external(table: dict) -> tuple:
             rejected.append((key, "not_text"))
         elif key not in base:
             rejected.append((key, "unknown"))
-        elif key.startswith(_ARTIFACT_PREFIXES) or key in _ARTIFACT_KEYS:
+        elif _is_artifact_key(key):
             rejected.append((key, "artifact"))
         elif not _is_valid_format(value):
             rejected.append((key, "placeholder"))
@@ -1823,20 +1644,16 @@ def validate_external(table: dict) -> tuple:
             accepted[key] = value
     return accepted, rejected
 
-
 #: 直近の読み込みの報告＝`(コード, 表示名, 採用数, 却下した (キー, 理由) の列)`。
 _external_reports: list = []
-
 
 def external_reports() -> list:
     """直近の `load_external()` の報告（画面で知らせるのは呼び出し側の仕事）。"""
     return list(_external_reports)
 
-
 def external_languages() -> list:
     """言語メニューへ足す `(コード, 表示名)`。読み込めた言語だけが並ぶ。"""
     return [(code, name) for code, name, _n, _rej in _external_reports]
-
 
 def load_external(*dir_paths: str) -> list:
     """`<dir>/<コード>.json` を読み、**使える訳だけ**登録する。報告を返す。
@@ -1893,18 +1710,16 @@ def load_external(*dir_paths: str) -> list:
     _external_reports = list(merged.values())
     return external_reports()
 
-
 def translatable_keys() -> dict:
-    """訳せるキーと英語の値（成果物の語＝`_ARTIFACT_PREFIXES`/`_ARTIFACT_KEYS` は除く）。
+    """訳せるキーと英語の値（成果物の語＝`_is_artifact_key` は除く）。
 
     ここに載らないキーを外部訳ファイルに書いても `validate_external` が
     `"artifact"` で却下するだけなので、ひな形には最初から入れない（I-109）。
     """
     return {
         key: value for key, value in _STRINGS["en"].items()
-        if not key.startswith(_ARTIFACT_PREFIXES) and key not in _ARTIFACT_KEYS
+        if not _is_artifact_key(key)
     }
-
 
 def write_template(path: str) -> None:
     """訳のひな形（全キー＋英語の値）を `path` へ JSON で書き出す（I-109）。

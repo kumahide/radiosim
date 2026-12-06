@@ -1,0 +1,1132 @@
+"""
+tests/test_webui.py
+===================
+新しい画面（`webui/`・4.0 ステージ8b）の約束。ネットワークも Edge も使わない。
+
+🔒 縛るもの:
+- 見出しは**今の版の入力で出したものだけ**を見せる（古い版の結果を今の判定に見せない）
+- 入力は知らない鍵を受けない（1 つでもあれば何も変えない）
+- 地形に効く欄が変わったら取得中の地形を取り消す・効かない欄では取り消さない
+- HTTP は `Host` 違いと鍵なしを 403 で断る・静的ファイルの外へ出ない
+- 起動の経路で通信の部品（`truststore`・`urllib3`・`requests`）を読まない（I-232）
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import threading
+
+import pytest
+
+from core import simulation as sim
+from core import units
+from webui import server as webserver
+from webui.state import AppState, UnknownKeyError
+from webui.worker import Worker
+
+
+class _Result:
+    status = "OK"
+    verdict = None
+    actual_margin = 12.34
+    p_rx = -70.0
+    eirp = 23.0
+    fspl = 100.0
+    diff_loss = 3.0
+    veg_loss = 0.0
+    env_loss = 0.0
+    rain_loss = 0.0
+    gas_loss = 0.0
+    total_loss = 103.0
+    slant_dist_km = 12.3456
+
+
+def _endpoints_key(params):
+    return (params.lat_tx, params.lon_tx, params.lat_rx, params.lon_rx)
+
+
+def _no_profile(terrain, params):
+    """地形が文字列の偽物のとき＝断面図は作らない（断面図の試験は下の節）。"""
+    return None
+
+
+def _fake_worker(st, calc=None, fetch=None, **kw):
+    return Worker(st, fetch=fetch or (lambda p, cb, cancel: "terrain"), key=_endpoints_key,
+                  calc=calc or (lambda t, p: _Result()), profile=_no_profile, **kw)
+
+
+def _scenario_state():
+    """条件探索の面（ベース 1 件＝入力の集合の端点・地形は `key` で使い回す道）。"""
+    st = AppState()
+    st.update({}, workspace="scenario")
+    return st
+
+
+def _row(st):
+    """今の版の見出しの先頭の件（選んだ行に出す分）。見出しが作業面の結果でなければ落とす。"""
+    got = st.headline()
+    assert got["kind"] == "sheet", got
+    return got["items"][0]
+
+
+# ============================================================
+# 見出しの不変条件
+# ============================================================
+def test_headline_shows_the_result_of_the_current_version():
+    st = AppState()
+    st.publish(st.version, "sheet", overall="OK")
+    assert st.headline()["kind"] == "sheet"
+
+
+def test_headline_hides_a_result_from_an_older_version():
+    st = AppState()
+    v = st.version
+    st.update({"h_tx": "31.0"})
+    st.publish(v, "sheet", overall="OK")                # 古い版の結果が後から届いた
+    head = st.headline()
+    assert head["kind"] == "computing"
+    assert head["version"] == st.version
+
+
+def test_editing_after_a_verdict_turns_the_headline_to_computing():
+    st = AppState()
+    st.publish(st.version, "sheet", overall="OK")
+    st.update({"freq": "920.0"})
+    assert st.headline()["kind"] == "computing"
+
+
+def test_progress_rides_on_computing_only_for_the_current_version():
+    st = AppState()
+    v = st.version
+    st.set_progress(v, 10, 100)
+    assert (st.headline()["done"], st.headline()["total"]) == (10, 100)
+    st.update({"h_rx": "11.0"})
+    st.set_progress(v, 50, 100)                          # 古い版の進み具合は捨てる
+    assert "done" not in st.headline()
+
+
+def test_progress_wakes_the_page_only_when_the_shown_percent_moves():
+    # 1 点ごとに起こすと 1 回の取得で千回を超えた（実機の 2217 点）＝画面の百分率が動くときだけ
+    st = AppState()
+    v = st.version
+    st.set_progress(v, 0, 2217)
+    rev = st.wait(0, 0)["revision"]
+    st.set_progress(v, 1, 2217)                          # 0% のまま
+    st.set_progress(v, 22, 2217)                         # 0% のまま
+    assert st.wait(0, 0)["revision"] == rev
+    assert st.headline()["done"] == 22                   # 値は最新を持つ
+    st.set_progress(v, 23, 2217)                         # 1% へ
+    assert st.wait(0, 0)["revision"] == rev + 1
+
+
+def test_computing_cannot_be_published():
+    with pytest.raises(ValueError):
+        AppState().publish(1, "computing")
+
+
+def test_there_is_no_single_link_verdict_any_more():
+    # I-263＝1 回線の面と一緒に 1 回線の判定（`verdict`）の見出しもなくした
+    with pytest.raises(ValueError):
+        AppState().publish(1, "verdict", word="OK")
+
+
+# ============================================================
+# 入力の集合
+# ============================================================
+def test_unknown_key_is_rejected_and_nothing_changes():
+    st = AppState()
+    v, before = st.snapshot()
+    with pytest.raises(UnknownKeyError):
+        st.update({"h_tx": "40.0", "lang": "ja"})        # lang は計算の鍵ではない
+    assert st.snapshot() == (v, before)
+
+
+def test_non_string_value_is_rejected():
+    with pytest.raises(UnknownKeyError):
+        AppState().update({"h_tx": 40.0})
+
+
+def test_same_value_does_not_bump_the_version():
+    st = AppState()
+    v, inputs = st.snapshot()
+    assert st.update({"h_tx": inputs["h_tx"]}) == v
+
+
+def test_wait_returns_as_soon_as_something_changed():
+    st = AppState()
+    first = st.wait(0, timeout=0.01)
+    threading.Timer(0.05, lambda: st.update({"h_tx": "33.0"})).start()
+    later = st.wait(first["revision"], timeout=5)
+    assert later["revision"] > first["revision"]
+    assert later["inputs"]["h_tx"] == "33.0"
+
+
+# ============================================================
+# 計算のスレッド
+# ============================================================
+def test_invalid_input_publishes_an_input_headline():
+    st = AppState({"freq": "abc"})
+    _fake_worker(st).step()
+    got = st.headline()
+    assert got["kind"] == "input"
+    assert "freq" in got["message"]
+
+
+def test_a_valid_input_publishes_a_row():
+    # 起動したら複数経路の既定の 1 行を計算する（I-263）
+    st = AppState()
+    _fake_worker(st).step()
+    got = st.headline()
+    assert got["workspace"] == "batch" and got["overall"] == "OK"
+    item = _row(st)
+    assert item["word"] == "OK" and item["margin"] == round(12.34, units.DB_DECIMALS)
+
+
+def test_a_review_carries_the_range_and_the_flipping_assumptions():
+    # 判定の帯（ステージ9c）＝前提を振った幅と、REVIEW を裏返す前提の 1 行（帳票と同じ字）
+    from core import disclosure, i18n
+    from core.verdict import Verdict
+
+    class _Review(_Result):
+        verdict = Verdict(word="REVIEW", base_margin=1.2, worst_margin=-2.04,
+                          best_margin=3.96, flipped_by=("veg_h", "diff_method"), reviewed=True)
+
+    st = _scenario_state()
+    _fake_worker(st, calc=lambda t, p: _Review()).step()
+    item = _row(st)
+    assert item["word"] == "REVIEW"
+    assert (item["worst"], item["best"]) == (round(-2.04, units.DB_DECIMALS),
+                                             round(3.96, units.DB_DECIMALS))
+    assert item["flipped"] == i18n.t("html_verdict_flipped").format(
+        list=disclosure.flipped_list_text({"veg_h", "diff_method"}))
+
+
+def test_a_sheet_row_carries_the_same_review_facts_as_the_band():
+    # B-384・B-385＝作業面の 1 行は、帯に出す幅・前提・0 m の点数を持つ（`_verdict_fields`）
+    # （複数経路・条件探索・中継の 3 面とも `_item_fields` を通る）
+    from core import disclosure, i18n
+    from core.verdict import Verdict
+    from webui.worker import _item_fields
+
+    class _Review(_Result):
+        verdict = Verdict(word="REVIEW", base_margin=1.2, worst_margin=-2.04, best_margin=3.96,
+                          flipped_by=("veg_h",), dem_no_tile=3, dem_invalid_pixel=2, reviewed=True)
+
+    item = _item_fields("asa2400", _Review())
+    assert item["word"] == "REVIEW"
+    assert (item["worst"], item["best"]) == (round(-2.04, units.DB_DECIMALS),
+                                             round(3.96, units.DB_DECIMALS))
+    assert item["flipped"] == i18n.t("html_verdict_flipped").format(
+        list=disclosure.flipped_list_text({"veg_h"}))
+    assert item["dem_notes"] == [i18n.t("html_verdict_no_tile").format(n=3),
+                                 i18n.t("html_verdict_invalid_pixel").format(n=2)]
+    lab = webserver.labels()
+    for k in ("{label}", "{base}", "{worst}", "{best}"):
+        assert k in lab["row_range"]
+
+
+def test_the_row_names_dem_samples_used_as_0m():
+    # B-385＝`no_tile_is_sea_level` は DISCLOSED＝画面の帯でも帳票と同じ字で点数を名乗る
+    from core import i18n
+    from core.verdict import Verdict
+
+    class _Sea(_Result):
+        verdict = Verdict(word="OK", base_margin=5.0, worst_margin=4.0, best_margin=6.0,
+                          dem_no_tile=7, reviewed=True)
+
+    st = AppState()
+    _fake_worker(st, calc=lambda t, p: _Sea()).step()
+    assert _row(st)["dem_notes"] == [i18n.t("html_verdict_no_tile").format(n=7)]
+
+
+def test_the_calc_profile_is_always_named():
+    # B-383＝状態の応答が計算方式を持ち、画面の字の表に v1／v2 の名乗りがある
+    st = AppState()
+    assert st.wait(-1, 0)["calc_profile"] == "v2"
+    lab = webserver.labels()
+    assert "{id}" in lab["calc_profile"] and "v1" in lab["calc_profile_v1"]
+
+
+def test_ok_and_v1_carry_no_flipping_line():
+    st = AppState()
+    _fake_worker(st).step()
+    item = _row(st)
+    assert "flipped" not in item and "worst" not in item     # v1（verdict なし）は幅を出さない
+
+
+def test_unreachable_dem_publishes_a_terrain_headline():
+    def fetch(p, cb, cancel):
+        raise sim.DemUnreachableError("unreachable")
+
+    st = AppState()
+    Worker(st, fetch=fetch, key=_endpoints_key, calc=lambda t, p: _Result(), profile=_no_profile).step()
+    assert st.headline()["kind"] == "terrain"
+
+
+def test_terrain_is_fetched_once_while_only_the_link_budget_changes():
+    # 条件探索のベース（入力の集合の端点）の地形は、地形の鍵が同じなら使い回す
+    calls = []
+    st = _scenario_state()
+    w = Worker(st, fetch=lambda p, cb, cancel: calls.append(1) or "terrain",
+               key=_endpoints_key, calc=lambda t, p: _Result(), profile=_no_profile)
+    w.step()
+    w.submit({"p_tx": "13.0"})
+    w.step()
+    assert len(calls) == 1
+
+
+class _BlockingFetch:
+    """取得中の状態を作る＝`release` か `cancel` が立つまで戻らない。"""
+
+    def __init__(self):
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.cancel: "threading.Event | None" = None
+
+    def __call__(self, params, on_progress, cancel):
+        self.cancel = cancel
+        self.started.set()
+        while not self.release.wait(0.01):
+            if cancel.is_set():
+                raise sim.Cancelled()
+        return "terrain"
+
+
+def _start_fetching():
+    st = _scenario_state()                               # 地形の鍵で取り消すのは条件探索の取得
+    fetch = _BlockingFetch()
+    w = Worker(st, fetch=fetch, key=_endpoints_key, calc=lambda t, p: _Result(), profile=_no_profile)
+    th = threading.Thread(target=w.step, daemon=True)
+    th.start()
+    assert fetch.started.wait(5)
+    return st, w, fetch, th
+
+
+def test_changing_a_terrain_field_cancels_the_running_fetch():
+    st, w, fetch, th = _start_fetching()
+    w.submit({"start": "34.6000, 132.4118"})
+    th.join(5)
+    assert fetch.cancel is not None and fetch.cancel.is_set()
+    assert st.headline()["kind"] == "computing"         # 取り消しは失敗ではない
+
+
+def test_changing_a_budget_field_keeps_the_running_fetch():
+    st, w, fetch, th = _start_fetching()
+    w.submit({"sens": "-90.0"})
+    assert fetch.cancel is not None and not fetch.cancel.is_set()
+    fetch.release.set()
+    th.join(5)
+    assert st.headline()["kind"] == "computing"         # 古い版の計算は載せない
+    w.step()                                            # 次の手順で最新の入力を計算する
+    assert st.headline()["kind"] == "sheet"
+
+
+# ============================================================
+# 入力の列と損失の内訳（Link 1.0 ステージ9a）
+# ============================================================
+def _form_keys(groups):
+    return [f["key"] for g in groups for f in g["fields"]]
+
+
+def test_the_form_lists_the_fields_in_the_agreed_order():
+    # 無線機 → 環境 → 「詳細」（DEM は選べるソースが 1 つなら出さない＝I-153）。
+    # 端点と空中線高は左の列に出さない＝行が持つ（I-263＝1 回線の面をなくした）
+    from core import dem_sources
+    groups = webserver.form()
+    assert all("advanced" not in g for g in groups)      # どの群も畳まない（I-265）
+    expected = ["freq", "p_tx", "gain_tx", "gain_rx", "sens",
+                "env_type", "veg_h", "rain_rate",
+                "diff_method", "resolution"]
+    if len(dem_sources.all_sources()) > 1:
+        expected.append("dem_source")
+    assert _form_keys(groups) == expected
+
+
+def test_every_input_but_the_rice_k_is_on_the_form_or_the_base_row():
+    # ステージ6 の決定④＝ライス K の初期値（k_factor）は新しい画面に出さない。入力の集合には残る。
+    # 端点と空中線高（入力の集合の鍵）は条件探索の表の「ベース」行の列（I-263）
+    from core import config
+    from webui import sheets
+    keys = _form_keys(webserver.form())
+    base = [c["key"] for c in webserver.sheet_spec()["base_ends"]]
+    assert base == list(sheets.ENDPOINT_KEYS)
+    assert len(keys) == len(set(keys)) and not set(keys) & set(base)
+    assert set(keys) | set(base) | {"k_factor", "dem_source"} == set(config.SIM_KEYS)
+    assert "k_factor" in AppState().snapshot()[1]
+
+
+def test_the_dem_source_field_appears_only_with_a_choice(monkeypatch):
+    from core import dem_sources
+    one = dem_sources.all_sources()[:1]
+    monkeypatch.setattr(dem_sources, "all_sources", lambda: one)
+    assert "dem_source" not in _form_keys(webserver.form())
+    monkeypatch.setattr(dem_sources, "all_sources", lambda: one * 2)
+    assert "dem_source" in _form_keys(webserver.form())
+
+
+def test_every_choice_is_a_value_the_validator_accepts():
+    from core import config
+    allowed = {"env_type": config.VALID_ENV_TYPES, "diff_method": config.VALID_DIFF_METHODS,
+               "resolution": config.VALID_RESOLUTIONS}
+    seen = set()
+    for g in webserver.form():
+        for f in g["fields"]:
+            if f["key"] in allowed:
+                seen.add(f["key"])
+                values = [v for v, _ in f["options"]]
+                assert set(values) == set(allowed[f["key"]]), f["key"]
+                assert all(text for _, text in f["options"])
+                assert config.DEFAULT_CONFIG[f["key"]] in values
+            elif "options" not in f:
+                assert f["mode"] in ("text", "decimal")
+    assert seen == set(allowed)
+
+
+@pytest.mark.parametrize("lang", ["ja", "en"])
+def test_only_the_coordinates_carry_a_hint_that_parses(lang):
+    # I-237＝薄字の例は座標の 2 欄だけ（2026-11-08 経営者の選択）。例は打ち込めば通る形であること。
+    # 左の列から座標の欄が無くなった（I-263）＝表の送信・受信座標の列（複数経路とベース行）に付く
+    from core import coords, i18n
+    before = i18n.current_lang()
+    i18n.set_lang(lang)
+    try:
+        assert not [f for g in webserver.form() for f in g["fields"] if "hint" in f]
+        spec = webserver.sheet_spec()
+        for table in ("batch", "base_ends"):
+            hints = {c["key"]: c["hint"] for c in spec[table] if "hint" in c}
+            assert set(hints) == {"start", "end"}, table
+            for text in hints.values():
+                lat, lon = coords.parse_pair(text.split(" ", 1)[1])
+                assert 20 < lat < 46 and 122 < lon < 154, text
+    finally:
+        i18n.set_lang(before)
+
+
+def test_every_breakdown_row_has_a_value_in_the_selected_row():
+    # I-263＝損失の内訳（左の列のリンクバジェット）は選んだ行の値＝どの面の行も全部の項を持つ
+    st = AppState()
+    _fake_worker(st).step()
+    item = _row(st)
+    rows = webserver.breakdown()
+    assert [r["name"] for r in rows if r["name"] not in item] == []
+    assert item["sens"] == float(st.snapshot()[1]["sens"])     # 入力から取る行
+    assert all(r["label"] and r["unit"] for r in rows)
+
+
+def test_a_scenario_row_shows_the_budget_of_its_own_condition():
+    # 条件の上書き（受信利得・受信感度）は、その行の内訳の「入力から取る行」に効く
+    st = _scenario_state()
+    st.update({}, sheets={"scenario": {"mode": "compare", "compare": [{"gain_rx": "7.5", "sens": "-80"}],
+                                       "sweep": {"axis": "freq_mhz", "from": "", "to": "", "points": ""}}})
+    _fake_worker(st).step()
+    base, cond = st.headline()["items"]
+    _, inputs = st.snapshot()
+    assert base["gain_rx"] == float(inputs["gain_rx"]) and base["sens"] == float(inputs["sens"])
+    assert (cond["gain_rx"], cond["sens"]) == (7.5, -80.0)
+
+
+def test_the_link_budget_is_never_hidden_and_follows_the_row():
+    # I-263＝1 回線の面だけで出していた内訳を、どの面でも選んだ行で出す（CSS が隠さない）
+    import re
+    root = pathlib.Path(webserver.STATIC_ROOT)
+    css = (root / "style.css").read_text(encoding="utf-8")
+    assert not re.search(r"#budget\s*\{[^}]*display:\s*none", css)
+    js = (root / "app.js").read_text(encoding="utf-8")
+    body = js[js.index("function showRowReadouts"):]
+    body = body[:body.index("\n}\n")]
+    assert 'fillReadout("breakdown", it' in body and 'fillReadout("distances", it' in body
+    assert "single" not in re.sub(r"//[^\n]*", "", js)
+
+
+def test_the_distances_sit_in_their_own_table_below_the_link_budget():
+    # 斜距離（結果）と水平距離（端点から＝地形の断面と同じ式）は、リンクバジェットの項目に
+    # 混ぜず、その下の別の表に出す（2026-11-10 経営者の指示）。字は桁区切りの m
+    from core import models
+    st = AppState()
+    _fake_worker(st).step()
+    head = _row(st)                                     # 既定の 1 行＝入力の集合と同じ端点
+    params = sim.SimParams(dict(st.snapshot()[1]))
+    rows = webserver.distances()
+    assert [r["name"] for r in rows] == ["slant", "horiz"]
+    assert all(r["text"] and r["label"] and r["unit"] == "m" for r in rows)
+    assert not {r["name"] for r in rows} & {r["name"] for r in webserver.breakdown()}
+    html = (pathlib.Path(webserver.STATIC_ROOT) / "index.html").read_text(encoding="utf-8")
+    assert html.index('id="breakdown"') < html.index('id="distances"')
+    assert webserver.labels()["distance"]
+    assert head["slant"] == "12,346"
+    horiz = models.horizontal_distance_km(params.lat_tx, params.lon_tx, params.lat_rx, params.lon_rx)
+    assert head["horiz"] == f"{round(horiz * 1000):,}"
+
+
+# ============================================================
+# 断面図（Link 1.0 ステージ9b）
+# ============================================================
+def _real_terrain(n_override=None):
+    import numpy as np
+
+    from core import config, models
+    params = sim.SimParams(dict(config.DEFAULT_CONFIG))
+    n = len(params.sample_fracs)
+    raw = 50.0 + 20.0 * np.sin(np.linspace(0.0, 6.0, n))
+    terrain = models.calculate_terrain_profile(
+        raw, params.lat_tx, params.lon_tx, params.lat_rx, params.lon_rx,
+        frac_axis=params.sample_fracs)
+    return terrain, params
+
+
+def test_thinning_keeps_both_ends_and_the_limit():
+    from webui.profile import thin
+    for n in (1, 2, 1200, 1201, 2217, 5000):
+        idx = thin(n, 1200)
+        assert idx[0] == 0 and idx[-1] == n - 1
+        assert len(idx) <= 1200 and idx == sorted(set(idx))
+
+
+def test_the_profile_draws_the_same_lines_as_the_report():
+    from core import units
+    from webui.profile import MAX_POINTS, profile_fields
+    terrain, params = _real_terrain()
+    p = profile_fields(terrain, params)
+    assert len(p["ground"]) <= MAX_POINTS and len(p["d"]) <= MAX_POINTS
+    assert len(p["ground_d"]) == len(p["ground"])
+    assert len(p["d"]) == len(p["los"]) == len(p["f1"])
+    # 両端＝地表の折れ線と標本の線が空中線の足元に届く（B-160 の端の画素）
+    length = round(float(units.km_to_m(terrain.horiz_dist_km)), 2)
+    assert p["ground_d"][0] == 0.0 and p["ground_d"][-1] == length
+    assert p["d"][0] == 0.0 and p["d"][-1] == length
+    assert p["tx"][1] == p["ground"][0] and p["rx"][1] == p["ground"][-1]
+    # 見通し線は空中線の先から先へ
+    assert p["los"][0] == p["tx"][2] and p["los"][-1] == p["rx"][2]
+    assert p["tx"][2] == round(p["tx"][1] + params.h_tx, 2)
+    assert p["veg_h"] == params.veg_h
+
+
+def test_the_selected_row_has_a_small_profile():
+    terrain, params = _real_terrain()
+    st = AppState()
+    w = Worker(st, fetch=lambda p, cb, cancel: terrain, key=_endpoints_key,
+               calc=lambda t, p: _Result())
+    w.step()
+    shape = w.profile_for(st.version, 0)                  # 選んだ行の断面（版つき）
+    assert shape is not None
+    assert len(json.dumps(shape)) < 100_000
+
+
+def test_the_profile_words_come_from_the_report():
+    # 断面図の凡例と軸は帳票と同じ語（成果物の語を画面でも使う）
+    from core import i18n
+    lab = webserver.labels()
+    for key in ("legend_terrain", "legend_vegetation", "legend_los", "legend_fresnel"):
+        assert lab[key] == i18n.t(key)
+    assert lab["dist_axis"] == i18n.t("graph_dist_axis")
+    assert lab["alt_axis"] == i18n.t("graph_alt_axis")
+    html = (pathlib.Path(webserver.STATIC_ROOT) / "index.html").read_text(encoding="utf-8")
+    for key in ("legend_terrain", "legend_vegetation", "legend_los", "legend_fresnel"):
+        assert f'data-label="{key}"' in html
+
+
+def _css_vars(block: str) -> dict[str, str]:
+    import re
+    return {k: v.lower() for k, v in re.findall(r"--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;", block)}
+
+
+def test_the_verdict_colors_are_the_map_colors():
+    # 判定の色は地図の PNG と同じ（ライト＝`STATUS_RGB`・ダーク＝この CSS が正典＝4 語とも別の色）。
+    # 色は語に添えるだけ＝語ごとの規則が 4 語とも CSS にある（9d・色覚）。
+    # 帳票（Pro）の色が同じ表を引くことは Pro 側の試験が見る（Link 1.0 ステージ11b）
+    import re
+    from report import map_graphics
+    css = (pathlib.Path(webserver.STATIC_ROOT) / "style.css").read_text(encoding="utf-8")
+    root = re.search(r"^:root\s*\{(.*?)\}", css, flags=re.S | re.M).group(1)
+    dark = re.search(r'^:root\[data-theme="dark"\]\s*\{(.*?)\}', css,
+                     flags=re.S | re.M).group(1)
+    names = {"OK": "ok", "NG": "ng", "REVIEW": "review", "ERROR": "err"}
+    light_vars, dark_vars = _css_vars(root), _css_vars(dark)
+    for word, name in names.items():
+        assert light_vars[name] == "#%02x%02x%02x" % map_graphics.STATUS_RGB[word], word
+        assert name in dark_vars, word
+        # 帯・表・件数の札は判定の色で塗る（I-264）＝字は地の色
+        assert f'[data-word="{word}"] #band-word {{ background: var(--{name}); }}' in css, word
+        assert f'.grid td.word[data-word="{word}"] {{ background: var(--{name}); }}' in css, word
+        assert f'.chip[data-word="{word}"]:not([data-zero]) {{ background: var(--{name});' in css, word
+    assert set(names) == set(map_graphics.STATUS_RGB)
+    assert len({dark_vars[n] for n in names.values()}) == len(names), "ダークで 2 語が同じ色"
+
+
+def test_the_page_carries_the_product_name_and_the_brand():
+    # 窓の題は製品名・ロゴは brand.svg をそのまま描く・窓の絵は同じ SVG の `icon` から（I-238）
+    from core import version
+    root = pathlib.Path(webserver.STATIC_ROOT)
+    html = (root / "index.html").read_text(encoding="utf-8")
+    assert f"<title>{version.APP_NAME}</title>" in html
+    assert '<img id="brand" src="brand.svg"' in html
+    js = (root / "app.js").read_text(encoding="utf-8")
+    assert 'fetch("brand.svg")' in js and 'getElementById("icon")' in js
+    svg = (root / "brand.svg").read_text(encoding="utf-8")
+    assert '<g id="icon"' in svg and "data-viewbox=" in svg
+
+
+def test_the_script_has_no_japanese():
+    # 字はサーバーの表から＝JS と HTML に日本語を直書きしない（注記は除く）
+    import re
+    root = pathlib.Path(webserver.STATIC_ROOT)
+    for name, comment in (("app.js", r"//[^\n]*"), ("index.html", r"<!--.*?-->")):
+        text = re.sub(comment, "", (root / name).read_text(encoding="utf-8"), flags=re.S)
+        cjk = [ch for ch in text if "぀" <= ch <= "鿿"]
+        assert cjk == [], name
+
+
+def test_every_label_the_script_uses_is_served():
+    # JS が引く `labels.X` はサーバーの表に全部ある（無いと画面に undefined が出る＝ボタンの字が消える）
+    import re
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    used = set(re.findall(r"\blabels\.(\w+)", js))
+    assert {"open_project", "save_project", "proj_filetype", "proj_saved"} <= used
+    assert sorted(used - set(webserver.labels())) == []
+    assert "{path}" in webserver.labels()["proj_saved"]       # JS が差し替える置き場
+
+
+def test_the_map_places_points_on_every_workspace():
+    # 地図から地点を置く＝左クリックと右クリックの両方を受け、4 つの面それぞれに置き先がある。
+    # メニューの TX／RX は旧画面の右クリックの語
+    import re
+    from core import i18n
+    from webui import sheets
+    lab = webserver.labels()
+    assert lab["place_tx"] == i18n.t("map_menu_place_tx")
+    assert lab["place_rx"] == i18n.t("map_menu_place_rx")
+    assert lab["map_new_row"] == i18n.t("webui_map_new_row")
+    assert "{n}" in lab["map_point_limit"]                     # JS が上限の数を差す置き場
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    assert 'map.on("click contextmenu", onMapClick)' in js
+    found = re.search(r"function onMapClick\(e\) \{(.*?)\n\}", js, flags=re.S)
+    assert found, "onMapClick が見つからない"
+    handled = set(re.findall(r'workspace === "(\w+)"', found.group(1)))
+    assert handled == set(sheets.WORKSPACES)
+
+
+def test_the_script_finds_the_input_not_its_label():
+    # 左の列は `label` と中の欄の両方に同じ `data-key` がある＝`[data-key=…]` だけで探すと先に `label` が
+    # 当たり、ドラッグ中の座標や地図から置いた座標が見える欄へ入らない（2026-11-10 の地図の不具合）
+    import re
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    code = re.sub(r"//[^\n]*", "", js)
+    bare = re.findall(r"""querySelector(?:All)?\(\s*[`'"]\[data-key""", code)
+    assert bare == []
+
+
+# ============================================================
+# HTTP
+# ============================================================
+@pytest.fixture
+def web():
+    st = AppState()
+    w = Worker(st, fetch=lambda p, cb, cancel: "terrain", key=_endpoints_key,
+               calc=lambda t, p: _Result(), profile=_no_profile)
+    opened = []                                          # 本物のフォルダを開かない
+    srv = webserver.WebServer(w, tile=lambda s, z, x, y: ("absent", None), opener=opened.append)
+    srv.opened = opened
+    th = threading.Thread(target=srv.httpd.serve_forever, daemon=True)
+    th.start()
+    yield srv
+    srv.httpd.shutdown()
+    srv.httpd.server_close()
+
+
+def _request(srv, method, path, *, host=None, token=None, body=None):
+    conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
+    headers = {"Host": host or f"127.0.0.1:{srv.port}"}
+    if token:
+        headers["X-Token"] = token
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    conn.request(method, path, body=data, headers=headers)
+    resp = conn.getresponse()
+    out = (resp.status, resp.read())
+    conn.close()
+    return out
+
+
+def test_a_foreign_host_is_forbidden(web):
+    assert _request(web, "GET", "/", host="evil.example:80")[0] == 403
+    assert _request(web, "GET", "/api/state", host="localhost", token=web.token)[0] == 403
+
+
+def test_the_api_needs_the_token(web):
+    assert _request(web, "GET", "/api/state")[0] == 403
+    assert _request(web, "GET", "/api/state", token="wrong")[0] == 403
+    assert _request(web, "POST", "/api/inputs", body={"changes": {}})[0] == 403
+
+
+def test_the_first_state_carries_the_labels(web):
+    code, body = _request(web, "GET", "/api/state?after=0", token=web.token)
+    snap = json.loads(body)
+    assert code == 200
+    assert snap["labels"]["computing"]
+    assert snap["form"] and snap["breakdown"] and snap["distances"]
+    assert snap["headline"]["kind"] in ("computing", "sheet")
+    assert snap["workspace"] == "batch" and len(snap["sheets"]["batch"]) == 1   # 起動は既定の 1 行
+
+
+def test_inputs_reject_unknown_keys(web):
+    code, _ = _request(web, "POST", "/api/inputs", token=web.token,
+                       body={"changes": {"proxy_url": "http://x"}})
+    assert code == 400
+    code, body = _request(web, "POST", "/api/inputs", token=web.token,
+                          body={"changes": {"h_tx": "35.0"}})
+    assert code == 200 and json.loads(body)["version"] == web.worker.state.version
+
+
+def test_static_files_are_served_and_cannot_escape(web):
+    assert _request(web, "GET", "/")[0] == 200
+    assert _request(web, "GET", "/app.js")[0] == 200
+    assert _request(web, "GET", "/../server.py")[0] == 404
+    assert webserver.resolve_static("/../server.py") is None
+    assert webserver.resolve_static("/..%2Fserver.py") is None
+    assert webserver.resolve_static("/index.html") is not None
+
+
+def test_window_title_follows_the_product_name(web, monkeypatch):
+    """窓の題（`<title>`）は `version.APP_NAME`＝Pro は `set_app_name` で替える（11c）。"""
+    from core import version
+
+    assert "<title>RadioSim Link</title>" in _request(web, "GET", "/")[1].decode("utf-8")
+    monkeypatch.setattr(version, "APP_NAME", version.APP_NAME)
+    monkeypatch.setattr(version, "APP_FULL", version.APP_FULL)
+    version.set_app_name("RadioSim Link Pro")
+    assert version.APP_FULL == f"RadioSim Link Pro {version.APP_VERSION}"
+    page = _request(web, "GET", "/")[1].decode("utf-8")
+    assert page.count("<title>RadioSim Link Pro</title>") == 1
+    assert "<title>RadioSim Link</title>" not in page
+
+
+def test_an_absent_tile_is_a_404(web):
+    assert _request(web, "GET", "/tile/pale/5/28/12.png")[0] == 404
+    assert _request(web, "GET", "/tile/../5/28/12.png")[0] in (403, 404)
+
+
+def test_leaving_the_page_quits_unless_a_page_comes_back(monkeypatch):
+    quit_called = threading.Event()
+    st = AppState()
+    srv = webserver.WebServer(Worker(st), on_quit=quit_called.set)
+    monkeypatch.setattr(webserver, "_LEAVE_GRACE_S", 0.05)
+    try:
+        srv.page_left()
+        srv.page_seen()                                  # 読み直し＝次のページが来た
+        assert not quit_called.wait(0.3)
+    finally:
+        srv.httpd.server_close()
+
+
+def test_a_mismatched_interpreter_is_told_but_does_not_stop(monkeypatch, capsys):
+    # I-256 の④＝開発機で別の Python から起こしたら、ログと標準エラーへ言うだけ（止めない）
+    import logging
+
+    import webui.__main__ as m
+    from core import runtime_env
+
+    logger = logging.getLogger("radiosim.test_mismatch")
+    monkeypatch.setattr(runtime_env, "interpreter_mismatch", lambda: None)
+    assert m._warn_if_not_the_declared_interpreter(logger) is False
+    assert capsys.readouterr().err == ""
+    monkeypatch.setattr(runtime_env, "interpreter_mismatch", lambda: ("C:/a/python.exe", "C:/b/python.exe"))
+    assert m._warn_if_not_the_declared_interpreter(logger) is True
+    err = capsys.readouterr().err
+    assert "C:/a/python.exe" in err and "C:/b/python.exe" in err and "-m webui" in err
+
+
+_STARTUP_PATH = """
+import sys
+import webui.__main__ as m
+m._prepare_network()
+from core import dem
+from webui import edge, notices, server, state, worker
+print(" ".join(k for k in ("truststore", "urllib3", "requests") if k in sys.modules))
+"""
+
+
+def test_the_startup_path_does_not_load_the_network_parts():
+    # I-232＝truststore・urllib3・requests は初めての通信まで読まない（約 0.13 秒）。
+    # requests の遅延は 3.15 の `__lazy_modules__`（core/dem.py）＝それより前は先に読む
+    root = pathlib.Path(__file__).resolve().parents[1]
+    env = {**os.environ, "PYTHONPATH": str(root)}
+    out = subprocess.run([sys.executable, "-c", _STARTUP_PATH], env=env, cwd=root,
+                         capture_output=True, text=True, timeout=60, check=True).stdout.split()
+    expected = [] if sys.version_info >= (3, 15) else ["requests"]
+    assert out == expected
+
+
+# ---- 「設定」の枠と知らせの帯（I-257・I-256） ---------------------------------
+@pytest.fixture
+def saved(monkeypatch):
+    """設定の保存を偽物にする（本物の設定ファイルへ書かない）＋言語を元へ戻す。"""
+    from core import config as cfg_mod
+    from core import i18n
+    calls = {"save": [], "seed": 0}
+    monkeypatch.setattr(cfg_mod, "save_app", lambda values: calls["save"].append(dict(values)) or True)
+    monkeypatch.setattr(cfg_mod, "consume_lang_seed", lambda: calls.__setitem__("seed", calls["seed"] + 1))
+    old = i18n.current_lang()
+    yield calls
+    i18n.set_lang(old)
+
+
+def test_the_first_state_carries_the_settings(web):
+    web.app_cfg.update({"lang": "en", "theme": "dark", "update_check_prerelease": "off"})
+    status, raw = _request(web, "GET", "/api/state?after=0", token=web.token)
+    assert status == 200
+    got = json.loads(raw)["settings"]
+    assert got["values"]["theme"] == "dark"
+    assert got["values"]["update_check_prerelease"] is False
+    assert got["values"]["update_check_auto"] is False
+    assert ["en", "English"] in got["choices"]["lang"]
+    assert [v for v, _ in got["choices"]["theme"]] == ["system", "light", "dark"]
+    assert [v for v, _ in got["choices"]["coord_format"]] == ["dd", "dms"]
+    assert got["values"]["coord_format"] == "dd"
+
+
+def test_a_setting_round_trips_and_is_saved(web, saved):
+    status, raw = _request(web, "POST", "/api/settings", token=web.token,
+                           body={"key": "theme", "value": "light"})
+    assert status == 200
+    body = json.loads(raw)
+    assert body["reload"] is False and body["settings"]["values"]["theme"] == "light"
+    assert web.app_cfg["theme"] == "light" and saved["save"][-1]["theme"] == "light"
+    status, raw = _request(web, "POST", "/api/settings", token=web.token,
+                           body={"key": "update_check_auto", "value": True})
+    assert status == 200 and web.app_cfg["update_check_auto"] == "on"
+
+
+@pytest.mark.parametrize("body", [
+    {"key": "coord_format", "value": "dm"},
+    {"key": "calc_profile", "value": "v1"},            # 画面からは変えない鍵
+    {"key": "theme", "value": "neon"},
+    {"key": "lang", "value": "xx"},
+    {"key": "update_check_auto", "value": "on"},       # 真偽で送る
+    {"key": "proxy_url", "value": "http://a\nb"},
+    {"value": "dark"},
+])
+def test_a_bad_setting_is_refused_and_not_saved(web, saved, body):
+    status, _ = _request(web, "POST", "/api/settings", token=web.token, body=body)
+    assert status == 400
+    assert saved["save"] == []
+
+
+def test_changing_the_language_asks_for_a_reload(web, saved):
+    status, raw = _request(web, "POST", "/api/settings", token=web.token,
+                           body={"key": "lang", "value": "ja"})
+    assert status == 200 and json.loads(raw)["reload"] is True
+    assert saved["seed"] == 1                          # 保存が通ったら種を消費済みに（B-299）
+    from core import i18n
+    assert i18n.current_lang() == "ja"
+
+
+def test_changing_the_proxy_reaches_the_terrain_fetch(web, saved, monkeypatch):
+    from core import dem
+    from core import simulation as sim
+    seen = []
+    monkeypatch.setattr(dem, "set_proxy", lambda url: seen.append(("proxy", url)))
+    monkeypatch.setattr(sim, "clear_terrain_cache", lambda: seen.append(("clear",)))
+    status, _ = _request(web, "POST", "/api/settings", token=web.token,
+                         body={"key": "proxy_url", "value": "  http://proxy:8080  "})
+    assert status == 200
+    assert seen == [("proxy", "http://proxy:8080"), ("clear",)]
+    assert web.app_cfg["proxy_url"] == "http://proxy:8080"
+
+
+def test_notices_ride_on_the_long_poll():
+    st = AppState()
+    rev = st.wait(0, 0)["revision"]
+    nid = st.add_notice("warn", "lang/fr.json: rejected")
+    snap = st.wait(rev, 1)                             # 知らせで起きる
+    assert snap["revision"] > rev
+    assert snap["notices"] == [{"id": nid, "kind": "warn", "text": "lang/fr.json: rejected"}]
+    with pytest.raises(ValueError):
+        st.add_notice("fatal", "x")
+
+
+def test_the_coordinate_format_is_saved(web, saved):
+    status, raw = _request(web, "POST", "/api/settings", token=web.token,
+                           body={"key": "coord_format", "value": "dms"})
+    assert status == 200
+    assert json.loads(raw)["settings"]["values"]["coord_format"] == "dms"
+    assert web.app_cfg["coord_format"] == "dms" and saved["save"][-1]["coord_format"] == "dms"
+
+
+def test_the_basemap_switches_the_map_and_the_png(web, saved, monkeypatch):
+    """背景地図＝保存し、画面の地図の元を返し、地図の PNG も同じ背景を読む（I-257 の C）。"""
+    from types import SimpleNamespace
+
+    from core import i18n
+    from core import tile_sources
+    monkeypatch.setattr(tile_sources, "all_sources",
+                        lambda: (SimpleNamespace(source_id="osm_local", display_name="My tiles"),))
+    status, raw = _request(web, "GET", "/api/state?after=0", token=web.token)
+    snap = json.loads(raw)
+    assert snap["basemap"]["id"] == "pale" and snap["basemap"]["max_zoom"] > 0
+    assert snap["settings"]["choices"]["basemap_layer"][:2] == [
+        ["pale", i18n.t("map_layer_pale")], ["photo", i18n.t("map_layer_photo")]]
+    assert ["osm_local", "My tiles"] in snap["settings"]["choices"]["basemap_layer"]
+    status, raw = _request(web, "POST", "/api/settings", token=web.token,
+                           body={"key": "basemap_layer", "value": "photo"})
+    assert status == 200
+    body = json.loads(raw)
+    assert body["basemap"]["id"] == "photo" and body["basemap"]["attribution"]
+    assert web.basemap == "photo" and saved["save"][-1]["basemap_layer"] == "photo"
+    status, _ = _request(web, "POST", "/api/settings", token=web.token,
+                         body={"key": "basemap_layer", "value": "nowhere"})
+    assert status == 400 and web.basemap == "photo"
+
+
+# ---- 「設定」の枠の「ファイル」（I-257 の C） ------------------------------------
+def test_loading_parameters_takes_only_the_sim_keys(web, saved):
+    """sim の鍵だけ・値は字にする・選択式の知らない値は既定へ・回折の旧名は新名へ。"""
+    from core import config as cfg_mod
+    text = json.dumps({"freq": 920, "env_type": "moon", "diff_method": "deygout",
+                       "theme": "dark", "p_tx": True, "nested": {"a": 1}})
+    status, raw = _request(web, "POST", "/api/settings/load_sim", token=web.token, body={"text": text})
+    assert status == 200 and json.loads(raw)["message"]
+    _, inputs = web.worker.state.snapshot()
+    assert inputs["freq"] == "920"
+    assert inputs["env_type"] == cfg_mod.DEFAULT_CONFIG["env_type"]
+    assert inputs["diff_method"] == "bullington"
+    assert inputs["p_tx"] == cfg_mod.DEFAULT_CONFIG["p_tx"]      # 真偽は捨てる
+    assert "theme" not in web.app_cfg and saved["save"] == []           # app の鍵は取り込まない
+
+
+@pytest.mark.parametrize("text", ["{", "[1, 2]"])
+def test_an_unreadable_settings_file_says_so(web, text):
+    from core import i18n
+    status, raw = _request(web, "POST", "/api/settings/load_sim", token=web.token, body={"text": text})
+    assert status == 422 and i18n.t("fail_load_settings") in json.loads(raw)["message"]
+
+
+def test_loading_app_settings_keeps_the_good_values_only(web, saved):
+    text = json.dumps({"theme": "dark", "lang": "xx", "basemap_layer": "photo", "freq": "1"})
+    status, raw = _request(web, "POST", "/api/settings/load_app", token=web.token, body={"text": text})
+    body = json.loads(raw)
+    assert status == 200 and body["reload"] is False
+    assert body["settings"]["values"]["theme"] == "dark" and body["basemap"]["id"] == "photo"
+    assert web.basemap == "photo" and len(saved["save"]) == 1 and saved["seed"] == 0
+    assert "freq" not in web.app_cfg and "lang" not in web.app_cfg
+    from core import i18n
+    status, raw = _request(web, "POST", "/api/settings/load_app", token=web.token,
+                           body={"text": json.dumps({"theme": "neon"})})
+    assert json.loads(raw)["message"] == i18n.t("dlg_app_settings_none") and len(saved["save"]) == 1
+    status, raw = _request(web, "POST", "/api/settings/load_app", token=web.token,
+                           body={"text": json.dumps({"lang": "ja"})})
+    assert json.loads(raw)["reload"] is True and saved["seed"] == 1
+
+
+def test_there_is_no_open_results_folder(web, monkeypatch, tmp_path):
+    """B-381＝Link は `RESULTS_DIR` へ書かない＝「結果フォルダを開く」の口ごと持たない。"""
+    from core import config as cfg_mod
+    target = tmp_path / "results"
+    monkeypatch.setattr(cfg_mod, "RESULTS_DIR", str(target))
+    status, _ = _request(web, "POST", "/api/open_results", token=web.token, body={})
+    assert status == 404 and not target.exists() and web.opened == []
+    from webui import settings as settings_mod
+    assert "open_results" not in settings_mod.payload({})["labels"]
+
+
+def test_the_language_template_never_overwrites(web, monkeypatch, tmp_path):
+    from core import config as cfg_mod
+    monkeypatch.setattr(cfg_mod, "USER_LANG_DIR", str(tmp_path / "lang"))
+    for _ in range(2):
+        status, raw = _request(web, "POST", "/api/lang_template", token=web.token, body={})
+        assert status == 200
+    names = sorted(p.name for p in (tmp_path / "lang").iterdir())
+    assert names == ["_template (2).json", "_template.json"]
+    assert "_template (2).json" in json.loads(raw)["message"]
+    assert web.opened == [str(tmp_path / "lang")] * 2
+    assert json.loads((tmp_path / "lang" / "_template.json").read_text(encoding="utf-8"))["_name"] == "English"
+
+
+def test_deleting_the_cache_asks_per_source_only_when_there_are_several(web, monkeypatch):
+    from types import SimpleNamespace
+
+    from core import dem_cache
+    from core import dem_sources
+    calls = []
+    monkeypatch.setattr(dem_cache, "delete_all_tile_cache",
+                        lambda **kw: calls.append(kw) or {"deleted": 3})
+    monkeypatch.setattr(dem_cache, "get_cache_breakdown", lambda: {
+        "sources": [{"source_id": "gsi", "size_bytes": 1048576}], "basemap": {"size_bytes": 0}})
+    one = (SimpleNamespace(source_id="gsi", display_name="GSI"),)
+    monkeypatch.setattr(dem_sources, "all_sources", lambda: one)
+    status, raw = _request(web, "POST", "/api/cache/breakdown", token=web.token, body={})
+    assert status == 200 and json.loads(raw)["sources"] == [] and json.loads(raw)["basemap"] is None
+    status, raw = _request(web, "POST", "/api/cache/delete", token=web.token,
+                           body={"sources": None, "basemap": True})
+    assert status == 200 and "3" in json.loads(raw)["message"] and calls == [{}]
+    two = one + (SimpleNamespace(source_id="mine", display_name="Mine"),)
+    monkeypatch.setattr(dem_sources, "all_sources", lambda: two)
+    status, raw = _request(web, "POST", "/api/cache/breakdown", token=web.token, body={})
+    got = json.loads(raw)
+    assert [s["id"] for s in got["sources"]] == ["gsi", "mine"] and "1.0" in got["sources"][0]["label"]
+    _request(web, "POST", "/api/cache/delete", token=web.token,
+             body={"sources": ["mine", "ghost"], "basemap": False})
+    assert calls[-1] == {"sources": [two[1]], "include_basemap": False}
+    status, _ = _request(web, "POST", "/api/cache/delete", token=web.token, body={"sources": "mine"})
+    assert status == 400
+
+
+# ---- 「設定」の枠の「ヘルプ」（I-257 の D） ------------------------------------
+def test_the_manual_is_opened_and_a_missing_one_says_so(web, monkeypatch, tmp_path):
+    from core import config as cfg_mod
+    from core import i18n
+    monkeypatch.setattr(cfg_mod, "app_base_dir", lambda: str(tmp_path))
+    status, raw = _request(web, "POST", "/api/help/docs", token=web.token, body={})
+    assert status == 422 and json.loads(raw)["message"] == i18n.t("dlg_readme_missing")
+    assert web.opened == []
+    doc = tmp_path / i18n.t("readme_filename")
+    doc.parent.mkdir(parents=True, exist_ok=True)
+    doc.write_text("# RadioSim\n", encoding="utf-8")
+    status, _ = _request(web, "POST", "/api/help/docs", token=web.token, body={})
+    assert status == 200 and len(web.opened) == 1
+    assert web.opened[0].endswith((".html", ".md"))
+
+
+def test_checking_for_updates_answers_in_one_sentence(web, monkeypatch):
+    from types import SimpleNamespace
+
+    from core import i18n
+    from core import update_check
+    from core import version
+    answers = []
+    monkeypatch.setattr(update_check, "check", lambda **kw: answers.pop(0)(**kw))
+    answers.append(lambda **kw: None)
+    status, raw = _request(web, "POST", "/api/help/check_updates", token=web.token, body={})
+    assert status == 200 and version.APP_VERSION in json.loads(raw)["message"]
+    rel = SimpleNamespace(tag="link-9.9", version="9.9", url="https://example.invalid/r")
+    answers.append(lambda **kw: rel)
+    status, raw = _request(web, "POST", "/api/help/check_updates", token=web.token, body={})
+    text = json.loads(raw)["message"]
+    assert status == 200 and "9.9" in text and rel.url in text
+    assert i18n.t("update_auto_note") not in text           # 押した確認＝起動時の確認の 1 文は添えない
+
+    def fail(**kw):
+        raise update_check.UpdateCheckError("rate_limited")
+    answers.append(fail)
+    status, raw = _request(web, "POST", "/api/help/check_updates", token=web.token, body={})
+    assert status == 422 and i18n.t("fix_retry_later") in json.loads(raw)["message"]
+
+
+def test_the_diagnostics_zip_takes_only_listed_names(web, monkeypatch, tmp_path):
+    """結果は既定で入れない・一覧の外の名前は 400（結果フォルダの外を読ませない）。"""
+    import base64
+    import io
+    import zipfile
+
+    from core import config as cfg_mod
+    from core import diagnostics
+    results = tmp_path / "results"
+    (results / "run1").mkdir(parents=True)
+    (results / "run1" / "summary.csv").write_text("a,b\n", encoding="utf-8")
+    monkeypatch.setattr(cfg_mod, "RESULTS_DIR", str(results))
+    status, raw = _request(web, "POST", "/api/help/diagnostics", token=web.token, body={})
+    form = json.loads(raw)
+    assert status == 200 and form["results"] == ["run1"] and form["name"].endswith(".zip")
+    assert [f["id"] for f in form["facts"]] == list(diagnostics.FACT_ITEMS)
+    assert "{path}" in form["saved"]
+    for bad in ({"facts": ["secrets"], "results": []}, {"facts": [], "results": ["..\\x"]},
+                {"facts": "version", "results": []}):
+        assert _request(web, "POST", "/api/help/diagnostics/zip", token=web.token, body=bad)[0] == 400
+    status, raw = _request(web, "POST", "/api/help/diagnostics/zip", token=web.token,
+                           body={"facts": ["version"], "results": ["run1"]})
+    assert status == 200
+    with zipfile.ZipFile(io.BytesIO(base64.b64decode(json.loads(raw)["zip"]))) as z:
+        names = z.namelist()
+    assert "diagnostics.json" in names and any("summary.csv" in n for n in names)
+
+
+def test_the_settings_frame_labels_the_script_uses_are_served():
+    import re
+
+    from webui import settings as settings_mod
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    body = js[js.index("function buildSettings"):js.index("function pickJsonText")]
+    used = set(re.findall(r"\bL\.(\w+)", body)) | set(re.findall(r'(?:choice|check)\("(\w+)"\)', body))
+    assert sorted(used - set(settings_mod.payload({})["labels"])) == []
+
+
+def test_the_ends_may_be_written_in_dms_and_compute_in_dd():
+    """欄は度分秒でも書ける＝持つのは書いた字・計算の写しは十進度（I-257）。"""
+    st = AppState()
+    dms = "34°32'34.4\"N, 132°24'42.5\"E"
+    st.update({"start": dms, "end": "nonsense"})
+    _, calc = st.snapshot()
+    lat, lon = (float(v) for v in calc["start"].split(","))
+    assert lat == pytest.approx(34 + 32 / 60 + 34.4 / 3600, abs=1e-6)
+    assert lon == pytest.approx(132 + 24 / 60 + 42.5 / 3600, abs=1e-6)
+    assert calc["end"] == "nonsense"                   # 読めない字はそのまま＝検査が断る
+    assert st.wait(0, 0)["inputs"]["start"] == dms     # 画面へ返す欄の字は書き換えない
+    doc_inputs, _sheets, _profile = st.document()
+    assert doc_inputs["start"] == dms                  # 保存は `project_io.dump` が DD へ直す
+
+
+# ---- 起動時の知らせ（I-256 の①②⑤） ------------------------------------------
+def test_the_reject_reasons_match_the_validator():
+    """帯の説明表は `validate_external` が返す理由と 1 対 1（漏れた理由は説明できない）。"""
+    import inspect
+    from core import i18n
+    from webui import notices
+    src = inspect.getsource(i18n.validate_external) + inspect.getsource(i18n.load_external)
+    reasons = set(re.findall(r'"([a-z_]+)"\)[\])]', src))
+    assert reasons == set(notices.REJECT_REASON_KEYS)
+    for key in notices.REJECT_REASON_KEYS.values():
+        assert i18n.t(key) != key
+
+
+def test_rejected_translations_say_only_the_reasons_that_happened():
+    from core import i18n
+    from webui import notices
+    assert notices.rejected_translations([("fr", "Français", 10, [])]) is None
+    text = notices.rejected_translations([("fr", "Français", 3, [("btn_x", "unknown"), ("y", "unknown")])])
+    assert text.splitlines()[0] == i18n.t("lang_ext_title")
+    assert "Français" in text and i18n.t("lang_ext_why_unknown") in text
+    assert i18n.t("lang_ext_why_artifact") not in text
+    assert i18n.t("lang_ext_artifact_note") not in text   # 補足は出た理由にだけ
+    assert i18n.t("fix_edit_lang_file") in text
+
+
+def test_rejected_sources_name_the_file_to_fix():
+    from core import i18n
+    from webui import notices
+    assert notices.rejected_dem_sources([]) is None and notices.rejected_tile_sources([]) is None
+    dem = notices.rejected_dem_sources([("mydem", "dem_src_bad_id")])
+    tile = notices.rejected_tile_sources([("mytile", "dem_src_bad_id")])
+    assert "mydem" in dem and i18n.t("fix_edit_dem_sources_file") in dem
+    assert "mytile" in tile and i18n.t("fix_edit_tile_sources_file") in tile
+
+
+def test_the_startup_check_notices_only_a_new_version(monkeypatch, saved):
+    import datetime
+    from core import update_check
+    from webui import notices
+    rel = update_check.Release(version="9.9", tag="link-9.9", url="https://example.invalid/r")
+    day = datetime.date(2026, 11, 9)
+    st = AppState()
+    assert notices.start_update_check(st, {"update_check_auto": "off"}, today=day) is None
+    cfg = {"update_check_auto": "on"}
+    notices.start_update_check(st, cfg, today=day, check=lambda include_pre: rel).join(5)
+    assert cfg["update_check_last"] == "2026-11-09" and saved["save"]   # 打つ前に保存
+    got = st.wait(0, 0)["notices"]
+    assert len(got) == 1 and got[0]["kind"] == "info" and "9.9" in got[0]["text"]
+    assert rel.url in got[0]["text"]
+    assert notices.start_update_check(st, cfg, today=day) is None       # 同じ日に 2 度目は打たない
+
+    def fail(include_pre):
+        raise update_check.UpdateCheckError("network", "down")
+    st2 = AppState()
+    notices.start_update_check(st2, {"update_check_auto": "on"}, today=day, check=fail).join(5)
+    notices.start_update_check(st2, {"update_check_auto": "on"}, today=day,
+                               check=lambda include_pre: None).join(5)
+    assert st2.wait(0, 0)["notices"] == []                             # 失敗と「最新」は黙る

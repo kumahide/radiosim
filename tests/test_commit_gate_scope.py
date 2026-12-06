@@ -44,6 +44,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -163,7 +164,7 @@ class TestTheNewIslandsDoNotOverreach:
     @pytest.mark.parametrize("paths", [
         pytest.param(["core/models.py"], id="製品コード"),
         pytest.param(["core/version.py"], id="版文字列＝リリースのコミット"),
-        pytest.param(["views/launcher.py"], id="画面"),
+        pytest.param(["webui/server.py"], id="画面"),
         pytest.param(["tests/conftest.py"], id="conftest＝全テストの入力"),
         pytest.param(["lang/ja.json"], id="文言＝長さがウィンドウ寸法に効く"),
         pytest.param(["tests/table_fit.py"], id="テストの共有ヘルパ"),
@@ -196,13 +197,179 @@ class TestTheNewIslandsDoNotOverreach:
         for name, prefix in prefixes:
             if (name, prefix) in allowed:
                 continue
-            for forbidden in ("core/", "views/", "report/", "lang/", "apps/",
-                              "main.py", "tests/conftest", "requirements",
+            for forbidden in ("core/", "report/", "webui/", "lang/", "apps/",
+                              "tests/conftest", "requirements",
                               "pyproject.toml"):
                 assert not (prefix.startswith(forbidden)
                             or forbidden.startswith(prefix)), (
                     f"「{name}」が {prefix} を名乗っている＝"
                     "『全体が緑』を証明すべき面を、数本のテストで済ませている")
+
+
+# --- O-030＝製品のコードだけのコミットは、フルから道具の試験を引いたもの ------------
+
+def _commit_plan(paths: list[str], push: bool = False):
+    """実物の対応表と実物の tests/ に対して `commitPlan()` を評価する（`None`＝フル）。"""
+    src = _GATE.replace("\\", "/")
+    probe = os.path.join(_REPO, "_plan_probe.mjs")
+    with open(probe, "w", encoding="utf-8") as f:
+        f.write(f'import {{ commitPlan }} from "file:///{src}";\n')
+        f.write("import { readFileSync } from \"node:fs\";\n")
+        f.write(f"const scope = JSON.parse(readFileSync({json.dumps(_SCOPE)}, 'utf-8'));\n")
+        f.write(f"const p = commitPlan(scope, {json.dumps(paths)}, process.cwd(),"
+                f" {{ push: {json.dumps(push)}, versionOnly: false }});\n")
+        f.write("process.stdout.write(JSON.stringify(p));\n")
+    try:
+        r = subprocess.run(["node", probe], cwd=_REPO, capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, r.stderr
+        return json.loads(r.stdout)
+    finally:
+        os.remove(probe)
+
+
+def _skipped() -> list[str]:
+    return _scope()["full_minus"]["skip_tools"]
+
+
+def _real_test_files() -> set[str]:
+    """pytest が実際に集める試験ファイルの集合＝見張りの期待値（B-375）。
+
+    ⚠️ 門の `allTestFiles()` と同じ規則を手で書き直さない＝前は「直下の `test_*.py`」と
+    書いていて、門（再帰・`*_test.py` も拾う）より狭く、正しい試験の追加で赤になった。
+    pytest 自身の収集を基準にすれば、門の規則が pytest とずれたときも赤になる（独立の基準）。
+    収集だけなら 2 秒ほど（2026-11-07 に 4462 本で測った）。
+    ⚠️ **`PYTEST_ADDOPTS` を子へ渡さない**（Codex 176 巡目）＝外から `-k` などの絞り込みを
+    付けて走らせると、子の収集まで絞られて期待値が欠け、正しい門でも赤になる。
+    """
+    env = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}
+    r = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q",
+         "-p", "no:cacheprovider", "tests"],
+        cwd=_REPO, capture_output=True, text=True, timeout=120,
+        env={**env, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    files = {line.split("::", 1)[0].replace("\\", "/")
+             for line in r.stdout.splitlines() if "::" in line}
+    assert files, "pytest の収集が空＝出力の形が変わった"
+    return files
+
+
+def _imported_roots(path: str) -> set[str]:
+    with open(path, encoding="utf-8") as f:
+        tree = ast.parse(f.read(), filename=path)
+    roots = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            roots |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            roots.add(node.module.split(".")[0])
+    return roots
+
+
+def _reads_the_real_product(fn_src: str) -> bool:
+    """引いたファイルの試験 1 本が、一時フォルダでなく本物の製品の木を読むか（字面で見る）。"""
+    return "_REPO" in fn_src and bool(re.search(
+        r"""["'](?:core|report|webui)["'/]|versionReaders|productSources""", fn_src))
+
+
+class TestFullMinus:
+    """壊れ方 4 種で `full_minus` を見る（[[feedback-promote-recurring-checks]]）。"""
+
+    def test_a_core_only_commit_takes_full_minus(self):
+        """①一度も落ちない（＝いつもフルで速くならない）の対。"""
+        plan = _commit_plan(["core/models.py"])
+        assert plan and plan["name"] == "full-minus"
+        assert not set(plan["tests"]) & set(_skipped())
+
+    def test_a_new_screen_commit_takes_full_minus(self):
+        """新しい画面（webui/）のコミットもフルから道具の試験を引いたもの（2026-11-08・経営者の指摘
+        「フルスイートで Tk を回さないで」＝足すまでは、どの規則にも当たらずフルに倒れていた）。"""
+        plan = _commit_plan(["webui/static/app.js", "webui/server.py", "tests/test_webui.py"])
+        assert plan and plan["name"] == "full-minus"
+        # 試験を変えたコミットなので tests_walkers は戻る（B-368）＝それ以外の道具の試験を見る
+        dropped = set(_skipped()) - set(_scope()["tests_walkers"])
+        assert dropped and not set(plan["tests"]) & dropped
+
+    def test_a_core_and_test_commit_runs_the_walkers(self):
+        """試験を変えたコミットは tests_walkers を全部走らせる（B-368 と同じ）。"""
+        plan = _commit_plan(["core/models.py", "tests/test_models.py"])
+        assert plan and plan["name"] == "full-minus"
+        missing = [t for t in _scope()["tests_walkers"] if t not in plan["tests"]]
+        assert not missing, f"tests_walkers が抜ける: {missing}"
+
+    def test_nothing_but_the_two_lists_is_dropped(self):
+        """③間違ったものを要求する（＝一覧の外まで落ちる）の対＝引いたのは 2 つの一覧だけ。"""
+        plan = _commit_plan(["report/pdf.py"])
+        files = {t for t in plan["tests"] if "::" not in t}
+        assert files | set(_skipped()) == _real_test_files()
+        for kept in _scope()["full_minus"]["keep"]:
+            if kept.split("::")[0] in _skipped():
+                assert kept in plan["tests"], f"{kept} が戻っていない"
+
+    @pytest.mark.parametrize("paths", [
+        pytest.param(["core/models.py", "lang/ja.json"], id="文言"),
+        pytest.param(["core/models.py", "icon.png"], id="画面の資産"),
+        pytest.param(["core/models.py", "tests/conftest.py"], id="conftest"),
+        pytest.param(["core/models.py", "tests/data/x.json"], id="試験の入力"),
+        pytest.param(["core/models.py", "tests/table_fit.py"], id="試験の共有ヘルパ"),
+        pytest.param(["core/models.py", "pyproject.toml"], id="pytest の設定"),
+        pytest.param(["core/models.py", "requirements.txt"], id="依存"),
+        pytest.param(["core/models.py", "docs/manual_ja.md"], id="文書"),
+        pytest.param(["core/models.py", "tools/qa-hook/gate-scope.json"], id="ゲートの道具"),
+        pytest.param(["core/models.py", "apps/field/cli.py"], id="Field"),
+    ])
+    def test_any_other_face_falls_back_to_full(self, paths):
+        """②毎回鳴る（＝何でも絞れてフルの保証が消える）の対。"""
+        assert _commit_plan(paths) is None, f"{paths} がフルへ倒れない"
+
+    def test_a_changed_skipped_test_runs(self):
+        plan = _commit_plan(["core/dem.py", "tests/test_claude_hooks.py"])
+        assert "tests/test_claude_hooks.py" in plan["tests"]
+
+    def test_push_is_the_full_suite(self):
+        """④鳴っても止まらない（＝push で何かが絞られる）の対。push はいつもフル
+        （2026-11-08 の「push は旧画面〔Tk〕だけ引く」は、旧画面の撤去〔4.0 ステージ11a〕で
+        引くものが無くなった＝計画ごと外した・2026-11-09）。CI もフル。"""
+        for paths in (["core/models.py"], ["docs/manual_ja.md"], []):
+            assert _commit_plan(paths, push=True) is None, f"{paths} の push が絞られた"
+
+    def test_scanners_and_layer_checks_are_never_dropped(self):
+        scope = _scope()
+        must = set(scope["scanners"]) | {scope["always_tests"],
+                                         "tests/test_smoke.py", "tests/test_layers.py"}
+        assert not must & set(_skipped())
+
+    def test_every_listed_file_and_test_exists(self):
+        """一覧が腐って空振りしない（撤去の回に名前だけ残る、など）。"""
+        fm = _scope()["full_minus"]
+        for rel in _skipped():
+            assert os.path.exists(os.path.join(_REPO, rel)), f"{rel} が無い"
+        for node in fm["keep"]:
+            rel, name = node.split("::")
+            with open(os.path.join(_REPO, rel), encoding="utf-8") as f:
+                assert re.search(rf"^\s*def {name}\(", f.read(), re.M), f"{node} が無い"
+
+    def test_tools_list_does_not_import_the_product(self):
+        for rel in _scope()["full_minus"]["skip_tools"]:
+            roots = _imported_roots(os.path.join(_REPO, rel))
+            hit = roots & {"core", "report", "webui", "apps"}
+            assert not hit, f"{rel} が製品を import している: {hit}"
+
+    def test_tools_tests_that_read_the_real_product_are_kept(self):
+        """import しなくても、本物の製品の木を読む 1 本は keep で戻すこと。"""
+        keep = set(_scope()["full_minus"]["keep"])
+        found = set()
+        for rel in _scope()["full_minus"]["skip_tools"]:
+            path = os.path.join(_REPO, rel)
+            with open(path, encoding="utf-8") as f:
+                src = f.read()
+            for node in ast.walk(ast.parse(src, filename=path)):
+                if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+                    if _reads_the_real_product(ast.get_source_segment(src, node) or ""):
+                        found.add(f"{rel}::{node.name}")
+        assert "tests/test_pre_commit_gate.py::test_tests_that_hard_code_the_version_are_readers" \
+            in found, "検出器が空振りしている"
+        assert found <= keep, f"本物の製品を読むのに keep に無い: {sorted(found - keep)}"
 
 
 # --- 部分テストの tests が実態より薄くなっていないか（「無いことの検査」の対） -----------
@@ -320,7 +487,7 @@ class TestDocsIslandCoversEveryTestThatReadsDocs:
         found = _tests_that_read_docs()
         for known in ("tests/test_docs_consistency.py",
                       "tests/test_i18n_glossary.py",
-                      "tests/test_report.py"):
+                      "tests/test_webui_docs.py"):   # 帳票の試験は Pro へ移した（Link 1.0 ステージ11b）
             assert known in found, f"{known} を拾えていない＝検出器が壊れている"
 
     def test_prose_only_mentions_are_not_counted(self):

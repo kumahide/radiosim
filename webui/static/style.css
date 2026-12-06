@@ -1,0 +1,366 @@
+:root {
+  color-scheme: light;    /* ロゴ（brand.svg の prefers-color-scheme）も画面のテーマに合わせる */
+  --bg: #ffffff;
+  --fg: #1f2328;
+  --muted: #59636e;
+  --line: #d1d9e0;
+  /* 判定の色＝帳票と同じ（`report/map_graphics.STATUS_HEX`）。ダークは旧画面（4.0 で撤去）の
+     色を引き継いだ。test_webui が CSS を読んで、どの語も明暗の両方で色が分かれるかを見る。 */
+  --ok: #2e7d32;
+  --ng: #c62828;
+  --review: #6a1b9a;
+  --err: #bf360c;
+  --wait: #59636e;
+}
+/* ダーク＝`data-theme` は画面（`app.js` の `applyTheme`）が付ける。「設定」のテーマが
+   システムなら OS の明暗に追従する（I-257）＝暗色の値はここ 1 か所だけ。 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d1117;
+  --fg: #e6edf3;
+  --muted: #9198a1;
+  --line: #3d444d;
+  --ok: #66bb6a;
+  --ng: #ef5350;
+  --review: #ce93d8;
+  --err: #ffa726;
+  --wait: #9198a1;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+}
+/* 🔑 判定は地図の列の頭に、判定の色で塗った札で出す（I-264＝2026-12-06 経営者の選択
+   「地図の真上に色の札で」）。以前は画面の左上の隅（入力の列の真上）に地の無い色文字で、
+   入力の列の見出しに見えて目に入らなかった。帯に判定を置く決定（ステージ5 の①）は変えない。
+   帯は右の列（`#view`）の頭に置き、入力の列は画面の上端から始める（I-266＝帯の左を入力の列の
+   幅だけ空けていた空白をなくす・帯の高さが変わっても入力の列は動かない） */
+#band {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+/* 作業面（`sheet`）は全体の語を `data-word` に入れる（ステージ10c） */
+#band-word { font-size: 20px; font-weight: 600; padding: 2px 16px; border-radius: 4px;
+  color: var(--bg); background: var(--wait); }
+#band-word:empty { display: none; }
+/* 札の地を判定の色に＝字は地の色（明暗とも 5.1:1 以上＝色の対は字の色と同じ）。色は語に添えるだけ
+   （色だけに頼らない・語は必ず出る） */
+#band[data-word="OK"] #band-word { background: var(--ok); }
+#band[data-word="NG"] #band-word { background: var(--ng); }
+#band[data-word="REVIEW"] #band-word { background: var(--review); }
+#band[data-word="ERROR"] #band-word { background: var(--err); }
+#band[data-kind="terrain"] #band-word, #band[data-kind="error"] #band-word { background: var(--err); }
+#band { flex-wrap: wrap; row-gap: 4px; }
+#band-detail { color: var(--fg); font-variant-numeric: tabular-nums; display: flex; gap: 6px; }
+/* 語ごとの件数の札＝1 件以上は判定の色で塗る・0 件は枠だけ（4 語とも必ず出す） */
+.chip { padding: 1px 10px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); }
+.chip:not([data-zero]) { color: var(--bg); font-weight: 600; }
+.chip[data-word="OK"]:not([data-zero]) { background: var(--ok); border-color: var(--ok); }
+.chip[data-word="NG"]:not([data-zero]) { background: var(--ng); border-color: var(--ng); }
+.chip[data-word="REVIEW"]:not([data-zero]) { background: var(--review); border-color: var(--review); }
+.chip[data-word="ERROR"]:not([data-zero]) { background: var(--err); border-color: var(--err); }
+#band-range { color: var(--muted); font-variant-numeric: tabular-nums; }
+#band-flipped { color: var(--muted); flex-basis: 100%; padding-left: 0; }
+/* 計算方式（B-383）＝常に名乗る・0 m の点数（B-385）＝前提の行の下に全幅 */
+#band-profile { color: var(--muted); }
+#band-notes { color: var(--muted); flex-basis: 100%; padding-left: 0; }
+#band-flipped:empty, #band-range:empty, #band-profile:empty, #band-notes:empty { display: none; }
+/* この結果の前提（B-393）＝全幅・畳んだ既定は 1 行（入力の列は 990px に収める） */
+#band-scope { color: var(--muted); flex-basis: 100%; }
+#band-scope summary { cursor: pointer; }
+#band-scope ul { margin: 2px 0 0; padding-left: 20px; }
+/* ロゴ（I-238）＝帯の 1 行目の右端。縦の場所を取らない（入力の列は 990px に収める） */
+#brand { height: 34px; margin: -4px 0 -4px auto; align-self: center; }
+/* 「設定」（I-257）＝ロゴの右。歯車の字だけ＝語は title と aria-label に */
+#settings-btn { align-self: center; font-size: 18px; line-height: 1; padding: 2px 6px;
+  background: none; border: 1px solid var(--line); border-radius: 4px; color: var(--fg); cursor: pointer; }
+/* 幅は固定＝結果の 1 文や確認が出ても枠の幅が揺れない。高さは画面に収めて中で巻く */
+#settings { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg);
+  padding: 16px 20px; width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; }
+#settings::backdrop { background: rgba(0, 0, 0, 0.3); }
+#settings h2 { margin: 0; font-size: 16px; }
+/* 区画（表示・通信・ファイル・ヘルプ）の見出しは同じ形＝上の線で区切る */
+#settings h3 { margin: 14px 0 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
+#settings label { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
+#settings .hint { color: var(--muted); font-size: 12px; }
+#settings .err { color: var(--err); font-size: 12px; }
+#settings .actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; }
+/* 「表示」「通信」＝左に語・右に欄の 2 列。欄の幅は右の列いっぱいでそろえる */
+/* 名前は `.set-grid`＝入力の列の `.grid`（欄の幅 64px）と混ざらない */
+#settings .set-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 12px; row-gap: 8px; align-items: center; }
+#settings .set-grid > h3 { grid-column: 1 / -1; margin: 8px 0 0; }
+#settings .set-grid > h3:first-child { margin-top: 14px; }
+#settings .set-grid > label.field { display: contents; }
+#settings .set-grid > label.check { grid-column: 2; margin: 0; }
+#settings .set-grid select, #settings .set-grid input[type="text"] { width: 100%; font: inherit; }
+#settings .set-grid .under { grid-column: 2; justify-self: start; }
+#settings .set-grid .hint.under { margin-top: -4px; }
+/* 「ファイル」「ヘルプ」＝同じ幅の 2 列。結果の 1 文は改行を残す */
+#settings .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#settings .buttons button { width: 100%; }
+#settings .confirm { border: 1px solid var(--line); border-radius: 4px; padding: 8px; margin: 8px 0 0;
+  font-size: 13px; }
+#settings .note, #settings .err { white-space: pre-line; }
+#settings .note:not(:empty), #settings .err:not(:empty) { margin-top: 10px; }
+/* 「ヘルプ」の診断の小区画（I-257 の D）＝結果の一覧は長くなりうる＝枠の中で巻く */
+#settings h4 { margin: 8px 0 2px; font-size: 12px; }
+#settings .diag label { margin: 2px 0 2px 12px; }
+#settings .diag .list { max-height: 9em; overflow-y: auto; }
+#settings .note { font-size: 12px; }
+/* 背景地図の切り替え＝地図の右上（設定の枠から移した）。テーマの色に従う */
+.basemap-switch { background: var(--bg); color: var(--fg); padding: 4px; }
+.basemap-switch select { font: inherit; font-size: 12px; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 3px; }
+.basemap-switch .err { color: var(--err); font-size: 12px; max-width: 220px; white-space: pre-line; }
+.basemap-switch .err:empty { display: none; }
+/* 起動時の知らせ（I-256）＝帯の下・1 件 1 行・閉じられる */
+#notices:empty { display: none; }
+#notices > div { display: flex; gap: 8px; align-items: baseline; padding: 4px 16px;
+  border-bottom: 1px solid var(--line); white-space: pre-wrap; }
+#notices > div[data-kind="warn"] { border-left: 4px solid var(--err); }
+#notices > div[data-kind="info"] { border-left: 4px solid var(--wait); }
+#notices > div > span { flex: 1; }
+#notices button { background: none; border: none; color: var(--muted); cursor: pointer; }
+#band[data-word="REVIEW"] #band-flipped { color: var(--review); }
+main { flex: 1; display: flex; min-height: 0; }
+/* 入力の列は使える高さ約 990px の 1 画面に収める（ステージ5＝スクロールなし）。
+   座標の欄だけ語の下に全幅・ほかは語の右に欄を置いて 1 行。 */
+#inputs {
+  width: 300px;
+  flex: none;
+  padding: 10px 16px;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+#form { display: flex; flex-direction: column; gap: 8px; }
+#inputs .group {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  margin: 0;
+  padding: 4px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+#inputs legend { color: var(--fg); font-weight: 600; padding: 0 4px; }
+#inputs label { display: flex; color: var(--muted); }
+#inputs label.row { align-items: center; justify-content: space-between; gap: 8px; }
+#inputs input, #inputs select {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+#inputs label.row input { width: 84px; flex: none; text-align: right; }
+#inputs label.row select { width: 132px; flex: none; }
+/* リンクバジェット（損失の内訳）と距離の項目は選んだ行の値（I-263＝どの面も出す） */
+#budget h2, #distance h2 { font-size: 14px; margin: 2px 0 4px; }
+#budget[data-stale="1"] .readout, #distance[data-stale="1"] .readout { opacity: 0.45; }
+.readout { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.readout th { text-align: left; font-weight: normal; color: var(--muted); padding: 1px 0; }
+.readout td.num { text-align: right; padding: 1px 4px; }
+.readout td.unit { color: var(--muted); width: 3em; }
+#breakdown tr[data-name="total_loss"] th, #breakdown tr[data-name="total_loss"] td,
+#breakdown tr[data-name="margin"] th, #breakdown tr[data-name="margin"] td {
+  border-top: 1px solid var(--line);
+  font-weight: 600;
+}
+#view { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#map { flex: 1; min-height: 0; }
+/* 作業面の切り替え＝地図の上の 1 行（入力の列の高さを食わない・ステージ10c） */
+#topbar { display: flex; min-width: 0; }
+#tabs {
+  flex: 1;
+  display: flex;
+  gap: 2px;
+  padding: 4px 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+#tabs button {
+  font: inherit;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  padding: 4px 14px;
+  margin-bottom: -1px;
+  cursor: pointer;
+}
+#tabs button[aria-selected="true"] {
+  color: var(--fg);
+  font-weight: 600;
+  background: var(--bg);
+  border-color: var(--line);
+}
+/* `.rsproj` の開く・保存＝面の切り替えの並びの右（字は左に寄せて詰める） */
+#proj {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--line);
+}
+#proj-note { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#proj-note.err { color: var(--err); }
+#proj-tools { display: flex; gap: 4px; }
+#proj-tools button {
+  font: inherit;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--fg);
+  cursor: pointer;
+}
+/* 下の段＝左に表・右に選んだ行の断面図 */
+#lower { height: 42%; display: flex; border-top: 1px solid var(--line); min-height: 0; }
+#sheet {
+  flex: 0 0 58%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+}
+#sheet[hidden] { display: none; }
+#sheet-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+#sheet-tools label { display: flex; align-items: center; gap: 4px; color: var(--muted); }
+#sheet-tools .sep { flex: 1; }
+#sheet button, #sheet input, #sheet select {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+#sheet button { cursor: pointer; }
+#sheet button:disabled { color: var(--muted); cursor: default; }
+#sheet button[aria-pressed="true"] { font-weight: 600; border-color: var(--fg); }
+#sheet-note { padding: 4px 8px; color: var(--err); }
+#sheet-note:empty { display: none; }
+#sheet-body .hint { color: var(--muted); padding: 0 8px 2px; }
+#sheet-body { flex: 1; min-height: 0; overflow: auto; }
+#sheet-body h3 { font-size: 13px; margin: 8px 8px 2px; color: var(--fg); }
+.grid { border-collapse: collapse; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.grid th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+  color: var(--muted);
+  font-weight: normal;
+  text-align: left;
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.grid td { padding: 1px 2px; border-bottom: 1px solid var(--line); }
+.grid td.name { padding: 1px 6px; color: var(--muted); }
+.grid td.num { text-align: right; padding: 1px 6px; }
+/* 表の判定の列も帯と同じ札＝判定の色で塗り、字は地の色（I-264） */
+.grid td.word { font-weight: 600; padding: 1px 6px; text-align: center; }
+.grid td.word:not([data-word=""]) { color: var(--bg); }
+.grid input, .grid select { width: 64px; padding: 1px 4px; }
+.grid input.coord { width: 150px; }
+.grid input.text { width: 110px; }
+.grid input.num { text-align: right; }
+.grid tbody tr { cursor: pointer; }
+.grid tbody tr[aria-selected="true"] td { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.grid tr.base td { color: var(--muted); }
+#sheet[data-stale="1"] .grid td.result { opacity: 0.45; }
+.grid td.word[data-word="OK"] { background: var(--ok); }
+.grid td.word[data-word="NG"] { background: var(--ng); }
+.grid td.word[data-word="REVIEW"] { background: var(--review); }
+.grid td.word[data-word="ERROR"] { background: var(--err); }
+/* 断面図＝帳票（`report/report_path.py`）と同じ色。JS は canvas の色をここから読む。 */
+#profile {
+  --pf-terrain: rgba(139, 69, 19, 0.4);
+  --pf-vegetation: rgba(0, 128, 0, 0.3);
+  --pf-los: #ff0000;
+  --pf-fresnel: rgba(0, 255, 255, 0.25);
+  --pf-antenna: #000000;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--muted);
+}
+/* ダークは地が暗く、帳票の不透明度（0.4・0.3）では地形と植生が沈む＝ダークだけ濃く
+   （2026-11-08 経営者の選択・ステージ9f）。色相は帳票のまま。 */
+:root[data-theme="dark"] #profile {
+  --pf-antenna: var(--fg);
+  --pf-terrain: rgba(139, 69, 19, 0.7);
+  --pf-vegetation: rgba(0, 128, 0, 0.55);
+}
+#legend {
+  display: flex;
+  justify-content: flex-end;
+  gap: 14px;
+  margin: 0;
+  padding: 4px 16px 0;
+  list-style: none;
+  font-size: 12px;
+}
+#legend li::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+#legend .terrain::before { background: var(--pf-terrain); }
+#legend .vegetation::before { background: var(--pf-vegetation); }
+#legend .los::before { height: 0; border-top: 2px dashed var(--pf-los); vertical-align: 3px; }
+#legend .fresnel::before { background: var(--pf-fresnel); }
+#profile[data-stale="1"] #profile-canvas { opacity: 0.45; }
+#profile-canvas { flex: 1; min-height: 0; width: 100%; display: block; }
+/* 端点のピン（地図）とホバーの位置 */
+.pin {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  background: #1f5fbf;
+  color: #ffffff;
+  font: 600 12px/18px "Segoe UI", sans-serif;
+  text-align: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  cursor: grab;
+}
+/* 地図から地点を置くメニュー（4 つの面とも・置き先は面ごと） */
+.place-popup .leaflet-popup-content-wrapper,
+.place-popup .leaflet-popup-tip { background: var(--bg); color: var(--fg); }
+.place-popup .leaflet-popup-content { margin: 6px; }
+.place-menu { display: flex; flex-direction: column; gap: 4px; }
+.place-menu button { white-space: nowrap; }
+.cursor {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff0000;
+  border: 2px solid #ffffff;
+}

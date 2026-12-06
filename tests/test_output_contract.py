@@ -33,11 +33,8 @@ ROOT = Path(__file__).resolve().parent.parent
 _FuncDef = ast.FunctionDef | ast.AsyncFunctionDef
 
 #: 台帳に載せない `csv.writer` と、その理由（**増やすなら理由を書く**）。
-_ALLOWED_UNREGISTERED = {
-    "report.batch:export_csv":
-        "入力 CSV＝アプリ自身が読み戻す交換フォーマットで、契約の向きが逆"
-        "（単一ソースは `core.batch_csv_schema.CSV_COLUMNS`）。成果物ではないので出力契約の"
-        "台帳には載せない（→ core/output_contract.py の冒頭）",
+_ALLOWED_UNREGISTERED: dict[str, str] = {
+    # 入力 CSV の書き手（`batch.export_csv`）は帳票と一緒に Pro へ移した（Link 1.0 ステージ11b）。
 }
 
 
@@ -66,6 +63,31 @@ def _writer_functions() -> dict[str, _FuncDef]:
 
 
 WRITERS = _writer_functions()
+
+
+def _file_name_sources(writer: str) -> list[str]:
+    """書き手と、それを呼ぶ同じモジュールの関数のソース（ファイル名はどちらかが持つ）。
+
+    書き手が本文だけを返す形（`summary_csv_text` など・新しい画面の保存が使う＝Link 1.0 ステージ10d）
+    では、ファイル名は呼ぶ側が持つ＝公開側では新しい画面の `webui/exports.py`（帳票の側の
+    呼び手は Pro へ移した＝Link 1.0 ステージ11b）。
+    """
+    module, name = writer.split(":")
+    layer, stem = module.split(".")
+    tree = ast.parse((ROOT / layer / f"{stem}.py").read_text(encoding="utf-8"))
+    sources = [ast.unparse(WRITERS[writer])]
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name != name:
+            if any(isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == name
+                   for c in ast.walk(node)):
+                sources.append(ast.unparse(node))
+    callers = ast.parse((ROOT / "webui" / "exports.py").read_text(encoding="utf-8"))
+    for node in ast.walk(callers):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if any(isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+                   and c.func.attr == name for c in ast.walk(node)):
+                sources.append(ast.unparse(node))
+    return sources
 
 
 def _writerow_calls(node) -> list[ast.Call]:
@@ -119,8 +141,9 @@ def test_registered_writer_exists_and_writes_that_file(contract):
         f"{contract.filename}: 台帳が指す書き手 {contract.writer} が見つからない"
         "（改名・移動したなら台帳も直すこと）"
     )
-    src = ast.unparse(WRITERS[contract.writer])
-    assert f"'{contract.filename}'" in src or f'"{contract.filename}"' in src, (
+    sources = _file_name_sources(contract.writer)
+    assert any(f"'{contract.filename}'" in src or f'"{contract.filename}"' in src
+               for src in sources), (
         f"{contract.writer} が書いているファイル名が台帳の {contract.filename} と違う"
     )
 
@@ -220,15 +243,28 @@ def test_summary_has_horizontal_distance_column():
 # --- DEM 取得の失敗率（ISSUES.md B-025 ③・3.2 で列追加）----------------------
 def test_summary_has_dem_fail_pct_column_at_the_tail():
     """`dem_fail_pct`＝通信の失敗が絡んだ標本の割合。規約1＝末尾に追加。"""
-    assert oc.SUMMARY_CSV_COLUMNS[-1] == "dem_fail_pct"
+    assert oc.SUMMARY_CSV_COLUMNS[-4] == "dem_fail_pct"
 
 
 def test_hops_has_dem_fail_pct_column_at_the_tail():
-    assert oc.HOPS_CSV_COLUMNS[-1] == "dem_fail_pct"
+    assert oc.HOPS_CSV_COLUMNS[-4] == "dem_fail_pct"
 
 
 def test_scenario_has_dem_fail_pct_column_at_the_tail():
-    assert oc.SCENARIO_CSV_COLUMNS[-1] == "dem_fail_pct"
+    assert oc.SCENARIO_CSV_COLUMNS[-4] == "dem_fail_pct"
+
+
+# --- 前提の刻印（B-393・Link 1.0 で列追加）--------------------------------------
+@pytest.mark.parametrize("columns", [
+    oc.SUMMARY_CSV_COLUMNS, oc.HOPS_CSV_COLUMNS, oc.SCENARIO_CSV_COLUMNS])
+def test_the_per_link_csvs_end_with_the_scope_notes(columns):
+    """1 行＝1 回線の 3 本は、計算の出所の 2 列の後ろに前提の刻印を持つ（規約 1＝末尾に追加）。"""
+    assert columns[-3:] == ("calc_profile", "input_hash", "scope_notes")
+
+
+def test_the_terrain_csv_has_no_scope_notes():
+    """1 行＝1 標本の `terrain_profile.csv` には足さない（行の意味が違う）。"""
+    assert "scope_notes" not in oc.TERRAIN_CSV_COLUMNS
 
 
 def test_terrain_has_elev_source_column_at_the_tail():
@@ -237,4 +273,4 @@ def test_terrain_has_elev_source_column_at_the_tail():
     `elev_ok`（真偽）ではなく文字列にしたのは、3.3 で DEM ソースが増える
     拡張のときに列の意味を変えずに値の種類だけ増やせるようにするため。
     """
-    assert oc.TERRAIN_CSV_COLUMNS[-1] == "elev_source"
+    assert oc.TERRAIN_CSV_COLUMNS[-3] == "elev_source"

@@ -17,6 +17,7 @@ import io
 import os
 import json
 import logging
+import math
 import threading
 import types
 from unittest import mock
@@ -24,6 +25,7 @@ from unittest import mock
 import numpy as np
 import pytest
 
+from core import calc_profile
 from core import config
 from core import dem
 from core import dem_cache
@@ -114,11 +116,16 @@ class TestSimParams:
     ):
         """段階（高・中）を選んだ実行は `sample_pixel_groups` を
         `sample_fracs` と同じ長さで持つ（B-160＝表示側が畳むための対応表）。
+        ⚠️ v1（最寄り画素の読み）だけ＝v2 の双線形は画素の中で標高が一定でなく、
+        畳む階段が無いので None（B-339）。既定の方式に頼らず両方を決めて引く。
         """
         default_params_dict["resolution"] = "high"
+        default_params_dict["calc_profile"] = calc_profile.V1
         p = sim.SimParams(default_params_dict)
         assert p.sample_pixel_groups is not None
         assert len(p.sample_pixel_groups) == len(p.sample_fracs)
+        default_params_dict["calc_profile"] = calc_profile.V2
+        assert sim.SimParams(default_params_dict).sample_pixel_groups is None
 
 
 # ============================================================
@@ -173,7 +180,7 @@ class TestFetchElevations:
 
     def test_calls_on_complete_with_array(self, default_params_dict, monkeypatch):
         """on_complete が numpy 配列で呼ばれること。"""
-        monkeypatch.setattr(dem, "get_elevation", lambda la, lo, *_a: 100.0)
+        monkeypatch.setattr(dem, "get_elevation", lambda la, lo, *_a, **_k: 100.0)
 
         results = {}
         done    = threading.Event()
@@ -197,7 +204,7 @@ class TestFetchElevations:
 
     def test_on_progress_called_for_each_sample(self, default_params_dict, monkeypatch):
         """on_progress がサンプル数だけ呼ばれること。"""
-        monkeypatch.setattr(dem, "get_elevation", lambda la, lo, *_a: 0.0)
+        monkeypatch.setattr(dem, "get_elevation", lambda la, lo, *_a, **_k: 0.0)
         default_params_dict["samples"] = "20"
 
         progress_calls = []
@@ -221,7 +228,7 @@ class TestFetchElevations:
         """例外発生時に on_error が呼ばれること。"""
         monkeypatch.setattr(
             dem, "get_elevation",
-            lambda la, lo, *_a: (_ for _ in ()).throw(RuntimeError("network fail")),
+            lambda la, lo, *_a, **_k: (_ for _ in ()).throw(RuntimeError("network fail")),
         )
 
         errors = {}
@@ -242,6 +249,34 @@ class TestFetchElevations:
         done.wait(timeout=5)
         assert "ex" in errors
 
+    def test_cancel_stops_fetching_and_skips_the_cache(self, default_params_dict,
+                                                       monkeypatch):
+        """取り消すと次の標本から取りに行かず `Cancelled` で終わり、地形はキャッシュに
+        載らないこと（4.0 ステージ6・呼び口の取り消し）。"""
+        default_params_dict["samples"] = "200"
+        cancel = threading.Event()
+        fetched: list[int] = []
+
+        def _get(la, lo, *_a, **_k):
+            fetched.append(1)
+            cancel.set()             # 最初の標本で取り消す
+            return 100.0
+        monkeypatch.setattr(dem, "get_elevation", _get)
+        sim.clear_terrain_cache()
+        params = sim.SimParams(default_params_dict)
+        box: dict = {}
+        done = threading.Event()
+        sim.fetch_elevations_cached(
+            params, lambda v: None,
+            on_complete=lambda e: (box.setdefault("elevs", e), done.set()),
+            on_error=lambda ex: (box.setdefault("ex", ex), done.set()),
+            cancel=cancel)
+        assert done.wait(timeout=10)
+        assert isinstance(box.get("ex"), sim.Cancelled), box
+        assert "elevs" not in box
+        assert len(fetched) < params.num, "取り消した後も残りの標本を取りに行った"
+        assert sim._terrain_cache_key(params) not in sim._terrain_cache
+
 
 # ============================================================
 # DEM が取れないときの打ち切り（B-025 ②）
@@ -253,24 +288,37 @@ class TestDemCircuitBreaker:
     `get_elevation` が 0.0 を返しつつ「通信で失敗した」を別口で立てる。戻り値だけ
     0.0 にしたフェイクは**成功扱い**になる（既存テストのフェイクを壊さないための
     設計＝安全側）ので、それでは打ち切りを再現できない。
+    ⚠️ **成功は通信由来**（`dem.network_answered` も真）にする＝B-370 ②から、
+    キャッシュから読めた成功は失敗の連続を断たない（その形は
+    `TestDemCircuitBreakerAfterPartialSuccess`）。
     """
 
     def _run(self, params, *, elevation, failed, samples_seen=None):
         """フェイクの DEM で 1 回走らせ、(完了した配列, 例外) を返す。"""
-        def _get(la, lo, *_a):
+        def _get(la, lo, *_a, **_k):
             if samples_seen is not None:
                 samples_seen.append((la, lo))
             return elevation(la, lo) if callable(elevation) else elevation
 
         out: dict = {}
         done = threading.Event()
+
+        def _complete(elevs: np.ndarray) -> None:
+            out["elevs"] = elevs
+            done.set()
+
+        def _error(ex: Exception) -> None:
+            out["error"] = ex
+            done.set()
+
         with mock.patch.object(dem, "get_elevation", _get), \
-             mock.patch.object(dem, "network_failed", failed):
+             mock.patch.object(dem, "network_failed", failed), \
+             mock.patch.object(dem, "network_answered", lambda: True):
             sim.fetch_elevations(
                 params      = params,
                 on_progress = lambda v: None,
-                on_complete = lambda e: (out.__setitem__("elevs", e), done.set()),
-                on_error    = lambda ex: (out.__setitem__("error", ex), done.set()),
+                on_complete = _complete,
+                on_error    = _error,
             )
             done.wait(timeout=10)
         return out
@@ -326,7 +374,7 @@ class TestDemCircuitBreaker:
             state["n"] += 1
             return state["n"] % 3 == 0      # 3 点に 1 点は通信失敗
 
-        out = self._run(params, elevation=lambda la, lo, *_a: 120.0, failed=failed)
+        out = self._run(params, elevation=lambda la, lo, *_a, **_k: 120.0, failed=failed)
         assert "error" not in out, f"取れているのに落ちた: {out.get('error')!r}"
         assert len(out["elevs"]) == params.num
 
@@ -341,6 +389,129 @@ class TestDemCircuitBreaker:
         out = self._run(params, elevation=0.0, failed=lambda: False)
         assert "error" not in out, "海上の 0m を通信失敗と取り違えている"
         assert list(out["elevs"]) == [0.0] * params.num
+
+
+class _ScriptedDem:
+    """呼び出しの順に決めた結果を返す偽の DEM（B-370）。
+
+    `plan(i)` が i 回目の結果＝`"net"`（通信で取れた）・`"cache"`（キャッシュから
+    読めた）・`"fail"`（通信の失敗）。製品の `dem` と同じく「直前の結果」を
+    **スレッドごと**に持つ＝並列のワーカーが隣の標本の答えを読まない。失敗は
+    製品と同じ `nan`＋`network_failed()` が真。
+    """
+
+    def __init__(self, plan, n_ok: int = 0) -> None:
+        self.plan = plan
+        self.n_ok = n_ok          # 先頭で取れる回数（`first_ok` で作ったときだけ意味がある）
+        self.calls = 0
+        self._lock = threading.Lock()
+        self._local = threading.local()
+
+    @classmethod
+    def first_ok(cls, n_ok: int, source: str = "net") -> "_ScriptedDem":
+        """先頭の `n_ok` 回だけ `source` で取れ、以後は通信の失敗。"""
+        return cls(lambda i: source if i < n_ok else "fail", n_ok)
+
+    def get_elevation(self, la, lo, *_a, **_k):
+        with self._lock:
+            i = self.calls
+            self.calls += 1
+        kind = self.plan(i)
+        self._local.failed = kind == "fail"
+        self._local.answered = kind == "net"
+        return math.nan if kind == "fail" else 120.0
+
+    def network_failed(self) -> bool:
+        return bool(getattr(self._local, "failed", False))
+
+    def network_answered(self) -> bool:
+        return bool(getattr(self._local, "answered", False))
+
+
+class TestDemCircuitBreakerAfterPartialSuccess:
+    """片端だけ取れた経路でも、取れない状態が続いたら打ち切ること（B-370）。
+
+    再現の形＝送信点の付近だけキャッシュ済みで、オフラインで遠い受信点へ伸ばす。
+    以前の条件（`成功 0 件のまま失敗が敷居に達したら`）は、最初の数標本が取れた
+    だけで二度と閉じず、9 万標本を 1 つずつ通信で試し続けた（5 分を超えても
+    終わらなかった）。
+    """
+
+    def _run(self, params, fake):
+        out: dict = {}
+        done = threading.Event()
+
+        def _complete(elevs: np.ndarray) -> None:
+            out["elevs"] = elevs
+            done.set()
+
+        def _error(ex: Exception) -> None:
+            out["error"] = ex
+            done.set()
+
+        with mock.patch.object(dem, "get_elevation", fake.get_elevation), \
+             mock.patch.object(dem, "network_failed", fake.network_failed), \
+             mock.patch.object(dem, "network_answered", fake.network_answered):
+            sim.fetch_elevations(
+                params      = params,
+                on_progress = lambda v: None,
+                on_complete = _complete,
+                on_error    = _error,
+            )
+            assert done.wait(timeout=10), "取得が終わらない"
+        return out
+
+    @pytest.mark.parametrize("source", ["cache", "net"])
+    def test_a_few_early_successes_do_not_keep_the_run_going(
+            self, default_params_dict, source):
+        """先頭の数標本が取れても（キャッシュ由来でも通信由来でも）、その後の
+        失敗が続けば打ち切る。"""
+        default_params_dict["samples"] = "300"
+        params = sim.SimParams(default_params_dict)
+        fake = _ScriptedDem.first_ok(5, source)
+        out = self._run(params, fake)
+
+        assert "elevs" not in out, (
+            "取れない状態が続いているのに完走した＝打ち切りが働いていない（B-370）"
+        )
+        assert isinstance(out.get("error"), sim.DemUnreachableError), (
+            f"打ち切りの型が違う: {out.get('error')!r}"
+        )
+        limit = fake.n_ok + sim._DEM_FAILURE_LIMIT + sim._MAX_FETCH_WORKERS
+        assert fake.calls <= limit, (
+            f"打ち切りが遅すぎる（{fake.calls} 点も試した・上限 {limit}）"
+        )
+
+    def test_cached_values_between_failures_do_not_reset_the_count(
+            self, default_params_dict):
+        """キャッシュから読めた標本は、通信の失敗の連続を断ち切らない（B-370 ②）。
+
+        キャッシュ済みの地域と未取得の地域が交互に並ぶ形＝読めた標本を成功に
+        数えると失敗が「続けて」にならず、オフラインでも打ち切らない。
+        """
+        default_params_dict["samples"] = "300"
+        params = sim.SimParams(default_params_dict)
+        fake = _ScriptedDem(lambda i: "cache" if i % 2 == 0 else "fail")
+        out = self._run(params, fake)
+
+        assert isinstance(out.get("error"), sim.DemUnreachableError), (
+            "キャッシュから読めた標本が失敗の連続を断ち切っている＝打ち切らない（B-370 ②）"
+        )
+        limit = 2 * sim._DEM_FAILURE_LIMIT + 2 * sim._MAX_FETCH_WORKERS
+        assert fake.calls <= limit, (
+            f"打ち切りが遅すぎる（{fake.calls} 点も試した・上限 {limit}）"
+        )
+
+    def test_network_successes_between_failures_keep_the_run_going(
+            self, default_params_dict):
+        """通信で取れた標本は連続を断ち切る＝失敗が混じっても取れている実行は落とさない。"""
+        default_params_dict["samples"] = "300"
+        params = sim.SimParams(default_params_dict)
+        fake = _ScriptedDem(lambda i: "net" if i % 2 == 0 else "fail")
+        out = self._run(params, fake)
+
+        assert "error" not in out, f"取れているのに落ちた: {out.get('error')!r}"
+        assert len(out["elevs"]) == params.num
 
 
 # ============================================================
@@ -399,7 +570,7 @@ class TestFetchElevationsCached:
     def test_cache_miss_calls_get_elevation(self, default_params_dict, monkeypatch):
         """キャッシュミス時は get_elevation が呼ばれること。"""
         call_count = {"n": 0}
-        def counting_get(la, lo, *_a):
+        def counting_get(la, lo, *_a, **_k):
             call_count["n"] += 1
             return 100.0
         monkeypatch.setattr(dem, "get_elevation", counting_get)
@@ -418,7 +589,7 @@ class TestFetchElevationsCached:
     def test_cache_hit_skips_get_elevation(self, default_params_dict, monkeypatch):
         """同一パラメータで2回目の呼び出しは get_elevation を呼ばないこと。"""
         call_count = {"n": 0}
-        def counting_get(la, lo, *_a):
+        def counting_get(la, lo, *_a, **_k):
             call_count["n"] += 1
             return 100.0
         monkeypatch.setattr(dem, "get_elevation", counting_get)
@@ -472,7 +643,7 @@ class TestFetchElevationsCached:
         monkeypatch.setattr(dem, "CACHE_DIR", str(tmp_path))
         call_count = {"n": 0}
 
-        def counting_get(la, lo, *_a):
+        def counting_get(la, lo, *_a, **_k):
             call_count["n"] += 1
             return 100.0
 
@@ -603,7 +774,7 @@ class TestFetchElevationsCached:
         state = {"armed": True}
         lock = threading.Lock()
 
-        def get_then_invalidate(la, lo, *_a):
+        def get_then_invalidate(la, lo, *_a, **_k):
             with lock:
                 call_count["n"] += 1
                 fire, state["armed"] = state["armed"], False
@@ -632,7 +803,7 @@ class TestFetchElevationsCached:
 
     def test_cache_hit_returns_same_array(self, default_params_dict, monkeypatch):
         """キャッシュヒット時に返る配列が1回目と同じ値であること。"""
-        monkeypatch.setattr(dem, "get_elevation", lambda la, lo, *_a: 42.0)
+        monkeypatch.setattr(dem, "get_elevation", lambda la, lo, *_a, **_k: 42.0)
         params = sim.SimParams(default_params_dict)
 
         results = {}
@@ -650,7 +821,7 @@ class TestFetchElevationsCached:
     def test_different_coords_not_shared(self, default_params_dict, monkeypatch):
         """TX/RX 座標が異なる場合はキャッシュを共有しないこと。"""
         call_count = {"n": 0}
-        def counting_get(la, lo, *_a):
+        def counting_get(la, lo, *_a, **_k):
             call_count["n"] += 1
             # ⚠️ nan を返さない：全点 nan は「DEM 全滅」としてキャッシュされない
             # （B-025・3.2）ので、nan だとキャッシュの共有可否を検査できなくなる。
@@ -682,7 +853,7 @@ class TestFetchElevationsCached:
         ソースを切り替えても前回ソースの標高を黙って使い回していた。
         """
         call_count = {"n": 0}
-        def counting_get(la, lo, *_a):
+        def counting_get(la, lo, *_a, **_k):
             call_count["n"] += 1
             return 120.0
         monkeypatch.setattr(dem, "get_elevation", counting_get)
@@ -717,7 +888,7 @@ class TestFetchElevationsCached:
         """キャッシュヒット時は on_progress(num) が呼ばれてプログレスバーが満杯になること。"""
         # ⚠️ nan を返さない：全点 nan はキャッシュされない（B-025・3.2）ため、
         # 2回目がキャッシュヒットにならず、この検査が素通りしてしまう。
-        monkeypatch.setattr(dem, "get_elevation", lambda la, lo, *_a: 120.0)
+        monkeypatch.setattr(dem, "get_elevation", lambda la, lo, *_a, **_k: 120.0)
         params = sim.SimParams(default_params_dict)
 
         # 1回目でキャッシュ生成
@@ -762,7 +933,7 @@ class TestFetchElevationsCached:
     def test_all_zero_result_is_not_cached(self, default_params_dict, monkeypatch):
         """全点 nan（通信の失敗）の結果はキャッシュに入らず、次回はやり直すこと。"""
         call_count = {"n": 0}
-        def failing_get(la, lo, *_a):
+        def failing_get(la, lo, *_a, **_k):
             call_count["n"] += 1
             return np.nan                   # ＝全レイヤが通信の失敗で終わった戻り値（3.2）
         monkeypatch.setattr(dem, "get_elevation", failing_get)
@@ -784,7 +955,7 @@ class TestFetchElevationsCached:
         ここで握り潰すと「実行したのに何も起きない」になる。失敗の伝播と画面での
         提示は別の対応（B-025 の ②③）で、この変更の担当ではない。
         """
-        monkeypatch.setattr(dem, "get_elevation", lambda la, lo, *_a: np.nan)
+        monkeypatch.setattr(dem, "get_elevation", lambda la, lo, *_a, **_k: np.nan)
         params = sim.SimParams(default_params_dict)
 
         got = {}
@@ -799,7 +970,7 @@ class TestFetchElevationsCached:
         地理院サーバーへ余計な負荷をかける（設計方針④）。
         """
         state = {"fail": True, "n": 0}
-        def flaky_get(la, lo, *_a):
+        def flaky_get(la, lo, *_a, **_k):
             state["n"] += 1
             return np.nan if state["fail"] else 120.0
         monkeypatch.setattr(dem, "get_elevation", flaky_get)
@@ -821,7 +992,7 @@ class TestFetchElevationsCached:
         部分的な 0 を疑い始めると正当な地形を捨てることになる。
         """
         call_count = {"n": 0}
-        def mostly_zero_get(la, lo, *_a):
+        def mostly_zero_get(la, lo, *_a, **_k):
             call_count["n"] += 1
             return 0.0 if call_count["n"] > 1 else 30.0
         monkeypatch.setattr(dem, "get_elevation", mostly_zero_get)
@@ -889,7 +1060,7 @@ class TestRunCalculation:
     def test_status_ok_or_ng(self, flat_terrain, default_params_dict):
         params = sim.SimParams(default_params_dict)
         result = sim.run_calculation(flat_terrain, 30.0, 10.0, params)
-        assert result.status in ("OK", "NG")
+        assert result.status in ("OK", "NG", "REVIEW")      # v2 は REVIEW を持つ（4.0 ステージ6）
 
     def test_slant_dist_positive(self, flat_terrain, default_params_dict):
         params = sim.SimParams(default_params_dict)
@@ -970,7 +1141,7 @@ def _make_result(diff_method="single", env_type="los"):
         env_loss=6.0, rain_loss=0.0, gas_loss=0.0,
         total_loss=106.0, p_rx=-83.0,
         actual_margin=2.0, status="OK",
-        current_k=10.0, blocked_ratio=0.0, slant_dist_km=1.0,
+        blocked_ratio=0.0, slant_dist_km=1.0,
         diff_method=diff_method, env_type=env_type,
     )
 
@@ -1064,6 +1235,25 @@ class TestDemAcquiredFollowsTheTileActuallyUsed:
         )
         # ウィンドウは on_complete で開く＝その時点で取得日が手元に無いと抱えられない
         assert box["order"] == ["acquired", "complete"], box["order"]
+
+    def test_sample_status_rides_with_the_elevations_and_the_cache(
+            self, default_params_dict, monkeypatch):
+        """I-247＝標本ごとの `ElevStatus` が取得日と同じ口で届き、地形キャッシュの命中でも
+        取った回の値が届く（命中で None や別の配列にならない）。"""
+        monkeypatch.setattr(dem, "_fetch_tile", self._fake_fetch_tile())
+        params = sim.SimParams(default_params_dict)
+        got = []
+        for _ in range(2):            # 2 回目は地形キャッシュに命中する
+            done = threading.Event()
+            sim.fetch_elevations_cached(
+                params, lambda n: None, lambda e: done.set(),
+                lambda ex: done.set(), on_status=got.append)
+            assert done.wait(timeout=10)
+        assert len(got) == 2 and got[0] is not None
+        assert got[0].shape == (params.num,)
+        assert set(got[0].tolist()) == {int(dem.ElevStatus.VALUE)}
+        np.testing.assert_array_equal(got[0], got[1])
+        assert got[0] is not got[1], "命中で同じ配列を手渡すと受け手の書き換えがキャッシュへ漏れる"
 
     def test_cache_hit_hands_over_the_date_of_the_fetch_that_filled_it(
             self, default_params_dict, monkeypatch):
@@ -1343,7 +1533,8 @@ class TestSavePackage:
         with open(os.path.join(save_dir, "terrain_profile.csv"),
                   newline="", encoding="utf-8") as f:
             rows = list(csv.reader(f))
-        assert rows[0] == ["Distance_m", "Elevation_m", "elev_source"]
+        assert rows[0] == ["Distance_m", "Elevation_m", "elev_source",
+                           "calc_profile", "input_hash"]
         assert len(rows) - 1 == flat_terrain.num_samples
 
     def test_terrain_csv_marks_failed_samples_as_unavailable(
@@ -1366,6 +1557,6 @@ class TestSavePackage:
         with open(os.path.join(save_dir, "terrain_profile.csv"),
                   newline="", encoding="utf-8") as f:
             rows = list(csv.reader(f))
-        assert rows[1][1:] == ["10.0", "gsi_dem"]
-        assert rows[2][1:] == ["", "unavailable"]
-        assert rows[3][1:] == ["20.0", "gsi_dem"]
+        assert rows[1][1:3] == ["10.0", "gsi_dem"]
+        assert rows[2][1:3] == ["", "unavailable"]
+        assert rows[3][1:3] == ["20.0", "gsi_dem"]
