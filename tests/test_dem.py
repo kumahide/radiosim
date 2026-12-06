@@ -1111,6 +1111,20 @@ class TestProxy:
         s2 = dem._get_session()
         assert s1 is s2
 
+    def test_session_pool_fits_every_concurrent_fetch(self):
+        """B-395＝共有セッションの置き場が、同じホストへ同時に向かう本数の合計より大きい。
+
+        既定の 10 では計算の地形の取得 8 本と画面の地図のタイル（`/tile/`）が重なって
+        あふれ、返った接続を捨てて「Connection pool is full」の警告を出していた。
+        """
+        from core import simulation
+        dem.set_proxy("")
+        s = dem._get_session()
+        browser_tiles, update_check = 6, 1
+        need = simulation._MAX_FETCH_WORKERS + dem._MAX_PREFETCH_WORKERS + browser_tiles + update_check
+        for url in ("https://cyberjapandata.gsi.go.jp/xyz/", "http://example.com/"):
+            assert s.get_adapter(url)._pool_maxsize >= need, url
+
     def test_truststore_goes_in_before_the_first_session(self, monkeypatch):
         """I-232＝起動では truststore を入れず、セッションを作る直前に入れる（社内のプロキシの証明書）。"""
         seen = []

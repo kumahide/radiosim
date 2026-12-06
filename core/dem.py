@@ -33,11 +33,12 @@ import urllib.request
 from typing import NamedTuple, Protocol
 from datetime import date
 
-__lazy_modules__ = ["requests"]  # 起動の経路で読まない（I-232＝3.15 の遅延 import・初めて使うときに読む）
+__lazy_modules__ = ["requests", "requests.adapters"]  # 起動の経路で読まない（I-232＝3.15 の遅延 import・初めて使うときに読む）
 
 import numpy as np
 import requests
 from PIL import Image
+from requests.adapters import HTTPAdapter
 
 from core import dem_sources
 from core import terrain_grid
@@ -218,6 +219,7 @@ def basemap_max_zoom(source_id: str) -> int:
 _proxy_url: str = ""
 _http_session: "requests.Session | None" = None
 _session_lock = threading.Lock()
+_POOL_MAXSIZE: int = 32   # 接続の置き場（ホストごと・B-395）＝既定の 10 は同時の本数（地形 8＋先取り 8＋画面のタイル 6 ほど＋更新 1）に足りず、あふれた接続を捨てて警告していた
 
 
 def set_proxy(url: str) -> None:
@@ -249,11 +251,9 @@ def _get_session() -> "requests.Session":
         if _http_session is None:
             _trust_os_certificates()
             s = requests.Session()
+            for scheme in ("https://", "http://"): s.mount(scheme, HTTPAdapter(pool_maxsize=_POOL_MAXSIZE))
             s.headers.update({"User-Agent": version.USER_AGENT})
-            if _proxy_url:
-                s.proxies = {"http": _proxy_url, "https": _proxy_url}
-            else:
-                s.proxies = urllib.request.getproxies() or {}
+            s.proxies = {"http": _proxy_url, "https": _proxy_url} if _proxy_url else urllib.request.getproxies() or {}
             _http_session = s
         return _http_session
 
