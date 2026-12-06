@@ -248,8 +248,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         # 読み込んだあとに各ウィンドウの上へ出すバー（I-061）＝**押したときだけ**差し替える。
         "proj_notice":          "A project was loaded. You can replace what this window holds.",
         "proj_notice_take":     "Apply to this window",
-        "proj_warn_multihop":   "\n\n⚠️ The relay path was not saved because it has values that cannot be read: {reason}",
-        "proj_warn_batch":      "\n\n⚠️ The path rows were not saved because row \"{id}\" has values that cannot be read.",
+        # 保存の前の確かめの枠に並べ、保存の後は知らせの欄に出す（B-390）
+        "proj_warn_confirm":    "Some of what you entered cannot be read and will not be saved. Everything else will be saved.",
+        "proj_warn_multihop":   "⚠️ The relay path is not saved because it has values that cannot be read: {reason}",
+        "proj_warn_batch_rows": "⚠️ {n} path row(s) are not saved because they have values that cannot be read: {ids}. The other rows are saved.",
+        "proj_warn_batch_item": "\"{id}\"",
         "proj_err_not_project": "This is not a RadioSim project file.",
         "proj_err_newer":       "Saved by a newer version of RadioSim (schema {ver}, supported {cur}). Update RadioSim to open it.",
         "proj_err_broken":      "Cannot read the project file: {reason}",
@@ -985,8 +988,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         # 読み込んだあとに各ウィンドウの上へ出すバー（I-061）＝**押したときだけ**差し替える。
         "proj_notice":          "プロジェクトを読み込みました。このウィンドウの内容を差し替えられます。",
         "proj_notice_take":     "内容を取り込む",
-        "proj_warn_multihop":   "\n\n⚠️ 中継経路は読めない値があるため保存していません: {reason}",
-        "proj_warn_batch":      "\n\n⚠️ 複数経路の行は「{id}」に読めない値があるため保存していません。",
+        "proj_warn_confirm":    "入力に読めない値があり、次のものは保存されません。ほかは保存します。",
+        "proj_warn_multihop":   "⚠️ 中継経路は読めない値があるため保存されません: {reason}",
+        "proj_warn_batch_rows": "⚠️ 複数経路の {n} 行は読めない値があるため保存されません: {ids}。ほかの行は保存されます。",
+        "proj_warn_batch_item": "「{id}」",
         "proj_err_not_project": "RadioSim のプロジェクトファイルではありません。",
         "proj_err_newer":       "より新しい版の RadioSim で保存されたファイルです（schema {ver} / 対応 {cur}）。RadioSim を更新してください。",
         "proj_err_broken":      "プロジェクトファイルを読めません: {reason}",

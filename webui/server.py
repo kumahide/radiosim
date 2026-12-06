@@ -692,8 +692,12 @@ def _make_handler(app: WebServer) -> type:
                 self._body()                             # 画面は `{}` を送る＝読み捨てる
                 inputs, sheets, profile = app.worker.state.document()
                 text, warnings = project_io.dump(inputs, sheets, app.project_meta, profile)
+                # 保存されないものがあれば、画面はファイルを選ぶ前に枠で全文を見せる（B-390）
                 return self._json(200, {"text": text, "name": project_io.filename(app.project_meta),
-                                        "warnings": warnings})
+                                        "warnings": warnings,
+                                        "confirm": i18n.t("proj_warn_confirm"),
+                                        "go": i18n.t("btn_save_diagnostics"),
+                                        "cancel": i18n.t("btn_cancel")})
             if parts.path == "/api/sheet/csv":
                 self._body()                             # 読み捨てる（残すと次の要求として読まれる）
                 got = app.worker.sheet_run()

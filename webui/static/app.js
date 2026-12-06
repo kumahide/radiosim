@@ -1241,11 +1241,20 @@ async function saveProject() {
   const r = await fetch("/api/project/save", { method: "POST", headers: HEAD, body: "{}" });
   if (!r.ok) { projNote(String(r.status), true); return; }
   const d = await r.json();
-  const name = await saveTextFile(d.text, d.name, PROJ_TYPES(), "application/json");
-  if (name === null) return;
-  // 保存した旨（ファイル名）と、保存しなかった節の警告を 1 行に
-  const warn = (d.warnings || []).join(" ");
-  projNote([labels.proj_saved.replace("{path}", name).replace(/\s*\n\s*/g, " "), warn].filter(Boolean).join(" "), !!warn);
+  const warnings = d.warnings || [];
+  const write = async () => {
+    const name = await saveTextFile(d.text, d.name, PROJ_TYPES(), "application/json");
+    if (name === null) return;
+    // 保存した旨（ファイル名）と、保存しなかったものの警告を 1 行に（全文は欄の title にも）
+    const warn = warnings.join(" ");
+    projNote([labels.proj_saved.replace("{path}", name).replace(/\s*\n\s*/g, " "), warn].filter(Boolean).join(" "), !!warn);
+  };
+  if (!warnings.length) { await write(); return; }
+  // 保存されないものがあれば、ファイルを選ぶ前に枠で全文を見せて選ばせる（B-390）
+  showTask(labels.save_project, [
+    el("div", { textContent: d.confirm }),
+    ...warnings.map((w) => el("div", { className: "warn", textContent: w })),
+  ], [button(d.cancel, () => task.dlg.close()), button(d.go, () => { task.dlg.close(); write(); })]);
 }
 
 // 作業面の結果の CSV（出力契約の `summary.csv`／`scenario.csv`／`hops.csv`）＝中身はサーバーが作る。

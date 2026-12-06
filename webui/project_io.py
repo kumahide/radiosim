@@ -51,24 +51,34 @@ def _pair_text(lat: float, lon: float) -> str:
 def _batch_section(rows: "list[dict[str, str]]") -> "tuple[list | None, str | None]":
     """複数経路の表 → (`PathRow` の並びか None, 警告か None)。
 
-    1 行でも読めなければ表ごと保存しない（旧画面と同じ）。値域の外は保存する（読める値＝
-    開いた後に表で直せる）。NaN・inf は JSON に書けない＝`project.unreadable_row` で弾く。
+    読めない行だけを抜き、読める行は保存する（B-390＝旧画面は 1 行でも読めなければ表ごと
+    捨てていた＝開き直すと正常な行まで失う）。警告は抜いた行を全部名指しする（省略しない）。
+    値域の外は保存する（読める値＝開いた後に表で直せる）。NaN・inf は JSON に書けない＝
+    `project.unreadable_row` で弾く。全部の行が読めなければ節ごと書かない。
     """
     if not rows:
         return None, None
     from report import batch
     from report import project
     parsed = []
+    skipped: list[str] = []
     for line, raw in enumerate(rows, start=1):
+        label = raw.get("id", "").strip() or f"#{line}"
         try:
-            parsed.append(batch._parse_csv_row(raw, line))
+            row = batch._parse_csv_row(raw, line)
         except ValueError:
-            label = raw.get("id", "").strip() or f"#{line}"
-            return None, i18n.t("proj_warn_batch").format(id=label).strip()
-    bad = project.unreadable_row(parsed)
-    if bad is not None:
-        return None, i18n.t("proj_warn_batch").format(id=bad.path_id or "-").strip()
-    return parsed, None
+            skipped.append(label)
+            continue
+        if project.unreadable_row([row]) is not None:
+            skipped.append(label)
+            continue
+        parsed.append(row)
+    warn = None
+    if skipped:
+        sep = "" if i18n.current_lang() == "ja" else ", "     # 「A」「B」／"A", "B"
+        ids = sep.join(i18n.t("proj_warn_batch_item").format(id=s) for s in skipped)
+        warn = i18n.t("proj_warn_batch_rows").format(n=len(skipped), ids=ids).strip()
+    return (parsed or None), warn
 
 
 def _multihop_section(sheet: "dict[str, Any]") -> "tuple[Any, str | None]":
