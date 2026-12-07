@@ -1267,6 +1267,46 @@ def test_the_app_window_and_the_document_window_differ_only_in_size():
     app = edge.edge_command("msedge.exe", "http://x/", "p")
     doc = edge.edge_command("msedge.exe", "http://x/", "p", maximized=False)
     assert "--start-maximized" in app and doc == [a for a in app if a != "--start-maximized"]
+    placed = edge.edge_command("msedge.exe", "http://x/", "p", maximized=False, bounds=(960, 0, 960, 1040))
+    assert placed == doc + ["--window-position=960,0", "--window-size=960,1040"]
+
+
+def test_the_document_window_opens_in_its_own_profile_at_the_side(monkeypatch, tmp_path):
+    """B-400＝アプリの窓と同じプロファイルだと、開いている Edge へ渡されて最大化を受け継ぐ
+    （大きさの引数も無視される）。文書の窓は隣の別のプロファイルで、右半分の大きさを渡して起こす。"""
+    from webui import edge
+    started = []
+
+    class FakePopen:
+        def __init__(self, args):
+            started.append(args)
+
+    monkeypatch.setattr(edge.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(edge, "side_bounds", lambda: (960, 0, 960, 1040))
+    app_profile = str(tmp_path / "edge_profile")
+    edge.open_doc_window("msedge.exe", "http://127.0.0.1:1/docs/a.html", app_profile)
+    args = started[0]
+    assert f"--user-data-dir={app_profile}_docs" in args and (tmp_path / "edge_profile_docs").is_dir()
+    assert f"--user-data-dir={app_profile}" not in args
+    assert "--start-maximized" not in args
+    assert args[-2:] == ["--window-position=960,0", "--window-size=960,1040"]
+    # 大きさが取れない（Windows の外など）ときは、位置を付けずに最大化しないで起こす
+    monkeypatch.setattr(edge, "side_bounds", lambda: None)
+    edge.open_doc_window("msedge.exe", "http://127.0.0.1:1/docs/a.html", app_profile)
+    assert not any(a.startswith("--window-") for a in started[1])
+
+
+def test_the_side_of_the_screen_is_the_right_half_of_the_work_area():
+    """右半分は作業領域（タスクバーを除く）から取り、DIP で返す（B-400）。"""
+    import sys
+    from webui import edge
+    got = edge.side_bounds()
+    if sys.platform != "win32":
+        assert got is None
+        return
+    assert got is not None
+    x, y, w, h = got
+    assert w > 0 and h > 0 and x > 0
 
 
 def test_checking_for_updates_answers_in_one_sentence(web, monkeypatch):

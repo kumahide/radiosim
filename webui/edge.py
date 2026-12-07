@@ -48,12 +48,51 @@ def find_edge() -> "str | None":
     return None
 
 
-def edge_command(edge: str, url: str, profile_dir: str, maximized: bool = True) -> "list[str]":
-    """`maximized=False`＝文書の別窓（I-269＝アプリの窓と横に並べて読む）。"""
+def edge_command(edge: str, url: str, profile_dir: str, maximized: bool = True,
+                 bounds: "tuple[int, int, int, int] | None" = None) -> "list[str]":
+    """`maximized=False`＝文書の別窓（I-269＝アプリの窓と横に並べて読む）。
+
+    `bounds`＝`(x, y, 幅, 高さ)`（DIP）。⚠️ 効くのは、その Edge が新しく立ち上がるときだけ
+    （開いている Edge へ渡すと無視される＝B-400）。
+    """
+    place = ([f"--window-position={bounds[0]},{bounds[1]}", f"--window-size={bounds[2]},{bounds[3]}"]
+             if bounds else [])
     return [
         edge, f"--app={url}", f"--user-data-dir={profile_dir}",
         "--no-first-run", "--no-default-browser-check", "--disable-sync",
-    ] + (["--start-maximized"] if maximized else [])
+    ] + (["--start-maximized"] if maximized else []) + place
+
+
+def doc_profile(profile_dir: str) -> str:
+    """文書の別窓のプロファイル（アプリの窓のと別＝B-400）。"""
+    return profile_dir + "_docs"
+
+
+def side_bounds() -> "tuple[int, int, int, int] | None":
+    """主の画面の作業領域（タスクバーを除く）の右半分＝`(x, y, 幅, 高さ)`（DIP）。取れなければ None。
+
+    DIP に直すのは、Edge が窓の大きさの引数を DIP で読むから（拡大 150% の画面で、物理の画素の
+    ままだとはみ出す）。DPI を知らない子でも知る子でも、作業領域と DPI は同じ物差しで返る。
+    """
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32                    # type: ignore[attr-defined]
+    except (ImportError, AttributeError, OSError):       # Windows の外
+        return None
+    rect = wintypes.RECT()
+    if not user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):   # SPI_GETWORKAREA
+        return None
+    try:
+        dpi = int(user32.GetDpiForSystem()) or 96
+    except (AttributeError, OSError):                    # Windows 10 の 1607 より前
+        dpi = 96
+    left, top = rect.left * 96 // dpi, rect.top * 96 // dpi
+    width, height = (rect.right - rect.left) * 96 // dpi, (rect.bottom - rect.top) * 96 // dpi
+    if width < 2 or height < 1:
+        return None
+    half = width // 2
+    return left + half, top, width - half, height
 
 
 class Listener:
@@ -83,14 +122,24 @@ class Window:
         self.started = time.monotonic()
 
 
-def open_window(edge: str, url: str, profile_dir: str, maximized: bool = True) -> Window:
-    """窓を起こすだけ（待たない）＝サーバーが応え始める前に起こしてよい（接続は待ち行列で待つ）。
-
-    文書の別窓（`maximized=False`・I-269）も同じ口＝同じプロファイルなので、アプリの窓の Edge へ
-    渡されて別のアプリの窓になる（親はすぐ終わる＝待たない）。
-    """
+def open_window(edge: str, url: str, profile_dir: str) -> Window:
+    """アプリの窓を起こすだけ（待たない）＝サーバーが応え始める前に起こしてよい（接続は待ち行列で待つ）。"""
     os.makedirs(profile_dir, exist_ok=True)
-    return Window(subprocess.Popen(edge_command(edge, url, profile_dir, maximized)))
+    return Window(subprocess.Popen(edge_command(edge, url, profile_dir)))
+
+
+def open_doc_window(edge: str, url: str, profile_dir: str) -> Window:
+    """文書の別窓（I-269）を、画面の右半分に最大化せずに起こす（待たない）。
+
+    ⚠️ **プロファイルをアプリの窓と分ける**（B-400）＝同じプロファイルだと、起こした Edge は
+    開いているアプリの窓の Edge へ渡され、新しい窓はいま前にある窓（最大化したアプリの窓）の
+    状態を受け継いで最大化で開く。渡した先では大きさ・位置の引数も無視され、ページの
+    `window.open` の小窓も同じく最大化で開いた（2026-12-08 開発機の Edge で試した）。
+    `profile_dir` はアプリの窓のもの（文書のは `doc_profile` で隣に作る）。
+    """
+    docs = doc_profile(profile_dir)
+    os.makedirs(docs, exist_ok=True)
+    return Window(subprocess.Popen(edge_command(edge, url, docs, maximized=False, bounds=side_bounds())))
 
 
 def wait_window(win: Window, closed: threading.Event) -> None:

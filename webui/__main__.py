@@ -103,8 +103,8 @@ def main() -> int:
     worker = Worker(state)
     server = WebServer(worker, basemap=cfg.get("basemap_layer", "pale"), on_quit=stop.set,
                        listener=listener, app_cfg=cfg,
-                       # 文書はアプリと同じ見た目の別窓（同じプロファイル・最大化しない＝I-269）
-                       doc_window=lambda url: edge.open_window(browser, url, profile, maximized=False))
+                       # 文書はアプリと同じ見た目の別窓（右半分・最大化しない＝I-269・B-400）
+                       doc_window=lambda url: edge.open_doc_window(browser, url, profile))
     threading.Thread(target=worker.run_forever, args=(stop,), daemon=True).start()
     threading.Thread(target=server.httpd.serve_forever, daemon=True).start()
     logger.info("webui: http://127.0.0.1:%d/", server.port)
