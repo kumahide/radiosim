@@ -511,6 +511,8 @@ There is exactly one map, at the top right of the screen, shared by all three wo
 
 ☰ ▸ File ▸ **Map Cache...** opens a small panel at the bottom left of the map (`openMapCache` in `app.js`; the content is `webui/map_cache.py`). The panel is modeless: you move the map with it open to decide the area. **The area is the part of the map visible now** (no tool to draw an area — the owner's choice of 2026-12-06).
 
+<img src="images/shot_map_cache.png" width="600" alt="The Map Cache panel open at the bottom left of the map: a switch for the overlay with its colour legend, the number of areas visible and how many are cached, and the buttons to download, re-download and delete; on the map, the cached area is painted in colour and outlined in blue">
+
 | Endpoint | Role |
 | --- | --- |
 | `/api/cache/form` | The panel's labels, the DEM sources (a choice is offered only when there are two or more) and the color legend of the fetched layers |

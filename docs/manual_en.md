@@ -335,19 +335,10 @@ There is exactly one map, at the top of the right column, shared by all three wo
 
 Terrain is fetched as the calculation needs it and kept in the disk cache. Where the network is thin, or when you work offline in the field, **you can fetch the terrain of an area ahead of time** with ☰ ▸ File ▸ **Map Cache...**. A small panel opens at the bottom left of the map (you can keep moving the map while it is open).
 
-```
-┌ Map Cache
-│ Move and zoom the map to choose the area. The buttons act on the area visible on the map.
-│ Target DEM source [GSI                  ▼]   (when there are two or more sources)
-│ ☑ Show cached areas on the map
-│   ■ 5 m (laser)  ■ 5 m (photogrammetry)  ■ 10 m
-│ Visible area: 120 areas (80 cached)
-│ [Download visible area] [Re-download] [Delete visible area] [Stop] (only while downloading)
-│ (a confirmation with [Cancel] [OK], progress, one line for the result)
-└ [Close]
-```
+![The Map Cache panel open at the bottom left of the map: a switch for the overlay with its colour legend, the number of areas visible and how many are cached, and the buttons to download, re-download and delete; on the map, the cached area is painted in colour and outlined in blue](images/shot_map_cache.png)
 
 - **The area is whatever is visible on the map.** There is no tool for drawing an area: move and zoom the map until what you want fits, then press a button.
+- **Target DEM source**: a box for choosing it appears at the top of the panel only when there are two or more DEM sources (the picture above shows the panel with one). Download, re-download, delete and the overlay act on the chosen source.
 - **Show cached areas on the map**: paints what is cached and outlines it in blue. For GSI, 5 m (laser), 5 m (photogrammetry) and 10 m get their own colours. Moving the map repaints it.
 - **Download visible area**: fetches only what is not cached yet. It first shows how many areas it will fetch and roughly how large, and asks you to confirm. **Up to 500 areas at a time** (about 50 km square); above that it refuses without fetching, so zoom in and press again (this keeps a single click from loading the elevation server with a huge area).
 - **Re-download**: fetches the whole visible area again, cached parts included (the cache is ignored). Use it to recompute with fresh tiles.
