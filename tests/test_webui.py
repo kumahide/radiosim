@@ -799,7 +799,14 @@ def test_page_names_its_language(web, lang):
     finally:
         i18n.set_lang(before)
     assert page.count("<html") == 1
-    assert f'<html lang="{lang}">' in page
+    assert f'<html lang="{lang}" translate="no">' in page
+
+
+def test_page_asks_not_to_be_translated(web):
+    """B-402＝`lang` だけでは Edge が字の中身から推して吹き出しを出す＝訳さない印を 2 つとも付ける。"""
+    page = _request(web, "GET", "/")[1].decode("utf-8")
+    assert 'translate="no"' in page
+    assert '<meta name="google" content="notranslate">' in page
 
 
 def test_an_absent_tile_is_a_404(web):

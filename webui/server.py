@@ -406,10 +406,13 @@ def titled_page(page: bytes) -> bytes:
     Pro は起動の最初に `version.set_app_name` で名前を差し替える＝静的なファイルは Lite の名前のまま（ステージ11c）。
     `lang` が無いと Edge が字から言語を推し、自分の言語と違えば翻訳の吹き出しを出す（B-401）。
     言語を替えると画面は読み直す（`app.js` の `location.reload`）ので、配るたびに今の言語を書けば足りる。
+    ただし Edge は名乗りより字の中身の判定を優先することがあり、日本語の画面でも吹き出しが出た
+    （B-402）＝アプリの画面は訳すものではないので `translate="no"` も付ける（`index.html` の
+    `<meta name="google" content="notranslate">` と対）。
     """
     title = "<title>" + html.escape(version.APP_NAME) + "</title>"
     page = _TITLE_RE.sub(title.encode("utf-8"), page, count=1)
-    tag = '<html lang="' + html.escape(i18n.t("html_lang")) + '">'
+    tag = '<html lang="' + html.escape(i18n.t("html_lang")) + '" translate="no">'
     return _HTML_TAG_RE.sub(tag.encode("utf-8"), page, count=1)
 
 
