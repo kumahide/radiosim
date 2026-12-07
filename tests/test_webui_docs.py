@@ -89,7 +89,8 @@ def test_the_manual_viewer_rewrites_links_to_places_that_can_be_opened(tmp_path)
     assert 'href="files/LICENSE"' in served and "file:///" not in served
     assert "outside.md" not in out and "missing.md" not in out, "開けないリンクが残っている"
     assert "O" in out and "X" in out, "リンクを外すときに字まで消している"
-    assert 'href="https://example.com"' in out and 'href="#概要"' in out
+    assert 'href="https://example.com" target="_blank" rel="noopener"' in out and 'href="#概要"' in out
+    assert 'href="#概要" target' not in out
 
 
 def _to_html(text):                         # markdown ライブラリを使わない最小の変換

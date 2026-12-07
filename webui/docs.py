@@ -156,8 +156,11 @@ def rewrite_local_links(html_body: str, base_dir: str, doc_dir: str,
     def _replace(m: "re.Match[str]") -> str:
         before, href, after, text = m.groups()
         target = local_link_target(href, doc_dir)
+        if href.startswith(("http://", "https://")) and "target=" not in before + after:
+            # 外のサイトは新しい窓で（文書の別窓には戻るボタンが無い＝文書が置き換わると戻れない・I-269）
+            return f'<a{before}href="{href}" target="_blank" rel="noopener"{after}>{text}</a>'
         if target is None:
-            return m.group(0)                  # 外部 URL / ページ内アンカー / 絶対パス
+            return m.group(0)                  # ページ内アンカー / 絶対パス / mailto
         _path, frag = _split_fragment(href)
         url = doc_urls.get(target)
         if url is not None:
