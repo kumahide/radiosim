@@ -261,7 +261,7 @@ Operations that reach out to files or to the OS.
 
 | Item         | Description                          |
 | ------------ | -------------------------------------- |
-| Open Documentation | Opens this document in a browser       |
+| Open Documentation | Opens this document in a separate window that looks like the app |
 | Save Diagnostic Package... | Bundles version, settings, recent log, cache statistics, environment info, and storage paths into a zip. Clicking it first lists **what will go in**, in a small panel. Coordinates, credentials, and usernames are masked; result files are unchecked by default (they may hold project data, so you choose what to include). **Save** then asks where to save it. Attach this to a bug report |
 | Check for Updates... | Asks GitHub's public release page only when you click it, and shows the answer in a small panel. If a newer version exists, you get its number and the URL of its release page (downloading and installing are left to your browser and you). Which versions you hear of follows Include Pre-releases. Follows the Proxy URL |
 | About        | Shows the installed version in a small panel |

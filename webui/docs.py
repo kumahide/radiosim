@@ -2,13 +2,14 @@
 webui/docs.py
 =============
 新しい画面の ☰ ▸ ヘルプの **ドキュメントを開く**＝旧画面のメニュー「ヘルプ → ドキュメントを開く」
-（I-257 の D・I-268 で ☰ へ移した）。描画の関数は旧 `views/launcher_menu.py` から写した（中身は変えていない）。
+（I-257 の D・I-268 で ☰ へ移した）。描画の関数は旧 `views/launcher_menu.py` から写した。
 
 - 開く文書＝配布物はマニュアル（`readme_binary_filename`）・ソース実行は開発者向け文書
   （`readme_filename`）。根は `config.app_base_dir()`（配布物は `pythonw.exe` の隣）。
-- 1 段目＝`markdown` で HTML にして一時フォルダへ一式書き出し、入口の HTML を `opener` で開く
-  （既定のブラウザ）。2 段目＝`markdown` が無い・描けないときは `.md` を `opener` で開く
-  （OS の既定のアプリ）。旧画面の 3 段目（窓の中の素の字）は器が無いので持たない。
+- 1 段目＝`markdown` で HTML にした一式（`DocSite`）を**画面の口**（`127.0.0.1` の `/docs/…`）から配り、
+  アプリと同じ Edge のアプリモードの別窓で開く（I-269＝経営者「アプリと同じ見た目の別窓」）。
+  一時フォルダへは書かない。2 段目＝`markdown` が無い・描けないときは `.md` のパスを返す
+  （呼び出し側が OS の既定のアプリへ渡す）。旧画面の 3 段目（窓の中の素の字）は器が無いので持たない。
 - 文書が無ければ `FileError`（`dlg_readme_missing`）。
 
 配布物の木には、マニュアル日英から辿れる `.md` と絵を `buildtools/build_link.py` の `doc_files`
@@ -17,6 +18,7 @@ webui/docs.py
 
 from __future__ import annotations
 
+import html
 import os
 import re
 from pathlib import Path
@@ -25,6 +27,7 @@ from typing import Callable
 from core import config
 from core import i18n
 from core import runtime_env
+from core import version
 from webui.files import FileError
 
 #: ドキュメントビューアが埋め込める画像（同梱物に置いてよい形式だけ）。
@@ -129,17 +132,19 @@ def linked_local_docs(html_body: str, base_dir: str, doc_dir: str) -> list[str]:
 
 
 def rewrite_local_links(html_body: str, base_dir: str, doc_dir: str,
-                        doc_urls: dict) -> str:
+                        doc_urls: dict,
+                        file_url: "Callable[[str], str] | None" = None) -> str:
     """`<a href>` のローカル参照を**開ける行き先**へ書き換える。
 
-    **なぜ必要か**: Tier 1 の表示は一時ディレクトリへ書き出すので、相対リンクは
-    そこから解決される＝**同梱文書へのリンクも `../LICENSE` も必ず開けない**
+    **なぜ必要か**: 描いた頁は元の `.md` と別の場所（画面の口の `/docs/`）から配るので、
+    相対リンクはそこから解決される＝**同梱文書へのリンクも `../LICENSE` も素のままでは開けない**
     （画像は `inline_local_images` で畳んでいたが、`<a href>` は素通しだった＝
     2026-08-13 のユーザー報告）。
 
     行き先の決め方は 3 つだけ:
-      1. **一緒に書き出した `.md`** → その一時 HTML（`doc_urls`＝絶対パス→URL）
-      2. **同梱物の中に実在するそれ以外のファイル** → `file://` の絶対 URI（OS へ）
+      1. **一緒に描いた `.md`** → その頁（`doc_urls`＝絶対パス→URL）
+      2. **同梱物の中に実在するそれ以外のファイル** → `file_url(絶対パス)`（画面の口で字のまま
+         配る行き先＝I-269。http の窓からは `file://` を開けない）。省けば `file://` の絶対 URI
       3. **それ以外**（同梱物の外・実在しない） → **リンクを外して字だけ残す**
 
     ⚠️ **3 が「開けないリンクを見せない」ための本体**＝配布物には開発者向け文書や
@@ -158,7 +163,8 @@ def rewrite_local_links(html_body: str, base_dir: str, doc_dir: str,
         if url is not None:
             return f'<a{before}href="{url}{frag}"{after}>{text}</a>'
         if is_bundled(target, base_dir) and os.path.isfile(target):
-            return f'<a{before}href="{Path(target).as_uri()}"{after}>{text}</a>'
+            url = file_url(target) if file_url is not None else Path(target).as_uri()
+            return f'<a{before}href="{url}"{after}>{text}</a>'
         return text                            # 開けない＝リンクを外す
 
     return _ANCHOR_RE.sub(_replace, html_body)
@@ -182,25 +188,60 @@ _DOC_STYLE = (
 )
 
 
+_H1_RE = re.compile(r"<h1\b[^>]*>(.*?)</h1>", re.DOTALL)
+
+
 def _doc_page(body: str, lang: str) -> str:
+    # 窓の題＝最初の見出し（別窓の題がアドレスにならない・I-269）
+    m = _H1_RE.search(body)
+    title = html.unescape(re.sub(r"<[^>]+>", "", m.group(1))).strip() if m else ""
+    title = html.escape(title or version.APP_NAME)
     return (f'<!DOCTYPE html><html lang="{lang}">'
-            f'<head><meta charset="UTF-8"><style>{_DOC_STYLE}</style></head>'
+            f'<head><meta charset="UTF-8"><title>{title}</title><style>{_DOC_STYLE}</style></head>'
             f'<body>{body}</body></html>')
 
 
-def _out_name(src: str, base_dir: str) -> str:
-    """同梱物の中での位置から、一時ディレクトリでのファイル名を決める（衝突しない）。"""
+def _out_name(src: str, base_dir: str, suffix: str = ".html") -> str:
+    """同梱物の中での位置から、配るときの名前を決める（衝突しない・英数と `_.-` だけ）。"""
     rel = os.path.relpath(src, os.path.abspath(base_dir))
-    return re.sub(r"[^0-9A-Za-z_.-]", "_", rel)[:-3] + ".html"
+    name = re.sub(r"[^0-9A-Za-z_.-]", "_", rel)
+    return name[:-3] + suffix if suffix else name
 
 
-def render_doc_site(entry_path: str, base_dir: str, out_dir: str,
-                    to_html, lang: str = "ja") -> str:
-    """開く文書と**そこから辿れる同梱文書の一式**を書き出し、入口の HTML を返す。
+#: 文書が指す同梱物のファイル（`LICENSE` など）を配るときの前置き（I-269）。
+FILES_PREFIX = "files/"
 
-    **1 本だけ書き出すと、文書間のリンクは必ず死ぬ**（一時ディレクトリには相手が
-    いない）。⇒ 辿れる `.md` を推移的に集めて同じ体裁で書き出し、リンクは互いの
-    出力先へ向け直す＝**アプリで開いても GitHub で読むのと同じように行き来できる**。
+
+class DocSite:
+    """画面の口（`/docs/<名前>`）で配る文書の一式（I-269）。
+
+    `pages`＝名前→描いた HTML・`files`＝名前→同梱物の絶対パス（文書のリンクが指すものだけ）。
+    配るのはこの 2 つに載った名前だけ＝パスを外から組み立てさせない。
+    """
+
+    def __init__(self, entry: str, pages: "dict[str, str]", files: "dict[str, str]") -> None:
+        self.entry = entry
+        self.pages = pages
+        self.files = files
+
+    def get(self, name: str) -> "tuple[bytes, str] | None":
+        """`(本文, Content-Type)`。知らない名前・消えたファイルは None。"""
+        if name in self.pages:
+            return self.pages[name].encode("utf-8"), "text/html; charset=utf-8"
+        path = self.files.get(name)
+        if path is None or not os.path.isfile(path):
+            return None
+        with open(path, "rb") as f:
+            # 字のまま見せる（`.py`・`LICENSE`・`requirements.txt`＝どれも字）
+            return f.read(), "text/plain; charset=utf-8"
+
+
+def build_doc_site(entry_path: str, base_dir: str, to_html, lang: str = "ja") -> DocSite:
+    """開く文書と**そこから辿れる同梱文書の一式**を描く。
+
+    **1 本だけ描くと、文書間のリンクは必ず死ぬ**（配る口に相手がいない）。⇒ 辿れる `.md` を
+    推移的に集めて同じ体裁で描き、リンクは互いの名前へ向け直す＝**アプリで開いても GitHub で
+    読むのと同じように行き来できる**。文書が指すそれ以外の同梱ファイルは `files/…` で配る。
 
     `to_html` は Markdown → HTML の変換（呼び出し側が注入する＝この関数は
     `markdown` ライブラリに依存しない＝テストから素の文字列で回せる）。
@@ -218,13 +259,19 @@ def render_doc_site(entry_path: str, base_dir: str, out_dir: str,
         bodies[src] = inline_local_images(body, base, os.path.dirname(src))
         pending.extend(linked_local_docs(bodies[src], base, os.path.dirname(src)))
 
+    files: dict[str, str] = {}
+
+    def file_url(path: str) -> str:
+        name = FILES_PREFIX + _out_name(path, base, "")
+        files[name] = path
+        return name
+
     # **名前を全部決めてから**書き換える（相互リンクが処理順に依存しないように）。
     names = {src: _out_name(src, base) for src in bodies}
-    for src, body in bodies.items():
-        body = rewrite_local_links(body, base, os.path.dirname(src), names)
-        with open(os.path.join(out_dir, names[src]), "w", encoding="utf-8") as f:
-            f.write(_doc_page(body, lang))
-    return os.path.join(out_dir, names[os.path.abspath(entry_path)])
+    pages = {names[src]: _doc_page(rewrite_local_links(body, base, os.path.dirname(src),
+                                                       names, file_url), lang)
+             for src, body in bodies.items()}
+    return DocSite(names[os.path.abspath(entry_path)], pages, files)
 
 
 def _slugify(value: str, sep: str) -> str:
@@ -260,26 +307,19 @@ def _markdown_to_html() -> "Callable[[str], str]":
     return to_html
 
 
-def open_docs(opener: "Callable[[str], None]", *, base_dir: "str | None" = None,
-              packaged: "bool | None" = None,
-              to_html: "Callable[[str], str] | None" = None) -> str:
-    """説明書を開く。開いたもの（入口の HTML か `.md`）のパスを返す。"""
+def load_docs(*, base_dir: "str | None" = None, packaged: "bool | None" = None,
+              to_html: "Callable[[str], str] | None" = None) -> "DocSite | str":
+    """説明書の一式（`DocSite`）。`markdown` が無い・描けないときは `.md` のパスを返す
+    （呼び出し側が OS の既定のアプリで開く＝2 段目）。"""
     base = base_dir or config.app_base_dir()
     path = doc_path(base, packaged)
     if not os.path.isfile(path):
         raise FileError(i18n.t("dlg_readme_missing"))
     try:
         convert = to_html or _markdown_to_html()
-        import atexit
-        import shutil
-        import tempfile
-        out_dir = tempfile.mkdtemp(prefix="radiosim_doc_")
-        atexit.register(lambda d=out_dir: shutil.rmtree(d, ignore_errors=True))
-        entry = render_doc_site(path, base, out_dir, convert, i18n.t("html_lang"))
+        return build_doc_site(path, base, convert, i18n.t("html_lang"))
     except ImportError:
-        entry = path
+        return path
     except Exception as ex:                                  # 描けない＝素の .md へ落とす
         config.logger.warning("README markdown render failed: %s", ex)
-        entry = path
-    opener(entry)
-    return entry
+        return path

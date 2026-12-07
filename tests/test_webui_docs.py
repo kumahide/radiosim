@@ -83,6 +83,10 @@ def test_the_manual_viewer_rewrites_links_to_places_that_can_be_opened(tmp_path)
 
     assert 'href="docs_manual.html#使い方"' in out
     assert 'href="file:///' in out and "LICENSE" in out
+    # 画面の口で配るとき（I-269）＝同梱ファイルは `file_url` の行き先（http の窓は file:// を開けない）
+    served = docs.rewrite_local_links(body, str(base), str(base / "docs"), names,
+                                      lambda path: "files/" + Path(path).name)
+    assert 'href="files/LICENSE"' in served and "file:///" not in served
     assert "outside.md" not in out and "missing.md" not in out, "開けないリンクが残っている"
     assert "O" in out and "X" in out, "リンクを外すときに字まで消している"
     assert 'href="https://example.com"' in out and 'href="#概要"' in out
@@ -92,32 +96,33 @@ def _to_html(text):                         # markdown ライブラリを使わ�
     return re.sub(r"\[([^\]]*)\]\(([^)]+)\)", r'<a href="\2">\1</a>', text)
 
 
-def test_the_manual_viewer_writes_every_document_it_can_reach(tmp_path):
-    """辿れる文書が**一式**書き出され、相互リンク（A ⇄ B）で止まり、両方向で開けること。"""
+def test_the_manual_viewer_builds_every_document_it_can_reach(tmp_path):
+    """辿れる文書が**一式**描かれ、相互リンク（A ⇄ B）で止まり、両方向で開けること。
+    文書が指す同梱ファイルは `files/…` で配り、それ以外の名前は配らない（I-269）。"""
     base = tmp_path / "bundle"
     (base / "docs").mkdir(parents=True)
-    (base / "docs" / "a.md").write_text("[to b](b.md)", encoding="utf-8")
+    (base / "docs" / "a.md").write_text("[to b](b.md) [lic](../LICENSE)", encoding="utf-8")
     (base / "docs" / "b.md").write_text("[to a](a.md)", encoding="utf-8")
-    out = tmp_path / "out"
-    out.mkdir()
-    entry = docs.render_doc_site(str(base / "docs" / "a.md"), str(base), str(out), _to_html, "ja")
-    written = sorted(p.name for p in out.iterdir())
-    assert len(written) == 2, f"辿れる文書が一式そろっていない: {written}"
-    for name in written:
-        href = re.search(r'href="([^"]+)"', (out / name).read_text(encoding="utf-8"))
-        assert href and (out / href.group(1)).exists()
-    assert Path(entry).name in written
+    (base / "LICENSE").write_text("MIT", encoding="utf-8")
+    (base / "secret.txt").write_text("x", encoding="utf-8")      # 文書が指さない同梱物
+    site = docs.build_doc_site(str(base / "docs" / "a.md"), str(base), _to_html, "ja")
+    assert sorted(site.pages) == ["docs_a.html", "docs_b.html"] and site.entry == "docs_a.html"
+    for html in site.pages.values():
+        for href in re.findall(r'href="([^"]+)"', html):
+            assert site.get(href) is not None, f"開けないリンク: {href}"
+    assert site.get("files/LICENSE") == (b"MIT", "text/plain; charset=utf-8")
+    assert site.get("files/secret.txt") is None and site.get("../LICENSE") is None
 
 
-def test_the_document_page_declares_a_light_color_scheme(tmp_path):
-    """白地の文書は `color-scheme: light` を宣言する（B-396）＝ロゴの SVG が OS の暗色で「Link」を白にしない。"""
+def test_the_document_page_declares_a_light_color_scheme_and_a_title(tmp_path):
+    """白地の文書は `color-scheme: light` を宣言する（B-396）＝ロゴの SVG が OS の暗色で「Link」を白にしない。
+    窓の題は最初の見出し（別窓の題がアドレスにならない・I-269）。"""
     base = tmp_path / "bundle"
     (base / "docs").mkdir(parents=True)
-    (base / "docs" / "a.md").write_text("x", encoding="utf-8")
-    out = tmp_path / "out"
-    out.mkdir()
-    entry = docs.render_doc_site(str(base / "docs" / "a.md"), str(base), str(out), _to_html, "ja")
-    assert ":root{color-scheme:light}" in Path(entry).read_text(encoding="utf-8")
+    (base / "docs" / "a.md").write_text("<h1>説明 &amp; <em>書</em></h1>", encoding="utf-8")
+    site = docs.build_doc_site(str(base / "docs" / "a.md"), str(base), _to_html, "ja")
+    page = site.pages[site.entry]
+    assert ":root{color-scheme:light}" in page and "<title>説明 &amp; 書</title>" in page
 
 
 @pytest.mark.parametrize("packaged,key", [(True, "readme_binary_filename"),
@@ -127,11 +132,8 @@ def test_the_document_follows_the_distribution(tmp_path, packaged, key):
     target = tmp_path / i18n.t(key)
     target.parent.mkdir(parents=True)
     target.write_text("[x](https://example.com)", encoding="utf-8")
-    opened = []
-    entry = docs.open_docs(opened.append, base_dir=str(tmp_path), packaged=packaged,
-                           to_html=_to_html)
-    assert opened == [entry] and entry.endswith(".html")
-    assert 'href="https://example.com"' in Path(entry).read_text(encoding="utf-8")
+    site = docs.load_docs(base_dir=str(tmp_path), packaged=packaged, to_html=_to_html)
+    assert 'href="https://example.com"' in site.pages[site.entry]
 
 
 def test_without_markdown_the_plain_file_opens(tmp_path, monkeypatch):
@@ -143,24 +145,20 @@ def test_without_markdown_the_plain_file_opens(tmp_path, monkeypatch):
     def missing():
         raise ImportError("markdown")
     monkeypatch.setattr(docs, "_markdown_to_html", missing)
-    opened = []
-    docs.open_docs(opened.append, base_dir=str(tmp_path), packaged=False)
-    assert opened == [str(target)]
+    assert docs.load_docs(base_dir=str(tmp_path), packaged=False) == str(target)
 
 
 def test_a_missing_document_says_so(tmp_path):
     from core import i18n
-    opened = []
     with pytest.raises(FileError, match=re.escape(i18n.t("dlg_readme_missing"))):
-        docs.open_docs(opened.append, base_dir=str(tmp_path), packaged=True)
-    assert opened == []
+        docs.load_docs(base_dir=str(tmp_path), packaged=True)
 
 
-def test_the_real_markdown_renders_the_repository_document(tmp_path, monkeypatch):
-    """本物の `markdown` で開発者向け文書が描ける（拡張の指定が今の版で通る）。"""
+def test_the_real_markdown_renders_the_repository_document():
+    """本物の `markdown` で開発者向け文書が描ける（拡張の指定が今の版で通る）。
+    文書の中の同梱ファイルへのリンク（`LICENSE` など）は全部配れる（I-269）。"""
     pytest.importorskip("markdown")
-    import tempfile
-    monkeypatch.setattr(tempfile, "mkdtemp", lambda prefix="": str(tmp_path))
-    opened = []
-    entry = docs.open_docs(opened.append, base_dir=str(ROOT), packaged=False)
-    assert entry.endswith(".html") and "<h1" in Path(entry).read_text(encoding="utf-8")
+    site = docs.load_docs(base_dir=str(ROOT), packaged=False)
+    assert "<h1" in site.pages[site.entry]
+    assert site.files and all(site.get(name) for name in site.files)
+    assert not any("file:///" in page for page in site.pages.values())

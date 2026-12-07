@@ -34,7 +34,7 @@ webui/server.py
     POST /api/cache/progress     … 進み具合（終わった 1 文は 1 度だけ）
     POST /api/cache/cancel       … 取得を取り消す
     POST /api/cache/delete_area  … 見えている範囲の取得済みを消す（取得の最中は 409）
-    POST /api/help/docs          … 説明書を開く（`webui/docs.py`・無ければ 422＋画面の 1 文）
+    POST /api/help/docs          … 説明書を開く（`webui/docs.py`・無ければ 422＋画面の 1 文）＝別窓で `/docs/…` を開く
     POST /api/help/check_updates … 更新の確認 `{"message"}`（答えを得られなければ 422）
     POST /api/help/diagnostics   … 診断パッケージの小区画の中身（字・項目・結果の一覧・名前）
     POST /api/help/diagnostics/zip … `{"facts": [..], "results": [..]}` → `{"zip"（base64）}`
@@ -48,6 +48,7 @@ webui/server.py
     POST /api/image/map          … 今の版の地図の PNG `{"png"（base64）, "name"}`（帳票と同じ絵＝
                                    判定が出る前は 409・背景が取れなければ 503＋画面の 1 文）
     GET  /tile/<src>/<z>/<x>/<y>.png … `dem.basemap_tile_png`
+    GET  /docs/<名前>            … 最後に開いた説明書の一式（`docs.DocSite`・I-269）
     POST /api/bye?t=<鍵>          … 窓を閉じた。2 秒のうちに次のページが来なければ終わる
 """
 
@@ -406,10 +407,16 @@ class WebServer:
                  map_png: "Callable[[list, str, str], bytes | None]" = exports.map_png,
                  listener: "Listener | None" = None,
                  app_cfg: "dict[str, str] | None" = None,
-                 opener: "Callable[[str], None] | None" = None) -> None:
+                 opener: "Callable[[str], None] | None" = None,
+                 doc_window: "Callable[[str], object] | None" = None) -> None:
         self.worker = worker
         #: フォルダや文書を開く（訳のひな形・説明書）＝試験は偽物を渡す
         self.opener: "Callable[[str], None]" = opener or getattr(os, "startfile", lambda p: None)
+        #: 文書を Edge のアプリモードの別窓で開く（I-269・`webui/__main__.py` が渡す）。
+        #: 無い・起こせない（OSError）ときは `opener`（既定のブラウザ）へ URL を渡す
+        self.doc_window = doc_window
+        #: 最後に開いた文書の一式（`/docs/…` で配る）
+        self.doc_site: "docs_mod.DocSite | None" = None
         #: アプリの設定（`config.load_config()` の写し）＝「設定」の枠が書き換えて保存する
         self.app_cfg: dict[str, str] = app_cfg if app_cfg is not None else {}
         self._settings_lock = threading.Lock()
@@ -520,6 +527,23 @@ class WebServer:
             return 200, body
 
 
+    def open_docs(self) -> None:
+        """説明書を開く（I-269）＝描いた一式を `/docs/…` で配り、アプリと同じ見た目の別窓で開く。
+        `markdown` が無い・描けないときは `.md` を OS の既定のアプリで開く。"""
+        got = docs_mod.load_docs()
+        if isinstance(got, str):
+            self.opener(got)
+            return
+        self.doc_site = got
+        url = f"http://127.0.0.1:{self.port}/docs/{got.entry}"
+        if self.doc_window is not None:
+            try:
+                self.doc_window(url)
+                return
+            except OSError as e:                         # Edge を起こせない＝既定のブラウザへ
+                logger.warning("webui: 文書の窓を起こせない: %s", e)
+        self.opener(url)
+
     def file_action(self, path: str, body: "dict[str, Any]") -> "tuple[int, dict[str, Any]]":
         """「設定」の枠の「ファイル」の口（I-257 の C）。失敗は 422＋画面の 1 文 `message`。"""
         text = body.get("text")
@@ -553,7 +577,7 @@ class WebServer:
             if path in _CACHE_PATHS:
                 return 200, _CACHE_PATHS[path](self, body)
             if path == "/api/help/docs":
-                docs_mod.open_docs(self.opener)
+                self.open_docs()
                 return 200, {"message": ""}
             if path == "/api/help/check_updates":
                 with self._settings_lock:
@@ -664,6 +688,11 @@ def _make_handler(app: WebServer) -> type:
                 return self._serve_tile(m)
             if parts.path.startswith("/api/"):
                 return self._deny()
+            if parts.path.startswith("/docs/"):          # 説明書の一式（I-269）＝載った名前だけ
+                got = app.doc_site.get(parts.path[len("/docs/"):]) if app.doc_site else None
+                if got is None:
+                    return self._send(404, b"not found", "text/plain; charset=utf-8")
+                return self._send(200, *got)
             full = resolve_static(parts.path)
             if full is None:
                 return self._send(404, b"not found", "text/plain; charset=utf-8")

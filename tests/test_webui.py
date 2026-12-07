@@ -1164,7 +1164,47 @@ def test_the_manual_is_opened_and_a_missing_one_says_so(web, monkeypatch, tmp_pa
     doc.write_text("# RadioSim\n", encoding="utf-8")
     status, _ = _request(web, "POST", "/api/help/docs", token=web.token, body={})
     assert status == 200 and len(web.opened) == 1
-    assert web.opened[0].endswith((".html", ".md"))
+    if web.opened[0].endswith(".md"):                    # `markdown` が無い環境＝OS の既定のアプリへ
+        return
+    # 描いた一式は画面の口から配る（I-269）＝窓の口が無ければ既定のブラウザへ URL を渡す
+    prefix = f"http://127.0.0.1:{web.port}/docs/"
+    assert web.opened[0].startswith(prefix)
+    status, raw = _request(web, "GET", web.opened[0][len(f"http://127.0.0.1:{web.port}"):])
+    assert status == 200 and b"<h1" in raw
+    assert _request(web, "GET", "/docs/../index.html")[0] == 404
+    assert _request(web, "GET", "/docs/nothing.html")[0] == 404
+    # 別の Host から読まない（ほかの静的ファイルと同じ）
+    assert _request(web, "GET", web.opened[0][len(prefix) - 6:], host="evil.example")[0] == 403
+
+
+def test_the_manual_opens_in_an_app_window_and_falls_back_to_the_browser(web, monkeypatch, tmp_path):
+    """文書はアプリと同じ見た目の別窓（I-269）。Edge を起こせなければ既定のブラウザへ。"""
+    from core import config as cfg_mod
+    from core import i18n
+    monkeypatch.setattr(cfg_mod, "app_base_dir", lambda: str(tmp_path))
+    doc = tmp_path / i18n.t("readme_filename")
+    doc.parent.mkdir(parents=True, exist_ok=True)
+    doc.write_text("# RadioSim\n", encoding="utf-8")
+    from webui import docs as docs_mod
+    monkeypatch.setattr(docs_mod, "_markdown_to_html", lambda: (lambda text: "<h1>RadioSim</h1>"))
+    windows = []
+    web.doc_window = windows.append
+    assert _request(web, "POST", "/api/help/docs", token=web.token, body={})[0] == 200
+    assert len(windows) == 1 and windows[0].startswith(f"http://127.0.0.1:{web.port}/docs/")
+    assert web.opened == []
+
+    def broken(url):
+        raise OSError("no edge")
+    web.doc_window = broken
+    assert _request(web, "POST", "/api/help/docs", token=web.token, body={})[0] == 200
+    assert web.opened == windows
+
+
+def test_the_app_window_and_the_document_window_differ_only_in_size():
+    from webui import edge
+    app = edge.edge_command("msedge.exe", "http://x/", "p")
+    doc = edge.edge_command("msedge.exe", "http://x/", "p", maximized=False)
+    assert "--start-maximized" in app and doc == [a for a in app if a != "--start-maximized"]
 
 
 def test_checking_for_updates_answers_in_one_sentence(web, monkeypatch):

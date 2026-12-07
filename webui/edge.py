@@ -48,12 +48,12 @@ def find_edge() -> "str | None":
     return None
 
 
-def edge_command(edge: str, url: str, profile_dir: str) -> "list[str]":
+def edge_command(edge: str, url: str, profile_dir: str, maximized: bool = True) -> "list[str]":
+    """`maximized=False`＝文書の別窓（I-269＝アプリの窓と横に並べて読む）。"""
     return [
         edge, f"--app={url}", f"--user-data-dir={profile_dir}",
         "--no-first-run", "--no-default-browser-check", "--disable-sync",
-        "--start-maximized",
-    ]
+    ] + (["--start-maximized"] if maximized else [])
 
 
 class Listener:
@@ -83,10 +83,14 @@ class Window:
         self.started = time.monotonic()
 
 
-def open_window(edge: str, url: str, profile_dir: str) -> Window:
-    """窓を起こすだけ（待たない）＝サーバーが応え始める前に起こしてよい（接続は待ち行列で待つ）。"""
+def open_window(edge: str, url: str, profile_dir: str, maximized: bool = True) -> Window:
+    """窓を起こすだけ（待たない）＝サーバーが応え始める前に起こしてよい（接続は待ち行列で待つ）。
+
+    文書の別窓（`maximized=False`・I-269）も同じ口＝同じプロファイルなので、アプリの窓の Edge へ
+    渡されて別のアプリの窓になる（親はすぐ終わる＝待たない）。
+    """
     os.makedirs(profile_dir, exist_ok=True)
-    return Window(subprocess.Popen(edge_command(edge, url, profile_dir)))
+    return Window(subprocess.Popen(edge_command(edge, url, profile_dir, maximized)))
 
 
 def wait_window(win: Window, closed: threading.Event) -> None:
