@@ -439,6 +439,7 @@ The radio and environment fields are shared by all three workspaces (the left co
 
 - **+ Add Row**: adds an empty row at the end
 - **× Delete**: deletes the selected row (the last row if none is selected)
+- **Examine in Scenario**: copies the TX point, RX point and antenna heights of the selected row to the Scenario base row and moves to Scenario (it cannot be pressed with no row selected). Frequency, gains, feeder loss and environment class entered only in that row do not go into the base, which keeps the common settings; when the row has them, one sentence above the table says so
 - **Import CSV**: reads a CSV and replaces the table with it. A mistake in the header is shown as one sentence above the table
 
 ⚠️ **A mistake in a row makes only that row ERROR**; the other rows are still computed. The one-sentence reason is carried on the row and appears where the profile is when you select it.

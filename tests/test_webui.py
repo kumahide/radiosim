@@ -629,6 +629,29 @@ def test_the_map_places_points_on_every_workspace():
     assert handled == set(sheets.WORKSPACES)
 
 
+def test_a_batch_row_goes_to_the_scenario_base_with_its_ends_and_heights_only():
+    # 複数経路の選んだ行を条件探索で調べる（I-270・経営者「端点と高さだけ渡す」）＝写すのはベース行の
+    # 鍵（`sheets.ENDPOINT_KEYS`）だけ。行だけの上書きは全部名前があり、知らせの 1 文に差す
+    import re
+
+    from core.batch_csv_schema import CSV_COLUMNS
+    from webui import sheets
+    lab = webserver.labels()
+    assert "{name}" in lab["to_scenario_done"] and "{rest}" in lab["to_scenario_done"]
+    assert "{cols}" in lab["to_scenario_rest"]
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    found = re.search(r"function rowToScenario\(at\) \{(.*?)\n\}", js, flags=re.S)
+    assert found, "rowToScenario が見つからない"
+    body = found.group(1)
+    assert "spec.base_ends.forEach" in body and "sendWorkspace(\"scenario\")" in body
+    overrides = re.search(r"const ROW_OVERRIDES = \[(.*?)\];", js).group(1)
+    keys = re.findall(r'"(\w+)"', overrides)
+    assert set(keys) == set(webserver.sheet_spec()["row_overrides"]) and set(keys) <= set(CSV_COLUMNS)
+    assert not set(keys) & set(sheets.ENDPOINT_KEYS)
+    # 選んだ行が無ければ押せない（末尾の行へ落とさない）
+    assert "targetButton(labels.to_scenario, () => (selected !== null" in js
+
+
 def test_the_script_finds_the_input_not_its_label():
     # 左の列は `label` と中の欄の両方に同じ `data-key` がある＝`[data-key=…]` だけで探すと先に `label` が
     # 当たり、ドラッグ中の座標や地図から置いた座標が見える欄へ入らない（2026-11-10 の地図の不具合）

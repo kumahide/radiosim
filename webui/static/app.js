@@ -834,22 +834,25 @@ function button(text, onClick, disabled) {
   return b;
 }
 
-// 削除のボタンは消す対象を名乗る（B-389）＝`target()` が `{at, name}` か null（消せる物が無い＝押せない）。
-// 選び直し・地点の欄へ入る・欄を打つたびに `refreshDelete()` で名乗り直す
-let refreshDelete = () => {};
-function deleteButton(label, target, remove) {
+// 対象を名乗るボタン（B-389）＝`target()` が `{at, name}` か null（対象が無い＝押せない）。削除と
+// 「条件探索で調べる」（I-270）。選び直し・地点の欄へ入る・欄を打つたびに `refreshDelete()` で名乗り直す
+let targetButtons = [];
+const refreshDelete = () => targetButtons.forEach((f) => f());
+function targetButton(label, target, act) {
   const b = button(label, () => {
     const t = target();
-    if (t) remove(t.at);
+    if (t) act(t.at);
   });
-  refreshDelete = () => {
+  const refresh = () => {
     const t = target();
     b.textContent = t ? fmt(labels.del_target || "{label} ({name})", { label: label || "", name: t.name }) : label || "";
     b.disabled = !t;
   };
-  refreshDelete();
+  targetButtons.push(refresh);
+  refresh();
   return b;
 }
+const deleteButton = targetButton;
 
 // 共通設定を引き継ぐ欄＝空欄の薄字は共通設定の今の値（`showInherited` が追う・I-259）
 function inheritInput(obj, key, inputKey) {
@@ -1027,6 +1030,7 @@ function buildTabs() {
   spec.workspaces.forEach((w) => {
     const b = button(w.label, () => {
       if (w.key === workspace) return;
+      wsNote = null;                       // 人が面を替えたら、前の面へ移したときの知らせは消す
       setWorkspace(w.key);
       sendWorkspace(w.key);                // 送り終えるまでポーリングの古い面で戻さない
     });
@@ -1035,6 +1039,10 @@ function buildTabs() {
     nav.append(b);
   });
 }
+
+// 面を移したときの知らせ（I-270）＝`{ws, text}`。ポーリングの返事の行き違いで面が一度戻っても、
+// その面へ戻ったときにまた出す（人がタブで面を替えるまで持つ）
+let wsNote = null;
 
 function setWorkspace(key) {
   const changed = key !== workspace;
@@ -1050,7 +1058,7 @@ function setWorkspace(key) {
   profileFor = null;
   hoverFrac = null;
   if (key !== sheetItemsWs) sheetItems = [];
-  document.getElementById("sheet-note").textContent = "";
+  document.getElementById("sheet-note").textContent = wsNote && wsNote.ws === key ? wsNote.text : "";
   renderSheet();
   drawSheetLines();
   drawProfile();
@@ -1063,7 +1071,7 @@ function renderSheet() {
   const body = document.getElementById("sheet-body");
   tools.replaceChildren();
   body.replaceChildren();
-  refreshDelete = () => {};
+  targetButtons = [];
   if (!spec || !sheets) return;
   if (workspace === "batch") renderBatch(tools, body);
   else if (workspace === "scenario") renderScenario(tools, body);
@@ -1079,6 +1087,37 @@ function renderSheet() {
 // 複数経路の空欄が共通設定を引き継ぐ列（`batch._parse_csv_row` の `_opt_float`＝空なら共通設定）
 const BATCH_INHERIT = ["freq", "gain_tx", "gain_rx"];
 
+// 行の名前＝ID か、空なら行の番号（削除・条件探索のボタンが名乗る）
+const batchRowName = (rows, at) => String(rows[at].id || "").trim() || String(at + 1);
+
+// 行だけが持てる上書き（`core.batch_csv_schema` の任意列のうち計算の値を替えるもの）
+const ROW_OVERRIDES = ["freq", "gain_tx", "gain_rx", "feeder_loss_db", "env_class"];
+
+// 選んだ行を条件探索で調べる（I-270・経営者「端点と高さだけ渡す」）＝行の送信点・受信点・空中線高を
+// 条件探索のベース（入力の集合の `start`・`end`・`h_tx`・`h_rx`）へ写し、面を条件探索へ移す。
+// 行だけの上書きはベースに入れない（ベースは共通設定＝ほかの面の計算を変えない）＝あれば 1 文で知らせる。
+// 空の欄は写さない（ベースの今の値を残す）
+function rowToScenario(at) {
+  const row = sheets.batch[at];
+  const changes = {};
+  spec.base_ends.forEach((c) => {
+    const v = String(row[c.key] || "").trim();
+    if (v) changes[c.key] = v;
+  });
+  const rest = ROW_OVERRIDES.filter((k) => String(row[k] || "").trim())
+    .map((k) => (spec.row_overrides || {})[k] || k);
+  const name = batchRowName(sheets.batch, at);
+  Object.assign(pending, changes);
+  showInputs(Object.assign({}, current, changes));   // 返事を待たずにベース行へ（`placeEnd` と同じ）
+  if (timer) clearTimeout(timer);
+  flush();
+  const sep = labels.list_sep || ", ";
+  const restText = rest.length ? fmt(labels.to_scenario_rest || "", { cols: rest.join(sep) }) : "";
+  wsNote = { ws: "scenario", text: fmt(labels.to_scenario_done || "", { name, rest: restText }).trim() };
+  setWorkspace("scenario");
+  sendWorkspace("scenario");
+}
+
 // 複数経路＝行の追加・削除（選んだ行・無ければ末尾）・CSV の読み込み
 function renderBatch(tools, body) {
   const rows = sheets.batch;
@@ -1091,13 +1130,17 @@ function renderBatch(tools, body) {
     deleteButton(labels.del_row, () => {
       if (!rows.length) return null;
       const at = selected !== null && selected < rows.length ? selected : rows.length - 1;
-      return { at, name: String(rows[at].id || "").trim() || String(at + 1) };
+      return { at, name: batchRowName(rows, at) };
     }, (at) => {
       rows.splice(at, 1);
       selected = null;
       renderSheet();
       markDirty(0);
     }),
+    el("span", { className: "sep" }),
+    // 選んだ行だけ（選んでいなければ押せない＝末尾の行へは落とさない）
+    targetButton(labels.to_scenario, () => (selected !== null && selected < rows.length
+      ? { at: selected, name: batchRowName(rows, selected) } : null), rowToScenario),
     el("span", { className: "sep" }),
     button(labels.import_csv, () => document.getElementById("csv-file").click()),
   );

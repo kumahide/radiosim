@@ -762,6 +762,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_map_new_row":    "Add a row with TX here",
         "webui_map_point_limit": "Up to {n} points. Remove a relay before adding one from the map.",
         "webui_del_target":     "{label} ({name})",
+        "webui_to_scenario":    "Examine in Scenario",
+        "webui_to_scenario_done": "Copied the TX point, RX point and antenna heights of {name} to the Scenario base. {rest}",
+        "webui_to_scenario_rest": "Its own {cols} are not in the base; the base keeps the common settings.",
+        "webui_feeder_loss":    "Feeder Loss",
+        "webui_list_sep":       ", ",
         # 長い処理の終わりの知らせ（I-236）＝裏にいるときだけ
         "webui_notify_done":    "Notify When a Long Task Finishes",
         "webui_title_done":     "✓ Done",
@@ -1498,6 +1503,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_map_new_row":    "ここを TX に行を追加",
         "webui_map_point_limit": "地点は {n} 個までです。地図から足す前に、中継点を削除してください。",
         "webui_del_target":     "{label}（{name}）",
+        "webui_to_scenario":    "条件探索で調べる",
+        "webui_to_scenario_done": "{name} の送信点・受信点・空中線高を条件探索のベースへ写しました。{rest}",
+        "webui_to_scenario_rest": "この行だけの{cols}はベースに入らず、共通設定のままです。",
+        "webui_feeder_loss":    "給電線損",
+        "webui_list_sep":       "・",
         # 長い処理の終わりの知らせ（I-236）＝裏にいるときだけ
         "webui_notify_done":    "長い処理が終わったら通知する",
         "webui_title_done":     "✓ 完了",

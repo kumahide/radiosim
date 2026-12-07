@@ -610,6 +610,7 @@ The radio and environment fields are one set shared by all three workspaces (the
 
 - **+ Add Row**: adds a blank row at the end (its ID follows the numeric IDs already present)
 - **× Delete**: deletes the selected row (the last one if none is selected)
+- **Examine in Scenario** (`rowToScenario`): sends only `start`, `end`, `h_tx` and `h_rx` of the selected row (`spec.base_ends`) to the input set (like the base row, from `pending` through `flush`) and moves to Scenario. Empty cells are not copied. The row's own overrides (`ROW_OVERRIDES`: `freq`, `gain_tx`, `gain_rx`, `feeder_loss_db`, `env_class`) do not go into the base; when present, `webui_to_scenario_rest` is shown in `#sheet-note`. The note is tied to the workspace with `wsNote`, so a poll answer that briefly switches back does not erase it. The button is the same `targetButton` as Delete (names its target, cannot be pressed with no row selected)
 - **Import CSV**: reads a CSV and replaces the table (`/api/batch_csv`). A header error is shown in one sentence above the table
 
 ⚠️ **An error in a row makes only that row ERROR**; the other rows are computed (`sheets.batch_plan`). The one-sentence error is kept on the row, and selecting the row shows it where the profile goes.

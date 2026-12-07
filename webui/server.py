@@ -278,6 +278,11 @@ def labels() -> "dict[str, str]":
         "add_row": i18n.t("btn_add_row"),
         "del_row": i18n.t("menu_del"),
         "del_target": i18n.t("webui_del_target"),  # 削除のボタンが消す対象を名乗る（B-389）
+        # 複数経路の選んだ行を条件探索で調べる（I-270）＝写すのは端点と空中線高だけ。行だけの上書きの名前
+        "to_scenario": i18n.t("webui_to_scenario"),
+        "to_scenario_done": i18n.t("webui_to_scenario_done"),
+        "to_scenario_rest": i18n.t("webui_to_scenario_rest"),
+        "list_sep": i18n.t("webui_list_sep"),
         "import_csv": i18n.t("btn_import_csv"),
         # `.rsproj` の開く・保存（ステージ10d）＝旧画面のメニューと同じ語
         "open_project": i18n.t("menu_open_project"),
@@ -367,6 +372,11 @@ def sheet_spec() -> "dict[str, Any]":
         "batch": hinted(cols(tuple((k, f"col_{k}") for k in _BATCH_SHOWN))),
         # 条件探索の「ベース」行の端点と空中線高（I-263）＝入力の集合の鍵へ書く（列の語は複数経路と同じ）
         "base_ends": hinted(cols(tuple((k, f"col_{k}") for k in sheets_mod.ENDPOINT_KEYS))),
+        # 複数経路の行だけが持てる上書きの名前（I-270＝条件探索へ写さないものを 1 文で知らせる）
+        "row_overrides": {"freq": i18n.t("scn_axis_freq_mhz"), "gain_tx": i18n.t("scn_axis_gain_tx"),
+                          "gain_rx": i18n.t("scn_axis_gain_rx"),
+                          "feeder_loss_db": i18n.t("webui_feeder_loss"),
+                          "env_class": i18n.t("scn_axis_env_type")},
         "compare": compare,
         "sweep_axes": [[k, i18n.t(f"scn_axis_{k}")] for k in scn.SWEEP_AXES],
         "units": dict(_AXIS_UNITS),
