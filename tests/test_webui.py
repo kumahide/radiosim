@@ -670,6 +670,27 @@ def test_batch_lines_carry_names_and_small_ends_without_burying_the_map():
     assert ".pin.mini.rx" in css and ".leaflet-tooltip.path-label.hidden" in css
 
 
+def test_any_relay_point_can_be_picked_and_removed():
+    # 点の表の行を押すか欄に入ると、その点を選ぶ（B-399）。選んだ点は描き直しの外に持つ＝消すと詰めてきた点が
+    # 次の対象になり、点を足しても選びが残る。面を替えたら選びを捨てる
+    import re
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    assert re.search(r"^let focusPoint = null;", js, flags=re.M)
+    found = re.search(r"function renderMultihop\(tools, body\) \{(.*?)\n\}", js, flags=re.S)
+    assert found, "renderMultihop が見つからない"
+    body = found.group(1)
+    assert "let focusPoint" not in body                        # 描き直しで null に戻さない
+    assert 'tr.addEventListener("click", pick);' in body and 'tr.addEventListener("focusin", pick);' in body
+    assert 'setAttribute("aria-selected", String(k === focusPoint))' in body
+    assert "const at = isRelay(focusPoint) ? focusPoint : pts.length - 2;" in body
+    ws = re.search(r"function setWorkspace\(key\) \{(.*?)\n\}", js, flags=re.S).group(1)
+    assert "focusPoint = null;" in ws
+    # 点の表は全部が欄＝選んだ行は欄の地も塗る（`#sheet input` の地より重い規則で）
+    assert 'ptable.classList.add("points");' in body
+    css = (pathlib.Path(webserver.STATIC_ROOT) / "style.css").read_text(encoding="utf-8")
+    assert '#sheet .grid.points tbody tr[aria-selected="true"] input' in css
+
+
 def test_the_script_finds_the_input_not_its_label():
     # 左の列は `label` と中の欄の両方に同じ `data-key` がある＝`[data-key=…]` だけで探すと先に `label` が
     # 当たり、ドラッグ中の座標や地図から置いた座標が見える欄へ入らない（2026-11-10 の地図の不具合）

@@ -331,6 +331,8 @@ main { flex: 1; display: flex; min-height: 0; }
 .grid tbody tr { cursor: pointer; }
 /* 選んだ行の地は不透明に混ぜる＝固定した列（下）の下を横に送った欄が透けない */
 .grid tbody tr[aria-selected="true"] td { background: color-mix(in srgb, var(--fg) 10%, var(--bg)); }
+/* 中継の点の表は全部が欄＝欄の地も同じ色に（選んだ点が見える・B-399）。`#sheet input` の地より重く */
+#sheet .grid.points tbody tr[aria-selected="true"] input { background: color-mix(in srgb, var(--fg) 10%, var(--bg)); }
 .grid tbody tr:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
 /* 名前と結果の 3 列（先頭の 4 列）は横に送っても左に残す（I-260）。左の位置は `app.js` の
    `pinColumns` が測って表の変数に書く。`:where` で重みを 0 に＝選んだ行の地と判定の色が勝つ */

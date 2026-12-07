@@ -816,6 +816,8 @@ let calcProfile = null;                    // 開いたファイルの計算方�
 let sheetItems = [];                       // 直近の作業面の結果（表と地図）
 let sheetItemsWs = null;
 let selected = null;                       // 選んだ行（件の番号）
+// 中継の点の表で選んだ点（点の番号・B-399）＝描き直しの外に持つ（点を足す・消す・ポーリングで描き直しても残る）
+let focusPoint = null;
 let profileFor = null;                     // 手元の断面の "版:件"
 let sheetLayer = null;
 let fittedSig = "";
@@ -1055,6 +1057,7 @@ function setWorkspace(key) {
   if (!changed) return;
   if (map) map.closePopup();                       // 地点を置くメニューの置き先は面ごとに違う
   selected = null;
+  focusPoint = null;
   profile = null;
   profileFor = null;
   hoverFrac = null;
@@ -1344,8 +1347,8 @@ function syncHops(mh) {
 function renderMultihop(tools, body) {
   const mh = sheets.multihop;
   const pts = mh.waypoints;
-  let focusPoint = null;
   const name = (i) => (pts[i] && pts[i].name.trim()) || `P${i + 1}`;
+  const isRelay = (i) => i !== null && i >= 1 && i <= pts.length - 2;
   tools.append(
     // 空なら計算・保存で `P1-P{点の数}` が付く＝薄字で見せる（`sheets.auto_path_id` と同じ字）
     el("label", {}, [labels.route_id || "", cellInput(mh, "path_id", "text", `P1-P${pts.length}`)]),
@@ -1353,28 +1356,42 @@ function renderMultihop(tools, body) {
     el("span", { className: "sep" }),
     button(labels.add_point, () => { pts.push({ name: "", coord: "", h: "" }); syncHops(mh); renderSheet(); markDirty(0); },
       pts.length >= spec.limits.waypoints),
-    // 消すのは中継点だけ（B-389）＝先頭（送信点）と末尾（受信点）は消さない。地点の欄に入っていればその中継点、
-    // 無ければ（または端点の欄なら）末尾の中継点。端点を替えるときは欄を書き換える
+    // 消すのは中継点だけ（B-389）＝先頭（送信点）と末尾（受信点）は消さない。点の表で選んだ点（行を押すか
+    // 欄に入る・B-399）が中継点ならそれ、無ければ（または端点なら）末尾の中継点。端点を替えるときは欄を書き換える
     deleteButton(labels.del_point, () => {
       if (pts.length < 3) return null;
-      const at = focusPoint !== null && focusPoint >= 1 && focusPoint <= pts.length - 2 ? focusPoint : pts.length - 2;
+      const at = isRelay(focusPoint) ? focusPoint : pts.length - 2;
       return { at, name: name(at) };
     }, (at) => {
       pts.splice(at, 1);
       mh.hop_rf.splice(Math.max(0, Math.min(at - 1, mh.hop_rf.length - 1)), 1);
       syncHops(mh);
       selected = null;
+      // 選んでいた点を消したら、同じ位置へ詰めてきた点を選ぶ（受信点なら 1 つ前）＝続けて消せる
+      if (focusPoint === at && !isRelay(at)) focusPoint = isRelay(at - 1) ? at - 1 : null;
+      else if (focusPoint !== null && focusPoint > at) focusPoint -= 1;   // 受信点を選んでいた＝受信点のまま
       renderSheet();
       markDirty(0);
     }),
   );
   const [ptable, pbody] = gridTable(spec.waypoints.map((c) => c.label));
+  ptable.classList.add("points");
+  // 点の行を押すか欄に入ると選ぶ（区間の表の行と同じ印＝`aria-selected`）。区間の表の選びとは別
+  const markPoints = () => [...pbody.children].forEach((tr, k) => tr.setAttribute("aria-selected", String(k === focusPoint)));
   pts.forEach((p, i) => {
     const tr = el("tr", {}, spec.waypoints.map((c) => td(cellInput(p, c.key, c.key === "coord" ? "coord" : c.key === "h" ? "num" : "text"))));
-    tr.addEventListener("focusin", () => { focusPoint = i; refreshDelete(); });
+    const pick = () => {
+      if (focusPoint === i) return;
+      focusPoint = i;
+      markPoints();
+      refreshDelete();
+    };
+    tr.addEventListener("click", pick);
+    tr.addEventListener("focusin", pick);
     tr.dataset.fallback = `P${i + 1}`;         // 名前が空の点の読み上げ名（区間の名前と同じ）
     pbody.append(tr);
   });
+  markPoints();
   const [htable, hbody] = gridTable(withResults([labels.section].concat(spec.hops.map((c) => c.label))), true);
   mh.hop_rf.forEach((hop, i) => {
     hbody.append(itemRow(i, [td(`${name(i)} → ${name(i + 1)}`, "name")].concat(
