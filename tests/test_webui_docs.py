@@ -109,6 +109,17 @@ def test_the_manual_viewer_writes_every_document_it_can_reach(tmp_path):
     assert Path(entry).name in written
 
 
+def test_the_document_page_declares_a_light_color_scheme(tmp_path):
+    """白地の文書は `color-scheme: light` を宣言する（B-396）＝ロゴの SVG が OS の暗色で「Link」を白にしない。"""
+    base = tmp_path / "bundle"
+    (base / "docs").mkdir(parents=True)
+    (base / "docs" / "a.md").write_text("x", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    entry = docs.render_doc_site(str(base / "docs" / "a.md"), str(base), str(out), _to_html, "ja")
+    assert ":root{color-scheme:light}" in Path(entry).read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("packaged,key", [(True, "readme_binary_filename"),
                                          (False, "readme_filename")])
 def test_the_document_follows_the_distribution(tmp_path, packaged, key):

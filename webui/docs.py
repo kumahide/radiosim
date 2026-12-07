@@ -165,7 +165,10 @@ def rewrite_local_links(html_body: str, base_dir: str, doc_dir: str,
 
 
 #: ドキュメントビューアの体裁（1 か所＝どの文書も同じ見た目で開く）。
+#: ⚠️ 地は白なので `color-scheme: light` を宣言する＝埋め込んだロゴ（`brand.svg` の
+#: `prefers-color-scheme`）が OS の暗色に従って「Link」を白にしない（B-396・画面の `style.css` と同じ手）。
 _DOC_STYLE = (
+    ":root{color-scheme:light}"
     "body{font-family:Arial,sans-serif;margin:40px;max-width:900px;line-height:1.6}"
     "h1,h2,h3{color:#333}"
     "code{font-family:'BIZ UDGothic','MS Gothic',Consolas,'Courier New',monospace;"
