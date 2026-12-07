@@ -788,6 +788,20 @@ def test_window_title_follows_the_product_name(web, monkeypatch):
     assert "<title>RadioSim Link</title>" not in page
 
 
+@pytest.mark.parametrize("lang", ["ja", "en"])
+def test_page_names_its_language(web, lang):
+    """B-401＝`<html lang>` が画面の言語＝無いと Edge が字から推して翻訳の吹き出しを出す。"""
+    from core import i18n
+    before = i18n.current_lang()
+    i18n.set_lang(lang)
+    try:
+        page = _request(web, "GET", "/")[1].decode("utf-8")
+    finally:
+        i18n.set_lang(before)
+    assert page.count("<html") == 1
+    assert f'<html lang="{lang}">' in page
+
+
 def test_an_absent_tile_is_a_404(web):
     assert _request(web, "GET", "/tile/pale/5/28/12.png")[0] == 404
     assert _request(web, "GET", "/tile/../5/28/12.png")[0] in (403, 404)

@@ -11,7 +11,7 @@ webui/server.py
 - 本文は 1 MiB まで（複数経路の表を丸ごと送る＝1 行 150 バイトほどで数千行）
 
 口:
-    GET  /                       … `static/index.html`（`<title>` は `version.APP_NAME`＝`titled_page`）
+    GET  /                       … `static/index.html`（`<title>` は `version.APP_NAME`・`<html lang>` は画面の言語＝`titled_page`）
     GET  /<静的ファイル>
     GET  /api/state?after=N      … 長いポーリング（変化の数が N を越えたら返る）
     POST /api/inputs             … `{"changes": {鍵: 値}}`＝変えた欄だけ。作業面（ステージ10a）は
@@ -397,15 +397,20 @@ def resolve_static(path: str, root: str = STATIC_ROOT) -> "str | None":
 
 
 _TITLE_RE = re.compile(rb"<title>[^<]*</title>")
+_HTML_TAG_RE = re.compile(rb"<html(?=[\s>])[^>]*>")
 
 
 def titled_page(page: bytes) -> bytes:
-    """`index.html` の `<title>`（＝Edge の窓の題）を `version.APP_NAME` にする（ステージ11c）。
+    """`index.html` の `<title>`（＝Edge の窓の題）を `version.APP_NAME` にし、`<html lang>` を画面の言語にする。
 
-    Pro は起動の最初に `version.set_app_name` で名前を差し替える＝静的なファイルは Lite の名前のまま。
+    Pro は起動の最初に `version.set_app_name` で名前を差し替える＝静的なファイルは Lite の名前のまま（ステージ11c）。
+    `lang` が無いと Edge が字から言語を推し、自分の言語と違えば翻訳の吹き出しを出す（B-401）。
+    言語を替えると画面は読み直す（`app.js` の `location.reload`）ので、配るたびに今の言語を書けば足りる。
     """
     title = "<title>" + html.escape(version.APP_NAME) + "</title>"
-    return _TITLE_RE.sub(title.encode("utf-8"), page, count=1)
+    page = _TITLE_RE.sub(title.encode("utf-8"), page, count=1)
+    tag = '<html lang="' + html.escape(i18n.t("html_lang")) + '">'
+    return _HTML_TAG_RE.sub(tag.encode("utf-8"), page, count=1)
 
 
 class WebServer:
