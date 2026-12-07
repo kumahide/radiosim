@@ -652,6 +652,24 @@ def test_a_batch_row_goes_to_the_scenario_base_with_its_ends_and_heights_only():
     assert "targetButton(labels.to_scenario, () => (selected !== null" in js
 
 
+def test_batch_lines_carry_names_and_small_ends_without_burying_the_map():
+    # 複数経路の各線に経路名の札（B-397）と、選んでいない行の端に小さい T・R（I-271）。
+    # 札は重なったら隠す（選んだ行の札が先）・寄せたら数え直す
+    import re
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    found = re.search(r"function drawSheetLines\(complete\) \{(.*?)\n\}", js, flags=re.S)
+    assert found, "drawSheetLines が見つからない"
+    body = found.group(1)
+    assert re.search(r'if \(workspace === "batch"\) \{\s*if \(it\.label\) addPathName\(line, it, word\);\s*'
+                     r'if \(i !== selected\) addEndMarks\(it, i\);', body)
+    assert body.rstrip().endswith("declutterNames();")
+    assert 'map.on("zoomend", declutterNames)' in js
+    assert "layer.item === selected ? -1 : layer.item" in js       # 選んだ行の札を先に残す
+    assert "escapeHtml(it.label)" in js                            # 経路 ID は利用者の字
+    css = (pathlib.Path(webserver.STATIC_ROOT) / "style.css").read_text(encoding="utf-8")
+    assert ".pin.mini.rx" in css and ".leaflet-tooltip.path-label.hidden" in css
+
+
 def test_the_script_finds_the_input_not_its_label():
     # 左の列は `label` と中の欄の両方に同じ `data-key` がある＝`[data-key=…]` だけで探すと先に `label` が
     # 当たり、ドラッグ中の座標や地図から置いた座標が見える欄へ入らない（2026-11-10 の地図の不具合）

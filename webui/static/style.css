@@ -413,6 +413,31 @@ main { flex: 1; display: flex; min-height: 0; }
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
   cursor: grab;
 }
+/* 複数経路の選んでいない行の端（I-271）＝小さく薄く。送信は塗り・受信は白抜き（旧画面と同じ描き分け）。
+   押すとその行を選ぶ（ドラッグはしない＝動かすのは選んだ行の大きいピン） */
+.pin.mini {
+  width: 16px;
+  height: 16px;
+  border-width: 1.5px;
+  font: 600 10px/13px "Segoe UI", sans-serif;
+  opacity: 0.8;
+  cursor: pointer;
+}
+.pin.mini.rx { background: #ffffff; color: #1f5fbf; border-color: #1f5fbf; }
+/* 線の経路名の札（B-397）＝白地に濃い字・枠は判定の色（`drawSheetLines` が書く）。地図のタイルは明暗とも
+   明るいので地は白に固定。重なる札は `declutterNames` が隠す（選んだ行の札が先） */
+.leaflet-tooltip.path-label {
+  padding: 0 6px;
+  border: 2px solid var(--wait);
+  border-radius: 9px;
+  background: #ffffff;
+  color: #1f2328;
+  font: 600 11px/16px "Segoe UI", "Yu Gothic UI", sans-serif;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.leaflet-tooltip.path-label::before { display: none; }
+.leaflet-tooltip.path-label.hidden { visibility: hidden; }
 /* 地図から地点を置くメニュー（4 つの面とも・置き先は面ごと） */
 .place-popup .leaflet-popup-content-wrapper,
 .place-popup .leaflet-popup-tip { background: var(--bg); color: var(--fg); }

@@ -456,6 +456,7 @@ function initMap(basemap) {
     icon: L.divIcon({ className: "", iconSize: [10, 10], iconAnchor: [5, 5], html: '<div class="cursor"></div>' }),
   }).addTo(map);
   sheetLayer = L.layerGroup().addTo(map);
+  map.on("zoomend", declutterNames);       // 寄せると札の間が開く＝隠した札を数え直す（B-397）
   // 作業面を変えると下の段の高さが変わる＝地図と断面図の両方を見張る
   const resized = new ResizeObserver(() => { map.invalidateSize(); drawProfile(); });
   resized.observe(document.getElementById("map"));
@@ -1451,7 +1452,7 @@ function draftPins() {
 
 function makeDraftPin([at, text, write]) {
   const marker = L.marker(at, {
-    draggable: true, keyboard: false,
+    draggable: true, keyboard: false, zIndexOffset: 1000,   // 選んでいない行の小さい T・R より上
     icon: L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11], html: `<div class="pin draft">${text}</div>` }),
   }).addTo(sheetLayer);
   // 動かしている間は欄と線が一緒に動き、離したときに 1 回だけ送る（地形の取得は端点が決まったときだけ）。
@@ -1482,7 +1483,48 @@ function makeDraftPin([at, text, write]) {
   });
 }
 
+// 複数経路の選んでいない行の端の小さい T・R（I-271）＝押すとその行を選ぶ（選んだ行は動かせる大きいピン）
+function addEndMarks(it, i) {
+  [[it.tx, "T", ""], [it.rx, "R", " rx"]].forEach(([at, text, cls]) => {
+    const mark = L.marker(at, {
+      keyboard: false, bubblingMouseEvents: false,
+      icon: L.divIcon({ className: "", iconSize: [16, 16], iconAnchor: [8, 8], html: `<div class="pin mini${cls}">${text}</div>` }),
+    }).addTo(sheetLayer);
+    mark.on("click", () => selectRow(i));
+  });
+}
+
+// 線の中ほどの経路名の札（B-397＝旧画面の I-001 の札）。複数経路だけ＝中継は地点の番号のピン・
+// 条件探索は 1 本で名前が要らない
+function addPathName(line, it, word) {
+  line.bindTooltip(escapeHtml(it.label), { permanent: true, direction: "center", className: "path-label", opacity: 1 });
+  const tip = line.getTooltip().getElement();
+  if (tip) tip.style.borderColor = verdictColor(word);
+}
+
+// 札が重なったら後のものを隠す（選んだ行の札が先・ほかは表の順）＝線が多くても地図が字で埋まらない。
+// 寄せると広がって出てくる（`zoomend` で数え直す）
+function declutterNames() {
+  if (!sheetLayer) return;
+  const tips = [];
+  sheetLayer.eachLayer((layer) => {
+    const tip = layer.getTooltip && layer.getTooltip();
+    const elm = tip && tip.getElement();
+    if (elm) tips.push([layer.item === selected ? -1 : layer.item, elm]);
+  });
+  tips.sort((a, b) => a[0] - b[0]);
+  const kept = [];
+  tips.forEach(([, elm]) => {
+    elm.classList.remove("hidden");
+    const r = elm.getBoundingClientRect();
+    const hit = kept.some((k) => r.left < k.right && k.left < r.right && r.top < k.bottom && k.top < r.bottom);
+    if (hit) elm.classList.add("hidden");
+    else kept.push(r);
+  });
+}
+
 // 地図＝各件の送信→受信を語の色で・選んだ件を太く。全件そろって座標の組が変われば全体へ合わせる
+// 複数経路は各線に経路名の札（B-397）と、選んでいない行の端に小さい T・R（I-271）
 // ピンを動かしている間は描き直さない（つかんでいるピンを消さない）
 function drawSheetLines(complete) {
   if (!sheetLayer || dragging) return;
@@ -1503,6 +1545,10 @@ function drawSheetLines(complete) {
     }).addTo(sheetLayer);
     line.item = i;                         // ピンを動かすとき、どの件の線かを見分ける
     line.on("click", () => selectRow(i));
+    if (workspace === "batch") {
+      if (it.label) addPathName(line, it, word);
+      if (i !== selected) addEndMarks(it, i);
+    }
     if (i === selected) {
       line.on("mousemove", onPathHover);
       line.on("mouseout", () => setHover(null));
@@ -1514,6 +1560,7 @@ function drawSheetLines(complete) {
     fittedSig = sig;
     if (shouldFit(L.latLngBounds(bounds))) map.fitBounds(L.latLngBounds(bounds), { padding: [40, 40], maxZoom: 15 });
   }
+  declutterNames();
 }
 
 function selectRow(i) {
