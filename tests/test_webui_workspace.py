@@ -202,6 +202,25 @@ def test_the_relay_path_reads_dms_and_names_the_blank_point():
     assert mh.validate_path(path) == []
 
 
+@pytest.mark.parametrize("given", ["", "   "])
+def test_a_relay_path_without_an_id_gets_one_that_passes(given):
+    # I-272＝空の経路 ID は計算・保存で `P1-P{点の数}` になり、ID の形の検査を通る
+    sheet = sheets.check("multihop", {"path_id": given, "waypoints": _WAYPOINTS,
+                                      "hop_rf": [{}, {}]})
+    path = sheets.multihop_path(sheet)
+    assert path.path_id == sheets.auto_path_id(3) == "P1-P3"
+    from report import multihop as mh
+    assert mh.validate_path(path) == []
+    longest = sheets.auto_path_id(sheets.MAX_WAYPOINTS)
+    assert len(longest) <= mh._MAX_PATH_ID_LEN
+
+
+def test_the_relay_id_placeholder_matches_the_auto_id():
+    # 画面の欄の薄字と、計算で付く ID が同じ字であること
+    js = (pathlib.Path(__file__).resolve().parents[1] / "webui" / "static" / "app.js").read_text(encoding="utf-8")
+    assert 'cellInput(mh, "path_id", "text", `P1-P${pts.length}`)' in js
+
+
 def test_a_bad_relay_point_names_its_number():
     bad = [*_WAYPOINTS[:1], {"name": "x", "coord": "34.4", "h": "10"}]
     with pytest.raises(ValueError, match="2"):

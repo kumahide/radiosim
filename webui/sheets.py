@@ -259,6 +259,11 @@ def conditions(spec: "dict[str, Any]") -> "tuple[list[scn.Condition], str, list[
     return conds, "", []
 
 
+def auto_path_id(points: int) -> str:
+    """経路 ID を空にした中継に付ける ID（画面の欄の薄字も同じ字＝`renderMultihop`）。"""
+    return f"P1-P{points}"
+
+
 def multihop_path(sheet: "dict[str, Any]") -> Any:
     """中継の入力 → `MultiHopPath`（旧画面の `views/multihop._collect_path` と同じ組み立て）。
 
@@ -282,5 +287,8 @@ def multihop_path(sheet: "dict[str, Any]") -> Any:
             text = hop[key].strip()
             values[attr] = (_number(text, i18n.t(f"scn_axis_{attr}")) if text else None)
         hop_rf.append(mh.HopRF(**values))
-    return mh.MultiHopPath(path_id=sheet["path_id"].strip(), waypoints=waypoints,
+    # 経路 ID が空なら `P1-P{点の数}`（I-272）＝計算・保存・書き出しがみなここを通る。
+    # 名前から作らないのは、ID が出力のフォルダ名になり英数・`_`・`-` の 12 字までに限られるから
+    path_id = sheet["path_id"].strip() or auto_path_id(len(waypoints))
+    return mh.MultiHopPath(path_id=path_id, waypoints=waypoints,
                            hop_rf=hop_rf, note=sheet["note"].strip())

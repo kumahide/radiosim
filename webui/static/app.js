@@ -1347,7 +1347,8 @@ function renderMultihop(tools, body) {
   let focusPoint = null;
   const name = (i) => (pts[i] && pts[i].name.trim()) || `P${i + 1}`;
   tools.append(
-    el("label", {}, [labels.route_id || "", cellInput(mh, "path_id", "text")]),
+    // 空なら計算・保存で `P1-P{点の数}` が付く＝薄字で見せる（`sheets.auto_path_id` と同じ字）
+    el("label", {}, [labels.route_id || "", cellInput(mh, "path_id", "text", `P1-P${pts.length}`)]),
     el("label", {}, [labels.note || "", cellInput(mh, "note", "text")]),
     el("span", { className: "sep" }),
     button(labels.add_point, () => { pts.push({ name: "", coord: "", h: "" }); syncHops(mh); renderSheet(); markDirty(0); },

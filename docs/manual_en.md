@@ -525,7 +525,7 @@ Each relay point **receives and then transmits again** (regenerative relay). Tha
 
 ### Waypoints and sections
 
-- Above the tables are the **Path ID** and **Note** fields
+- Above the tables are the **Path ID** and **Note** fields. If you leave the path ID empty, an ID such as `P1-P3` (for three points) is given when the route is calculated or saved (it shows faintly in the field). An ID can use letters, digits, `_` and `-`, up to 12 characters
 - In the **Waypoints** table, enter a name, coordinates (lat, lon) and antenna height (m) for each point. **The first point is the transmitter and the last is the receiver**; the order of the rows is the order of the route
 - **+ Add point** adds a point at the end. **- Remove relay** deletes the selected point (the last one if none is selected) together with the settings of the section coming into it
 - Coordinates accept **either decimal degrees or degrees/minutes/seconds**. **Height belongs to the point only** — a relay has one antenna, so it must not be possible to enter one value as "RX height of the previous section" and another as "TX height of the next section"
