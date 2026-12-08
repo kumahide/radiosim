@@ -1,4 +1,6 @@
-# RadioSim Link 1.0
+Version 1.0
+
+![RadioSim Link](../webui/static/brand.svg)
 
 > **Intended reader**: developers who run it from source or work on the code.
 > If you only want to know how to use the app, see [manual_en.md](manual_en.md).

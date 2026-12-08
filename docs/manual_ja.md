@@ -1,4 +1,4 @@
-# RadioSim Link 1.0
+バージョン 1.0
 
 ![RadioSim Link](../webui/static/brand.svg)
 

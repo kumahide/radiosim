@@ -160,6 +160,10 @@ def test_the_real_markdown_renders_the_repository_document():
     文書の中の同梱ファイルへのリンク（`LICENSE` など）は全部配れる（I-269）。"""
     pytest.importorskip("markdown")
     site = docs.load_docs(base_dir=str(ROOT), packaged=False)
-    assert "<h1" in site.pages[site.entry]
+    assert isinstance(site, docs.DocSite)              # 描けた（素の .md のパスへ落ちていない）
+    page = site.pages[site.entry]
+    # 頭は版の表示とロゴ（見出しの h1 は無い＝窓の題は製品名）・節は h2
+    assert "<h2" in page and 'src="data:image/svg+xml;base64,' in page
+    assert f"<title>{docs.version.APP_NAME}</title>" in page
     assert site.files and all(site.get(name) for name in site.files)
     assert not any("file:///" in page for page in site.pages.values())

@@ -491,8 +491,10 @@ def test_pip_install_line_installs_from_requirements(doc):
 
 
 # --- 5. バージョン文字列: version.py を単一ソースに各ドキュメントが追従するか --
-#       リリース時に version.APP_VERSION を上げたら README の H1 と CHANGELOG の
+#       リリース時に version.APP_VERSION を上げたら文書の 1 行目の版の表示と CHANGELOG の
 #       見出しも更新することを強制する（最も影響の大きいリリース時ドリフト）。
+#       文書の 1 行目は版の表示だけ（日本語は「バージョン X.Y」・英語は「Version X.Y」）＝
+#       製品名はその下のロゴが名乗る（2026-12-08 経営者「ドキュメントの左上はバージョン表示に」）。
 #
 #       プレリリース段階の扱い（2026-06-28・feedback_branch_strategy と整合）:
 #       - alpha（`X.YaN`）＝開発着手直後。version.py だけ上げ、README/CHANGELOG は
@@ -516,15 +518,18 @@ def _base_version() -> str:
 
 
 @pytest.mark.parametrize("doc", VERSION_DOCS)
-def test_readme_h1_matches_app_version(doc):
+def test_doc_version_line_matches_app_version(doc):
     if _ALPHA_RE.match(version.APP_VERSION):
         pytest.skip(f"alpha 段階（{version.APP_VERSION}）は README 追従免除")
-    expected = f"# {version.APP_NAME} {_base_version()}"
-    first_line = _read(doc).splitlines()[0].strip()
-    assert first_line == expected, (
-        f"{doc}: H1 is {first_line!r}, expected {expected!r} "
+    word = "バージョン" if doc.endswith("_ja.md") else "Version"
+    expected = f"{word} {_base_version()}"
+    lines = _read(doc).splitlines()
+    assert lines[0].strip() == expected, (
+        f"{doc}: first line is {lines[0].strip()!r}, expected {expected!r} "
         f"(version.APP_VERSION={version.APP_VERSION})"
     )
+    # 製品名は版の表示の下のロゴが名乗る（説明書も開発者向けも同じ頭）
+    assert "![RadioSim Link](../webui/static/brand.svg)" in lines[1:4], f"{doc}: no logo under the version line"
 
 
 def test_changelog_has_current_version_section():

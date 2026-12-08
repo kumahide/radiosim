@@ -1,4 +1,6 @@
-# RadioSim Link 1.0
+バージョン 1.0
+
+![RadioSim Link](../webui/static/brand.svg)
 
 > **対象読者**: **ソースから動かす・中身に手を入れる方**向けの開発者ドキュメントです。
 > アプリの使い方だけを知りたい場合は [manual_ja.md](manual_ja.md) を参照してください。
