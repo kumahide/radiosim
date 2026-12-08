@@ -1109,7 +1109,9 @@ const BATCH_INHERIT = ["freq", "gain_tx", "gain_rx"];
 // 行の名前＝ID か、空なら行の番号（削除・条件探索のボタンが名乗る）
 const batchRowName = (rows, at) => String(rows[at].id || "").trim() || String(at + 1);
 
-// 行だけが持てる上書き（`core.batch_csv_schema` の任意列のうち計算の値を替えるもの）
+// 行だけが持てる値（`core.batch_csv_schema` の任意列）のうち条件探索のベースへ写さないもの＝計算の値を
+// 替えるのは `freq`・`gain_tx`・`gain_rx`。`feeder_loss_db`・`env_class` は実測の記録で計算を変えない
+// （`core.residuals` が分類に使うだけ）が、写さないことは同じなので一緒に知らせる
 const ROW_OVERRIDES = ["freq", "gain_tx", "gain_rx", "feeder_loss_db", "env_class"];
 
 // 選んだ行を条件探索で調べる（I-270・経営者「端点と高さだけ渡す」）＝行の送信点・受信点・空中線高を
