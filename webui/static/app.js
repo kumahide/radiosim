@@ -303,6 +303,15 @@ async function post(url, body) {
   }
 }
 
+// 送っている最中の入力の送り（`flush`・`flushSheet`・`sendWorkspace`）＝保存の前に待つ（B-410）
+const sending = new Set();
+function track(promise) {
+  sending.add(promise);
+  const done = () => { sending.delete(promise); };
+  promise.then(done, done);
+  return promise;
+}
+
 // 入力を送る＝"ok"・"down"（届かない＝呼び手が送り直す）・"rejected"（断られた＝理由を帯に出し、送り直さない）
 async function sendInputs(body) {
   const r = await post("/api/inputs", body);
@@ -989,7 +998,9 @@ function markDirty(delay) {
   sheetTimer = setTimeout(flushSheet, delay);
 }
 
-async function flushSheet() {
+function flushSheet() { return track(sendSheets()); }
+
+async function sendSheets() {
   sheetTimer = null;
   const body = {};
   dirty.forEach((name) => { body[name] = sheets[name]; });
@@ -1007,7 +1018,7 @@ async function flushSheet() {
 // 面の切り替えを送る＝届くまで送り直す（その間はポーリングの古い面で戻さない）
 function sendWorkspace(key) {
   wsPending++;
-  sendInputs({ workspace: key }).then((got) => {
+  track(sendInputs({ workspace: key })).then((got) => {
     if (got !== "down" || key !== workspace) { wsPending--; return; }
     setTimeout(() => { wsPending--; if (key === workspace) sendWorkspace(key); }, RETRY_MS);
   });
@@ -1650,7 +1661,9 @@ async function setFavicon() {
 }
 setFavicon();
 
-async function flush() {
+function flush() { return track(sendPending()); }
+
+async function sendPending() {
   timer = null;
   const changes = Object.assign({}, pending);
   Object.keys(pending).forEach((k) => delete pending[k]);
@@ -1680,10 +1693,18 @@ function projNote(text, isErr) {
 
 const PROJ_TYPES = () => [{ description: labels.proj_filetype, accept: { "application/json": [".rsproj"] } }];
 
-// 打ちかけ（300ms 待ち）を先に送る＝保存する中身を画面に見えている値にそろえる
+// 打ちかけ（300ms 待ち）を先に送り、送っている最中の送りも届くまで待つ＝保存する中身を画面に
+// 見えている値にそろえる（B-410）。届かなかった（送り直しを待っている）ものが残れば知らせの欄に
+// 赤で 1 文を出して false＝呼び手は保存へ進まない
 async function flushAll() {
-  if (timer) { clearTimeout(timer); await flush(); }
-  if (sheetTimer) { clearTimeout(sheetTimer); await flushSheet(); }
+  if (timer) { clearTimeout(timer); flush(); }
+  if (sheetTimer) { clearTimeout(sheetTimer); flushSheet(); }
+  while (sending.size) await Promise.allSettled([...sending]);
+  if (timer || sheetTimer || dirty.size || Object.keys(pending).length || wsPending) {
+    projNote(labels.save_unsent || "", true);
+    return false;
+  }
+  return true;
 }
 
 // 選んだ場所へ 1 つ書く（Edge の `showSaveFilePicker`・無ければダウンロード）。書いた名前を返す。
@@ -1746,7 +1767,7 @@ async function pickThenSave(name, types, mime, produce) {
 
 async function saveProject() {
   projNote("");
-  await flushAll();
+  if (!(await flushAll())) return;
   const r = await post("/api/project/save");
   if (!r.ok) {
     const e = await r.json().catch(() => ({}));
@@ -1779,7 +1800,7 @@ const KML_TYPES = [{ description: "KML", accept: { "application/vnd.google-earth
 // 作業面の成果物を 1 つ保存する（CSV・KML 共通）＝中身はサーバーが作る
 async function saveSheetFile(url, types, mime, body) {
   projNote("");
-  await flushAll();
+  if (!(await flushAll())) return;
   const r = await post(url, body);
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { projNote(d.message || d.error || String(r.status), true); return; }
@@ -1805,7 +1826,7 @@ async function saveSheetExport(x, btn) {
     projNote("");
     const types = [{ description: x.description, accept: { [x.mime]: [x.suffix] } }];
     const name = await pickThenSave((x.filenames || {})[workspace] || x.key + x.suffix, types, x.mime, async () => {
-      await flushAll();
+      if (!(await flushAll())) return null;
       projNote(labels.export_busy || "");
       const r = await post("/api/sheet/export", { key: x.key });
       const d = await r.json().catch(() => ({}));
@@ -1830,7 +1851,7 @@ async function saveMapPng() {
   // 選んだ件はいまの値を取っておく＝保存先を選んでいる間に選び直しても、押したときの 1 本を描く
   const item = selected;
   const name = await pickThenSave("map.png", PNG_TYPES, "image/png", async () => {
-    await flushAll();
+    if (!(await flushAll())) return null;
     // 選んだ件を渡す＝条件探索の 1 本を画面と同じ語で描く（B-391）
     const r = await post("/api/image/map", item !== null ? { item } : {});
     const d = await r.json().catch(() => ({}));

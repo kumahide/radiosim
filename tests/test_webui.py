@@ -281,6 +281,22 @@ def test_terrain_is_fetched_once_while_only_the_link_budget_changes():
     assert len(calls) == 1
 
 
+def test_the_terrain_is_fetched_again_after_the_map_cache_changed():
+    # B-409＝地図のキャッシュを取り直す・消すと、地形の鍵が同じでも持ち越した地形を使わない
+    calls = []
+    st = _scenario_state()
+    w = Worker(st, fetch=lambda p, cb, cancel: calls.append(1) or "terrain",
+               key=_endpoints_key, calc=lambda t, p: _Result(), profile=_no_profile)
+    w.step()
+    w.forget_terrain()
+    w.submit({"p_tx": "13.0"})
+    w.step()
+    assert len(calls) == 2
+    w.submit({"p_tx": "14.0"})                            # 取り直した後はまた使い回す
+    w.step()
+    assert len(calls) == 2
+
+
 class _BlockingFetch:
     """取得中の状態を作る＝`release` か `cancel` が立つまで戻らない。"""
 
@@ -608,6 +624,24 @@ def test_every_label_the_script_uses_is_served():
     assert {"open_project", "save_project", "proj_filetype", "proj_saved"} <= used
     assert sorted(used - set(webserver.labels())) == []
     assert "{path}" in webserver.labels()["proj_saved"]       # JS が差し替える置き場
+
+
+def test_saving_waits_for_inputs_already_on_their_way():
+    # B-410＝保存の前の送り切りは、送っている最中の送り（左の列・面の表・面の切り替え）も待ち、
+    # 届かなかったものが残れば保存へ進まない（呼び手の全部が結果を見る）
+    import re
+    from core import i18n
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    assert "function flush() { return track(sendPending()); }" in js
+    assert "function flushSheet() { return track(sendSheets()); }" in js
+    assert "track(sendInputs({ workspace: key }))" in js
+    body = re.search(r"async function flushAll\(\) \{(.*?)\n\}", js, flags=re.S).group(1)
+    assert "while (sending.size) await Promise.allSettled([...sending]);" in body
+    assert "wsPending" in body and "return false;" in body
+    calls = re.findall(r"[^\n]*flushAll\(\)[^\n]*", js.replace(body, ""))
+    calls = [c for c in calls if "async function flushAll" not in c]
+    assert len(calls) == 4 and all(c.strip().startswith("if (!(await flushAll())) return") for c in calls), calls
+    assert webserver.labels()["save_unsent"] == i18n.t("webui_save_unsent")
 
 
 def test_the_map_places_points_on_every_workspace():
@@ -1254,6 +1288,30 @@ def test_the_map_cache_fetch_reports_its_result_or_its_failure(web, monkeypatch)
     assert _cache(web, "start", {"action": "fetch", "bounds": _AREA})[0] == 200
     d = _wait_finished(web)
     assert d["error"] == i18n.t("webui_cache_failed").format(error="disk full") and "message" not in d
+
+
+def test_changing_the_map_cache_makes_the_calculation_forget_its_terrain(web, monkeypatch):
+    # B-409＝取得・取り直しの終わり（失敗しても）と削除の後に、計算の持ち越した地形を捨てさせる
+    from core import dem_cache
+    from core import dem_prefetch
+    _cache_counts(monkeypatch, 4, 0)
+    forgot = []
+    monkeypatch.setattr(web.worker, "forget_terrain", lambda: forgot.append(1))
+    monkeypatch.setattr(dem_prefetch, "prefetch_tiles", lambda *a, **kw: {
+        "downloaded_5a": 1, "downloaded_5b": 0, "downloaded_dem": 0, "skipped": 0, "failed": 0})
+    assert _cache(web, "start", {"action": "refetch", "bounds": _AREA})[0] == 200
+    _wait_finished(web)
+    assert len(forgot) == 1
+
+    def boom(*a, **kw):
+        raise OSError("disk full")
+    monkeypatch.setattr(dem_prefetch, "prefetch_tiles", boom)
+    assert _cache(web, "start", {"action": "fetch", "bounds": _AREA})[0] == 200
+    _wait_finished(web)
+    assert len(forgot) == 2
+    monkeypatch.setattr(dem_cache, "delete_tile_cache", lambda *a, **kw: {"deleted": 3})
+    assert _cache(web, "delete_area", {"bounds": _AREA})[0] == 200
+    assert len(forgot) == 3
 
 
 # ---- 「設定」の枠の「ヘルプ」（I-257 の D） ------------------------------------

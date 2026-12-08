@@ -236,6 +236,7 @@ def labels() -> "dict[str, str]":
         "link_stale": i18n.t("webui_link_stale"),
         "link_unsent": i18n.t("webui_link_unsent"),
         "link_rejected": i18n.t("webui_link_rejected"),
+        "save_unsent": i18n.t("webui_save_unsent"),
         "profile_later": i18n.t("webui_profile_later"),
         "auto_calc": i18n.t("webui_auto_calc"),          # 実行ボタンは無い（I-261）＝行を選ぶ前の断面図に
         # 判定の帯（語の横の数・前提を振った幅）

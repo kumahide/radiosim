@@ -698,6 +698,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_link_stale":     "The table and profile show the previous result. If this does not clear, restart the app.",
         "webui_link_unsent":    "Your input has not reached the calculation process. Retrying every 2 seconds.",
         "webui_link_rejected":  "The input was not accepted: {why}",
+        "webui_save_unsent":    "Not saved: your input has not reached the calculation process yet. Save again once it has.",
         "webui_profile_later":  "The terrain profile will appear here.",
         "webui_no_edge":        "Microsoft Edge was not found. The new screen opens in Edge.",
         "webui_update_available": "A new version is available (current: {cur}, new: {new}).\n"
@@ -1445,6 +1446,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_link_stale":     "表と断面図は前の結果です。戻らなければアプリを起動し直してください。",
         "webui_link_unsent":    "入力が計算の処理へ届いていません。2 秒ごとに送り直しています。",
         "webui_link_rejected":  "入力を受け付けませんでした: {why}",
+        "webui_save_unsent":    "入力が計算の処理へ届いていないため、保存しませんでした。届いてからもう一度保存してください。",
         "webui_profile_later":  "ここに地形の断面図が出ます。",
         "webui_no_edge":        "Microsoft Edge が見つかりません。新しい画面は Edge で開きます。",
         "webui_update_available": "新しい版があります（お使いの版: {cur}・新しい版: {new}）。\n"
