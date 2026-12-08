@@ -267,11 +267,13 @@ radiosim/
 │   ├── sheets.py         # Workspace inputs (batch, scenario, relay held as screen strings; typed only to run or save)
 │   ├── project_io.py     # .rsproj save and open (screen inputs <-> ProjectDoc; the file format stays in report/project.py)
 │   ├── exports.py        # Workspace deliverable bodies (CSV, KML, map PNG; the screen writes the file)
+│   ├── addons.py         # A port for adding workspace deliverables from outside (`register_sheet_export`; with nothing registered, the screen is unchanged)
 │   ├── worker.py         # The single calculation thread (terrain fetch is cancellable; workspaces run item by item)
 │   ├── profile.py        # Terrain profile data (same lines as the report; thinned to 1200 points)
 │   ├── settings.py       # The ☰ menu's labels and current values (`payload`) and the Settings... panel (language, theme, coordinate notation, proxy, update check at startup, background map, notifications)
 │   ├── files.py          # The three items under ☰ ▸ File (load parameters, load app settings, clear all caches) and the translation template
 │   ├── support.py        # ☰ ▸ Help (check for updates, diagnostic package)
+│   ├── map_cache.py      # ☰ ▸ File ▸ Map Cache (fetch ahead, refetch or clear the terrain for the visible area)
 │   ├── docs.py           # Open Documentation under ☰ ▸ Help (turns the Markdown into HTML, serves it from the screen's server and opens it in a separate window that looks like the app)
 │   ├── notices.py        # Notices at startup (languages or declaration files that failed to load, a new version; a dismissible band over the map)
 │   ├── server.py         # HTTP bound to 127.0.0.1 only (per-launch token, Host check, static files)
@@ -853,7 +855,7 @@ Layers are tried in order: `dem5a_png` → `dem5b_png` → `dem_png`. If a highe
 
 ## Saving — where and what
 
-Link does not write to a results folder (`results/`). Each press of a save tool writes one file to the place chosen in Edge's save dialog (`showSaveFilePicker`); when the save dialog is not available, it is written as a download. The content is built on the Python side (`webui/exports.py`, `webui/project_io.py`), and the screen (`saveTextFile` in `webui/static/app.js`) only writes it through the file API. The saved name, or the reason a save failed, appears in the notice area at the top of the right column.
+Link does not write to a results folder (`results/`). Each press of a save tool writes one file to the place chosen in Edge's save dialog (`showSaveFilePicker`); when the save dialog is not available, it is written as a download. The content is built on the Python side (`webui/exports.py`, `webui/project_io.py`), and the screen (`saveTextFile` in `webui/static/app.js`) only writes it through the file API. Anything slow to build, such as the map image, asks for the save location first and builds afterwards (`pickThenSave`), because Edge can open the save dialog only within a few seconds of the click. If the build fails, the empty file created at the chosen location is removed. The saved name, or the reason a save failed, appears in the notice area at the top of the right column.
 
 | Tool | Where | File written (default name) | Built by |
 | --- | --- | --- | --- |
