@@ -259,6 +259,7 @@ def labels() -> "dict[str, str]":
         "col_verdict": i18n.t("webui_col_verdict"),
         # 表の読み取り（I-259）＝左の列は共通設定・帯は全体の集計・断面図は選んだ行と名乗る
         "common_settings": i18n.t("webui_common_settings"),
+        "results": i18n.t("webui_results"),              # 左の列の下半分＝選んだ行の結果（設定と分ける）
         "band_all_batch": i18n.t("webui_band_all_batch"),
         "band_all_scenario": i18n.t("webui_band_all_scenario"),
         "band_all_multihop": i18n.t("webui_band_all_multihop"),

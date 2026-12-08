@@ -88,7 +88,11 @@ body {
 /* 左上の ☰ メニュー（I-268）＝入力の列の頭。☰ の字だけ＝語は title と aria-label に。
    開いた一覧と子の一覧は画面に固定で置く（入力の列は巻く箱＝列の幅で切られない・位置は `app.js`） */
 #menubar { display: flex; align-items: center; margin: -4px 0 -2px -6px; }
-#form-title { font-size: 14px; margin: 0 0 0 6px; }
+/* 左の列の 2 つの見出し＝上半分の「共通設定」（入力）と下半分の「結果」（選んだ行の値）を同じ形で名乗る。
+   「結果」の上に線を引いて、入力の枠の続きに見えないようにする（経営者の指示「設定と結果を明示的に」） */
+#form-title, #results-title { font-size: 15px; font-weight: 700; }
+#form-title { margin: 0 0 0 6px; }
+#results-title { margin: 6px 0 -2px; padding-top: 8px; border-top: 2px solid var(--line); }
 #menu-btn { font-size: 18px; line-height: 1; padding: 3px 7px; background: none; border: 1px solid transparent;
   border-radius: 4px; color: var(--fg); cursor: pointer; }
 #menu-btn:hover, #menu-btn[aria-expanded="true"] { border-color: var(--line);
@@ -208,7 +212,8 @@ main { flex: 1; display: flex; min-height: 0; }
 #inputs label.row input { width: 84px; flex: none; text-align: right; }
 #inputs label.row select { width: 132px; flex: none; }
 /* リンクバジェット（損失の内訳）と距離の項目は選んだ行の値（I-263＝どの面も出す） */
-#budget h2, #distance h2 { font-size: 14px; margin: 2px 0 4px; }
+/* 「結果」の下の小見出し＝「結果」より一段小さく（入力の枠の語〔legend〕と同じ重さ） */
+#budget h2, #distance h2 { font-size: 13px; font-weight: 600; margin: 2px 0 4px; }
 #budget[data-stale="1"] .readout, #distance[data-stale="1"] .readout { opacity: 0.45; }
 .readout { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .readout th { text-align: left; font-weight: normal; color: var(--muted); padding: 1px 0; }
