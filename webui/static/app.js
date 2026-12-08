@@ -804,6 +804,7 @@ hookProfile();
 
 // ---- 作業面（ステージ10c）＝切り替え・面の表・地図の全経路・行の断面図 ------------
 let spec = null;                           // サーバーの `sheet_spec()`
+let sheetExports = [];                     // 外から足した成果物（`webui/addons.py`・13a）＝Lite は空
 let workspace = "batch";
 let current = {};                          // 入力の集合（ベースの行と区間の薄字）
 let sheets = null;                         // 面の入力＝画面で直した写し（送る元）
@@ -1084,6 +1085,9 @@ function renderSheet() {
   // KML は複数経路だけ＝全件の `summary.kml` と、選んだ行の詳しい `path.kml`（I-263＝1 回線の面で
   // 保存できた形を残す）。中継・条件探索は旧画面にも無い
   if (workspace === "batch") tools.append(button(labels.save_kml, saveSheetKml), button(labels.save_path_kml, saveRowKml));
+  // 外から足した成果物（`webui/addons.py`・13a）＝この面のものだけ右端に。何も足されていなければ何も出ない
+  sheetExports.filter((x) => x.workspaces.includes(workspace))
+    .forEach((x) => tools.append(button(x.label, (ev) => saveSheetExport(x, ev.currentTarget))));
   labelCells();
   showSheetResults(headline);
 }
@@ -1757,6 +1761,26 @@ function saveSheetKml() {
 function saveRowKml() {
   if (selected === null) { projNote(labels.no_path_kml || "", true); return Promise.resolve(); }
   return saveSheetFile("/api/sheet/kml", KML_TYPES, "application/vnd.google-earth.kml+xml", { item: selected });
+}
+
+// 外から足した成果物（`webui/addons.py`・13a）を 1 つ保存する。作るのに時間がかかる（図を焼く）
+// ＝作っている間はボタンを止めて知らせの欄に 1 文（二度押しで 2 本作らない）
+async function saveSheetExport(x, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    projNote("");
+    await flushAll();
+    projNote(labels.export_busy || "");
+    const r = await post("/api/sheet/export", { key: x.key });
+    const d = await r.json().catch(() => ({}));
+    projNote("");
+    if (!r.ok) { projNote(d.message || d.error || String(r.status), true); return; }
+    const types = [{ description: x.description, accept: { [x.mime]: [x.suffix] } }];
+    const name = await saveTextFile(d.text, d.name, types, x.mime);
+    if (name !== null) projNote(labels.file_saved.replace("{path}", name));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 // ---- 画面の画像（10d）＝地図と断面図を別々に（2026-11-08 経営者） --------------------
@@ -2582,6 +2606,7 @@ async function poll() {
         buildReadout("distances", s.distances || []);
         if (Number.isInteger(s.db_digits)) dbDigits = s.db_digits;
         if (!map) initMap(s.basemap || { id: "pale" });
+        sheetExports = s.sheet_exports || [];       // 面を並べる前に（道具の列が読む・13a）
         if (s.sheet_spec) {
           spec = s.sheet_spec;
           buildTabs();

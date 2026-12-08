@@ -45,6 +45,9 @@ webui/server.py
     POST /api/sheet/kml          … 同じく KML（複数経路だけ・ほかの面は 409）。`{"item": 番号}` を
                                    送れば選んだ行の `path.kml`（その行が計算できていなければ 409）・
                                    送らなければ全件の `summary.kml`（I-263）
+    POST /api/sheet/export       … `{"key"}`＝外から足した成果物（`webui/addons.py`・ステージ13a）`{"text", "name"}`
+                                   （知らない鍵は 400・全件そろっていない・その面に無いは 409・
+                                   書き手の失敗は 500＋画面の 1 文 `message`）
     POST /api/image/map          … 今の版の地図の PNG `{"png"（base64）, "name"}`（帳票と同じ絵＝
                                    判定が出る前は 409・背景が取れなければ 503＋画面の 1 文）
     GET  /tile/<src>/<z>/<x>/<y>.png … `dem.basemap_tile_png`
@@ -76,6 +79,7 @@ from core import models
 from core import terrain_grid
 from core import units
 from core import version
+from webui import addons
 from webui import docs as docs_mod
 from webui import exports
 from webui import files as files_mod
@@ -299,6 +303,7 @@ def labels() -> "dict[str, str]":
         "save_profile_png": i18n.t("webui_save_profile_png"),
         "no_profile": i18n.t("webui_no_profile"),
         "file_saved": i18n.t("webui_file_saved"),
+        "export_busy": i18n.t("webui_export_busy"),      # 外から足した成果物（13a）を作っている間
         "tab_compare": i18n.t("scn_tab_compare"),
         "tab_sweep": i18n.t("scn_tab_sweep"),
         "add_cond": i18n.t("scn_add_cond"),
@@ -476,6 +481,28 @@ class WebServer:
             return 503, {"message": i18n.t("html_map_unavailable")}
         return 200, {"png": base64.b64encode(png).decode("ascii"), "name": "map.png"}
 
+    def sheet_export(self, key: Any) -> "tuple[int, dict[str, Any]]":
+        """外から足した成果物（`webui/addons.py`・ステージ13a）の `(状態, 本文)`。"""
+        export = addons.find(key)
+        if export is None:
+            return 400, {"error": "unknown export"}
+        got = self.worker.sheet_run()
+        if got is None:                                  # 計算中・入力待ち・古い版
+            return 409, {"message": i18n.t("webui_no_result")}
+        if got[0] not in export.workspaces:
+            return 409, {"message": i18n.t("webui_export_not_here")}
+        with self._settings_lock:
+            coord_format = self.app_cfg.get("coord_format", "dd")
+        ctx = addons.ExportContext(project_name=self.project_meta.get("project_name", ""),
+                                   memo=self.project_meta.get("memo", ""),
+                                   basemap=self.basemap, coord_format=coord_format)
+        try:
+            name, text = export.write(got[0], got[1], ctx)
+        except Exception as e:                           # 書き手の失敗＝画面に 1 文（traceback はログへ）
+            logger.exception("webui: 成果物 %s を作れない", export.key)
+            return 500, {"message": i18n.t("webui_export_failed").format(error=e)}
+        return 200, {"text": text, "name": name}
+
     @property
     def url(self) -> str:
         """Edge に渡す URL（鍵は断片＝サーバーへは送られない・JS が読む）。"""
@@ -519,6 +546,7 @@ class WebServer:
             snap["db_digits"] = units.DB_DECIMALS
             snap["basemap"] = self.basemap_payload()
             snap["settings"] = self.settings_payload()
+            snap["sheet_exports"] = addons.payload(i18n.t)   # 外から足した成果物（13a・無ければ空）
         return snap
 
     def basemap_payload(self) -> "dict[str, Any]":
@@ -808,6 +836,11 @@ def _make_handler(app: WebServer) -> type:
                 if made is None:                         # 選んだ行が計算できていない
                     return self._json(409, {"message": i18n.t("webui_no_path_kml")})
                 return self._json(200, {"text": made[1], "name": made[0]})
+            if parts.path == "/api/sheet/export":
+                body = self._body()
+                if body is None:
+                    return self._json(400, {"error": "bad body"})
+                return self._json(*app.sheet_export(body.get("key")))
             if parts.path == "/api/image/map":
                 body = self._body()
                 item = (body or {}).get("item")          # 画面で選んだ件（B-391）

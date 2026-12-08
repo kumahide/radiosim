@@ -325,3 +325,94 @@ def test_the_labels_carry_the_save_words():
     labels = webserver.labels()
     assert labels["save_csv"] and labels["save_kml"] and "{path}" in labels["file_saved"]
     assert labels["save_map_png"] and labels["save_profile_png"] and labels["no_profile"]
+
+
+# ---- 外から足す成果物（`webui/addons.py`・Link 1.0 ステージ13a） ----------------------
+# 🔒 縛るもの＝何も登録しなければ画面へ何も渡らず口は 400（Lite は今のまま）・登録すれば
+# その面でだけ書き手が今の版の全件の結果と画面の状態を受け取り、本文を返す・
+# 全件そろう前と面違いは 409＋1 文・書き手の失敗は 500＋1 文（画面は止まらない）。
+
+
+@pytest.fixture
+def registry(monkeypatch):
+    from webui import addons
+    monkeypatch.setattr(addons, "_EXPORTS", [])
+    return addons
+
+
+def test_nothing_is_offered_when_nothing_is_registered(web, registry):
+    assert web.state_payload(0, timeout=0)["sheet_exports"] == []
+    web.worker.submit({}, workspace="batch", sheets={"batch": [_ROW]})
+    web.worker.step()
+    assert _post_csv(web, "/api/sheet/export", {"key": "report"})[0] == 400
+
+
+def test_a_registered_export_writes_from_the_current_results(web, registry):
+    from core import i18n
+    seen = []
+
+    def write(workspace, run, ctx):
+        seen.append((workspace, run, ctx))
+        return "report_all.html", f"<html>{len(run)}</html>"
+
+    registry.register_sheet_export(registry.SheetExport(
+        key="report", label_key="webui_save_csv", workspaces=("batch", "multihop"), write=write))
+    offered = web.state_payload(0, timeout=0)["sheet_exports"]
+    assert offered == [{"key": "report", "label": i18n.t("webui_save_csv"),
+                        "workspaces": ["batch", "multihop"], "mime": "text/html",
+                        "suffix": ".html", "description": "HTML"}]
+    code, body = _post_csv(web, "/api/sheet/export", {"key": "report"})
+    assert code == 409 and body["message"] == i18n.t("webui_no_result")   # まだ計算していない
+    web.project_meta.update(project_name="案件", memo="メモ")
+    web.app_cfg["coord_format"] = "dms"
+    web.worker.submit({}, workspace="batch", sheets={"batch": [_ROW]})
+    web.worker.step()
+    code, body = _post_csv(web, "/api/sheet/export", {"key": "report"})
+    assert code == 200 and body == {"text": "<html>1</html>", "name": "report_all.html"}
+    workspace, run, ctx = seen[-1]
+    assert workspace == "batch" and run[0].row.path_id == "A1"
+    assert (ctx.project_name, ctx.memo, ctx.coord_format) == ("案件", "メモ", "dms")
+    # 登録した面の外は 409（条件探索）・知らない鍵と形の誤りは 400
+    web.worker.submit({}, workspace="scenario")
+    assert _post_csv(web, "/api/sheet/export", {"key": "nope"})[0] == 400
+    assert _post_csv(web, "/api/sheet/export", {"key": 1})[0] == 400
+
+
+def test_an_export_that_fails_answers_one_sentence(web, registry):
+    from core import i18n
+
+    def write(workspace, run, ctx):
+        raise RuntimeError("図を焼けない")
+
+    registry.register_sheet_export(registry.SheetExport(
+        key="report", label_key="webui_save_csv", workspaces=("batch",), write=write))
+    web.worker.submit({}, workspace="batch", sheets={"batch": [_ROW]})
+    web.worker.step()
+    code, body = _post_csv(web, "/api/sheet/export", {"key": "report"})
+    assert code == 500 and body["message"] == i18n.t("webui_export_failed").format(error="図を焼けない")
+
+
+def test_an_export_is_refused_on_another_sheet(web, registry):
+    from core import i18n
+    registry.register_sheet_export(registry.SheetExport(
+        key="report", label_key="webui_save_csv", workspaces=("scenario",),
+        write=lambda w, r, c: ("x.html", "")))
+    web.worker.submit({}, workspace="batch", sheets={"batch": [_ROW]})
+    web.worker.step()
+    code, body = _post_csv(web, "/api/sheet/export", {"key": "report"})
+    assert code == 409 and body["message"] == i18n.t("webui_export_not_here")
+
+
+def test_the_registry_refuses_a_second_key_and_unknown_sheets(registry):
+    ok = registry.SheetExport(key="report", label_key="k", workspaces=("batch",),
+                              write=lambda w, r, c: ("", ""))
+    registry.register_sheet_export(ok)
+    with pytest.raises(ValueError):
+        registry.register_sheet_export(ok)
+    for bad in (dict(key="Report"), dict(key=""), dict(workspaces=()), dict(workspaces=("single",))):
+        fields = {"key": "other", "label_key": "k", "workspaces": ("batch",),
+                  "write": lambda w, r, c: ("", ""), **bad}
+        with pytest.raises(ValueError):
+            registry.register_sheet_export(registry.SheetExport(**fields))
+    assert [e.key for e in registry.sheet_exports()] == ["report"]
+    assert webserver.labels()["export_busy"]
