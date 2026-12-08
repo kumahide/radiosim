@@ -844,6 +844,28 @@ def test_a_mismatched_interpreter_is_told_but_does_not_stop(monkeypatch, capsys)
     assert "C:/a/python.exe" in err and "C:/b/python.exe" in err and "-m webui" in err
 
 
+def test_the_installer_language_decides_the_first_start(monkeypatch, tmp_path):
+    # B-406＝ウィザードで選んだ言語（install_lang.txt）で初回起動が出る。直す前は入口が
+    # cfg["lang"] を直に読み、設定ファイルの無い初回は既定の英語で出ていた
+    import functools
+
+    import webui.__main__ as m
+    from core import config
+
+    seed = tmp_path / "install_lang.txt"
+    seed.write_text("japanese", encoding="utf-8")
+    conf = tmp_path / "radiosim_conf.json"
+    monkeypatch.setattr(config, "INSTALL_LANG_FILE", str(seed))
+    monkeypatch.setattr(config, "_os_ui_lang", lambda: "en")       # OS は英語＝種だけが日本語
+    monkeypatch.setattr(config, "startup_lang", functools.partial(config.startup_lang, path=str(conf)))
+    cfg = config.load_config(str(conf))
+    assert cfg["lang"] == "en"
+    assert m._startup_lang(cfg) == "ja"
+    # 保存の土台（サーバーの app_cfg）にも入る＝別の設定を保存しても英語へ戻らない
+    assert cfg["lang"] == "ja"
+    assert config.load_config(str(conf))["lang"] == "ja"
+
+
 _STARTUP_PATH = """
 import sys
 import webui.__main__ as m
