@@ -199,8 +199,10 @@ def _doc_page(body: str, lang: str) -> str:
     m = _H1_RE.search(body)
     title = html.unescape(re.sub(r"<[^>]+>", "", m.group(1))).strip() if m else ""
     title = html.escape(title or version.APP_NAME)
-    return (f'<!DOCTYPE html><html lang="{lang}">'
-            f'<head><meta charset="UTF-8"><title>{title}</title><style>{_DOC_STYLE}</style></head>'
+    # 訳さない印（B-403）＝画面の言語で書いた版を配る。`lang` だけでは Edge が字の中身
+    # （英字のコマンド・パス・単位）から推して吹き出しを出した（B-402 と同じ）
+    return (f'<!DOCTYPE html><html lang="{lang}" translate="no">'
+            f'<head><meta charset="UTF-8"><meta name="google" content="notranslate"><title>{title}</title><style>{_DOC_STYLE}</style></head>'
             f'<body>{body}</body></html>')
 
 

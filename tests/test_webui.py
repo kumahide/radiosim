@@ -1317,6 +1317,47 @@ def test_the_document_window_opens_in_its_own_profile_at_the_side(monkeypatch, t
     assert not any(a.startswith("--window-") for a in started[1])
 
 
+def test_the_document_window_is_brought_forward(monkeypatch, tmp_path):
+    """B-404＝文書の窓を起こすのは裏のサーバー＝Windows が前に出させない。起こす前の窓を覚え、
+    新しく見えた文書の Edge の窓を前へ出す（2 つ目からは開いている文書の Edge へ渡される）。"""
+    from webui import edge
+    before = [(1, 100), (2, 200)]                        # 前からあった窓（アプリの窓など）
+    assert edge.new_window(before + [(3, 300)], {1, 2}, {300}) == 3
+    assert edge.new_window(before + [(3, 999)], {1, 2}, {300}) is None     # ほかの Edge の窓
+    assert edge.new_window(before, {1, 2}, {100}) is None                  # 前からある窓は出さない
+
+    class Proc:
+        pid = 300
+
+        def poll(self):
+            return None
+
+    raised = []
+    monkeypatch.setattr(edge, "top_windows", lambda: before + [(3, 300)])
+    monkeypatch.setattr(edge, "raise_window", raised.append)
+    monkeypatch.setattr(edge, "_doc_pid", None)
+    assert edge.bring_forward(Proc(), {1, 2}, timeout=1.0) == 3 and raised == [3]
+    assert edge._doc_pid == 300
+
+    class HandedOff(Proc):                               # 2 つ目＝親はすぐ終わり、窓は pid 300 の側に出る
+        pid = 400
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(edge, "top_windows", lambda: before + [(3, 300), (5, 300)])
+    assert edge.bring_forward(HandedOff(), {1, 2, 3}, timeout=1.0) == 5 and raised == [3, 5]
+    assert edge._doc_pid == 300
+
+
+def test_the_document_page_asks_not_to_be_translated():
+    """B-403＝説明書の頁も `lang` だけでは Edge が字の中身から推して吹き出しを出す。"""
+    from webui import docs
+    page = docs._doc_page("<h1>説明書</h1><p>`pip install` と dBm</p>", "ja")
+    assert '<html lang="ja" translate="no">' in page
+    assert '<meta name="google" content="notranslate">' in page
+
+
 def test_the_side_of_the_screen_is_the_right_half_of_the_work_area():
     """右半分は作業領域（タスクバーを除く）から取り、DIP で返す（B-400）。"""
     import sys

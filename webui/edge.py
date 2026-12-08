@@ -139,7 +139,100 @@ def open_doc_window(edge: str, url: str, profile_dir: str) -> Window:
     """
     docs = doc_profile(profile_dir)
     os.makedirs(docs, exist_ok=True)
-    return Window(subprocess.Popen(edge_command(edge, url, docs, maximized=False, bounds=side_bounds())))
+    before = {hwnd for hwnd, _ in top_windows()}
+    win = Window(subprocess.Popen(edge_command(edge, url, docs, maximized=False, bounds=side_bounds())))
+    threading.Thread(target=bring_forward, args=(win.proc, before), daemon=True,
+                     name="doc-window-forward").start()
+    return win
+
+
+# ── 文書の窓を前へ出す（B-404）──────────────────────────────────────────────
+# 文書の窓を起こすのは裏のサーバー（前にいないプロセス）なので、Windows は新しい窓を前に
+# 出させず、アプリの窓の裏で開いた。窓が見えたら、前面の窓の入力につないで前へ出す。
+
+_EDGE_CLASS = "Chrome_WidgetWin_1"
+_FORWARD_S = 10.0
+_doc_pid: "int | None" = None                            # 文書の窓の Edge＝2 つ目からはここへ渡される
+
+
+def top_windows() -> "list[tuple[int, int]]":
+    """見えている最上位の Edge の窓（持ち主の窓の無いもの）＝`(hwnd, pid)` を前から順に。Windows の外は空。"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32                    # type: ignore[attr-defined]
+    except (ImportError, AttributeError, OSError):
+        return []
+    found: "list[tuple[int, int]]" = []
+    buf = ctypes.create_unicode_buffer(64)
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _lparam):
+        if user32.IsWindowVisible(hwnd) and not user32.GetWindow(hwnd, 4):     # GW_OWNER
+            user32.GetClassNameW(hwnd, buf, len(buf))
+            if buf.value == _EDGE_CLASS:
+                pid = wintypes.DWORD()
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                found.append((int(hwnd), int(pid.value)))
+        return True
+
+    user32.EnumWindows(each, 0)
+    return found
+
+
+def new_window(windows: "list[tuple[int, int]]", before: "set[int]", pids: "set[int]") -> "int | None":
+    """起こす前に無かった窓のうち、文書の Edge（起こした親か、渡された先）のもの＝いちばん前の 1 つ。"""
+    for hwnd, pid in windows:
+        if hwnd not in before and pid in pids:
+            return hwnd
+    return None
+
+
+def raise_window(hwnd: int) -> bool:
+    """窓を前へ出す。前面の窓のスレッドの入力につないでから出す（つながないと Windows が黙って断る）。"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32                    # type: ignore[attr-defined]
+        kernel32 = ctypes.windll.kernel32                # type: ignore[attr-defined]
+    except (ImportError, AttributeError, OSError):
+        return False
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    target = wintypes.HWND(hwnd)
+    fg = user32.GetForegroundWindow()
+    fg_tid = user32.GetWindowThreadProcessId(fg, None) if fg else 0
+    me = kernel32.GetCurrentThreadId()
+    attached = bool(fg_tid and fg_tid != me and user32.AttachThreadInput(me, fg_tid, True))
+    try:
+        if user32.IsIconic(target):
+            user32.ShowWindow(target, 9)                 # SW_RESTORE
+        user32.BringWindowToTop(target)
+        return bool(user32.SetForegroundWindow(target))
+    finally:
+        if attached:
+            user32.AttachThreadInput(me, fg_tid, False)
+
+
+def bring_forward(proc: "subprocess.Popen[bytes]", before: "set[int]", timeout: float = _FORWARD_S) -> "int | None":
+    """起こした文書の窓が見えるまで待ち、前へ出す。出した窓（見つからなければ None）。
+
+    2 つ目からは、起こした親はすぐ終わり、窓は開いている文書の Edge へ渡される＝そちらの窓も探す。
+    """
+    global _doc_pid
+    pid = getattr(proc, "pid", None)
+    if pid is None:
+        return None
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        pids = {pid} | ({_doc_pid} if _doc_pid else set())
+        hwnd = new_window(top_windows(), before, pids)
+        if hwnd is not None:
+            if proc.poll() is None:
+                _doc_pid = pid
+            raise_window(hwnd)
+            return hwnd
+        time.sleep(0.1)
+    return None
 
 
 def wait_window(win: Window, closed: threading.Event) -> None:
