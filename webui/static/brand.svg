@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="255 15 2350 355" width="2350" height="355">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="255 15 2300 355" width="2300" height="355">
 <!--
   RadioSim Link のロゴとアイコンの元（I-238・Link 1.0 ステージ8e）。座標は旧 logo.png（2172x502）のまま。
-  「Link」は「Sim」の右に同じ字の大きさで並べる（9f の答え）＝語の間は Segoe UI Bold 294px の空き 1 つ。
+  「Link」は「Sim」の右に同じ字の大きさで並べる（9f の答え）＝語の間は 30（はじめは Segoe UI Bold 294px の空き 1 つ＝80 だったが、離れて見えるので経営者の指示で詰めた）。
   画面はこの SVG をそのまま描く（表示倍率に追従する）。exe とインストーラのアイコン（icon.ico）は
   buildtools/build_link.py が <g id="icon"> を抜き出し、<use> を展開して単独の SVG にしてから Tk 9 で焼く。
   ⚠️ icon と mark の中は図形と表示属性だけで書く＝Tk の SVG 読み（nanosvg）は <text>・<use>・<style> を描かない。
@@ -50,6 +50,6 @@
   <rect class="blue" x="1620.5" y="203" width="38" height="145"/>
   <text class="word blue" x="1679" y="348" textLength="266" lengthAdjust="spacingAndGlyphs">m</text>
   <use href="#mark" transform="translate(1639.5 158.5)"/>
-  <text class="word edition" x="2025" y="348" textLength="567" lengthAdjust="spacingAndGlyphs">Link</text>
+  <text class="word edition" x="1975" y="348" textLength="567" lengthAdjust="spacingAndGlyphs">Link</text>
 </g>
 </svg>
