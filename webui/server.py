@@ -445,7 +445,7 @@ class WebServer:
         self.app_cfg: dict[str, str] = app_cfg if app_cfg is not None else {}
         self._settings_lock = threading.Lock()
         #: 「地図のキャッシュ」の枠の背景の取得（I-267）＝走るのはいつも 1 本
-        self.cache_job = map_cache.CacheJob()
+        self.cache_job = map_cache.CacheJob(on_change=lambda: self.worker.forget_terrain())
         lis = listener or Listener()
         self.token = lis.token
         self.basemap = basemap

@@ -121,11 +121,11 @@ class AppState:
         持つのは利用者が書いた字のまま＝画面へ返す欄の字を書き換えない。読めない字はそのまま＝
         判定は計算の側の入力の検査に任せる。
         """
-        with self._cond:
-            inputs = {**self._inputs, "calc_profile": self._profile}
+        with self._cond:                                 # 版も写しと同じ錠で読む（B-408）
+            version, inputs = self._version, {**self._inputs, "calc_profile": self._profile}
         for key in ("start", "end"):
             inputs[key] = coords.to_dd_str(inputs[key])
-        return self._version, inputs
+        return version, inputs
 
     def workspace_snapshot(self) -> "tuple[int, str, dict[str, Any]]":
         """(今の版, 今の作業面, 面の入力の写し)。入力の集合は `snapshot` と同じ版で読む。"""

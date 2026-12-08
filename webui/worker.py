@@ -187,6 +187,10 @@ class Worker:
         self._fetch_key: Any = None                      # 取得中の地形の鍵
         self._terrain: Any = None
         self._terrain_key: Any = None
+        #: 地図のキャッシュの世代（B-409）＝取り直し・削除で進む。持ち越した地形は、取り始めた
+        #: 時の世代（`_terrain_gen`）が今の世代と同じときだけ使う
+        self._cache_gen = 0
+        self._terrain_gen = -1
         self._sheet_cancel: "threading.Event | None" = None   # 作業面の実行の取り消し
         self._shapes: "tuple[int, list]" = (0, [])        # (版, 各件の (地形, 入力) か None)
         self._runs: "tuple[int, str, Any]" = (0, "", None)   # (版, 面, 全件の結果)＝保存の元
@@ -211,6 +215,14 @@ class Worker:
                 self._sheet_cancel.set()
         self._wake.set()
         return version
+
+    def forget_terrain(self) -> None:
+        """地図のキャッシュを取得・取り直し・削除した（B-409）＝持ち越した地形を次の回で取り直させる。
+
+        版は進めない（入力は変わっていない）＝次に計算する回から効く。
+        """
+        with self._lock:
+            self._cache_gen += 1
 
     def profile_for(self, version: int, item: int) -> "dict | None":
         """作業面の `item` 件目の断面図（`version` が今の版で、その件に地形があるときだけ）。"""
@@ -379,7 +391,9 @@ class Worker:
         if problems:
             raise _InputProblem(problems[0])
         key = self._key(params)
-        if key != self._terrain_key:
+        with self._lock:
+            stale = self._terrain_gen != self._cache_gen
+        if key != self._terrain_key or stale:
             if not self._fetch_terrain(version, params, key):
                 return
             if self.state.version != version:            # 取得の間に入力が進んだ
@@ -420,6 +434,7 @@ class Worker:
         cancel = threading.Event()
         with self._lock:
             self._cancel, self._fetch_key = cancel, key
+            gen = self._cache_gen                        # 取り始めた時の世代（取る間に進めば次で取り直す）
         total = int(getattr(params, "num", 0))
         try:
             terrain = self._fetch(
@@ -441,4 +456,6 @@ class Worker:
             with self._lock:
                 self._cancel, self._fetch_key = None, None
         self._terrain, self._terrain_key = terrain, key
+        with self._lock:
+            self._terrain_gen = gen
         return True

@@ -120,6 +120,23 @@ def test_the_snapshot_is_a_copy():
     assert st.workspace_snapshot()[2]["batch"][0]["id"] == "A1"
 
 
+def test_the_snapshot_version_belongs_to_the_inputs_it_copied(monkeypatch):
+    """B-408＝座標を十進度へ直す間（錠の外）に入力が進んでも、返す版は写した入力の版。"""
+    from webui import state as state_mod
+    st = AppState({"p_tx": "20.0"})
+    real = state_mod.coords.to_dd_str
+    bumped = []
+
+    def converting(text):
+        if not bumped:
+            bumped.append(st.update({"p_tx": "30.0"}))
+        return real(text)
+    monkeypatch.setattr(state_mod.coords, "to_dd_str", converting)
+    version, inputs = st.snapshot()
+    assert bumped == [2]
+    assert (version, inputs["p_tx"]) == (1, "20.0")
+
+
 def test_wait_carries_the_workspace_and_the_sheets():
     st = AppState()
     st.update({}, workspace="multihop")

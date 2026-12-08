@@ -25,7 +25,7 @@ from __future__ import annotations
 import logging
 import math
 import threading
-from typing import Any
+from typing import Any, Callable
 
 from core import dem_sources
 from core import i18n
@@ -215,9 +215,14 @@ def _done_text(result: "dict[str, int]") -> str:
 
 
 class CacheJob:
-    """背景の取得 1 本と、その進み具合（`progress` で画面へ）。"""
+    """背景の取得 1 本と、その進み具合（`progress` で画面へ）。
 
-    def __init__(self) -> None:
+    `on_change`＝キャッシュの中身を変えた後に呼ぶ（取得・取り直しの終わりと削除の後）＝計算が
+    持ち越した地形を捨てさせる（B-409・`Worker.forget_terrain`）。
+    """
+
+    def __init__(self, on_change: "Callable[[], None]" = lambda: None) -> None:
+        self._on_change = on_change
         self._lock = threading.Lock()
         self._thread: "threading.Thread | None" = None
         self._cancel = threading.Event()
@@ -274,6 +279,8 @@ class CacheJob:
                 self._message = i18n.t("webui_cache_failed").format(error=e)
                 self._failed = True
             return
+        finally:
+            self._on_change()                         # 途中で止まっても書いた分はある（B-409）
         with self._lock:
             if cancel.is_set():
                 self._message = i18n.t("webui_cache_cancelled").format(
@@ -316,4 +323,5 @@ class CacheJob:
         finally:
             with self._lock:
                 self._deleting = False
+            self._on_change()                         # 消した分を計算が持ち越さない（B-409）
         return {"message": i18n.t("tm_delete_done").format(deleted=result["deleted"])}
