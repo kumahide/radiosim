@@ -1710,6 +1710,40 @@ async function saveTextFile(data, name, types, mime, onError) {
   }
 }
 
+// 作るのに時間がかかるもの（サーバーが図を焼く）＝**先に**保存先を選ばせてから作って書く。
+// `showSaveFilePicker` は押してから数秒しか窓を出せない＝作るのを待ってから出すと
+// 「Must be handling a user gesture」で断られる（13a・経営者の Edge で帳票が保存できなかった）。
+// `produce()` は中身（文字列か Blob）を返す。失敗なら知らせの欄に自分で出して null を返す。
+// 選んだのに作れなかったときは、選んだ時点でできた空のファイルを消す（中身のあるファイルは触らない）
+async function pickThenSave(name, types, mime, produce) {
+  if (!window.showSaveFilePicker) {
+    const data = await produce();
+    return data === null ? null : saveTextFile(data, name, types, mime);
+  }
+  let h;
+  try {
+    h = await window.showSaveFilePicker({ suggestedName: name, types });
+  } catch (e) {
+    if (e && e.name === "AbortError") return null;     // 選ぶ画面を閉じた＝何もしない
+    projNote(e && e.message ? e.message : String(e), true);
+    return null;
+  }
+  const data = await produce();
+  try {
+    if (data === null) {
+      if ((await h.getFile()).size === 0 && h.remove) await h.remove();
+      return null;
+    }
+    const w = await h.createWritable();
+    await w.write(data);
+    await w.close();
+    return h.name;
+  } catch (e) {
+    if (data !== null) projNote(e && e.message ? e.message : String(e), true);
+    return null;
+  }
+}
+
 async function saveProject() {
   projNote("");
   await flushAll();
@@ -1764,19 +1798,21 @@ function saveRowKml() {
 }
 
 // 外から足した成果物（`webui/addons.py`・13a）を 1 つ保存する。作るのに時間がかかる（図を焼く）
-// ＝作っている間はボタンを止めて知らせの欄に 1 文（二度押しで 2 本作らない）
+// ＝先に保存先を選ばせ（`pickThenSave`）、作っている間はボタンを止めて知らせの欄に 1 文（二度押しで 2 本作らない）
 async function saveSheetExport(x, btn) {
   if (btn) btn.disabled = true;
   try {
     projNote("");
-    await flushAll();
-    projNote(labels.export_busy || "");
-    const r = await post("/api/sheet/export", { key: x.key });
-    const d = await r.json().catch(() => ({}));
-    projNote("");
-    if (!r.ok) { projNote(d.message || d.error || String(r.status), true); return; }
     const types = [{ description: x.description, accept: { [x.mime]: [x.suffix] } }];
-    const name = await saveTextFile(d.text, d.name, types, x.mime);
+    const name = await pickThenSave((x.filenames || {})[workspace] || x.key + x.suffix, types, x.mime, async () => {
+      await flushAll();
+      projNote(labels.export_busy || "");
+      const r = await post("/api/sheet/export", { key: x.key });
+      const d = await r.json().catch(() => ({}));
+      projNote("");
+      if (!r.ok) { projNote(d.message || d.error || String(r.status), true); return null; }
+      return d.text;
+    });
     if (name !== null) projNote(labels.file_saved.replace("{path}", name));
   } finally {
     if (btn) btn.disabled = false;
@@ -1788,15 +1824,20 @@ const PNG_TYPES = [{ description: "PNG", accept: { "image/png": [".png"] } }];
 const ZIP_TYPES = [{ description: "ZIP", accept: { "application/zip": [".zip"] } }];
 
 // 地図＝帳票と同じ絵をサーバーが焼く（Leaflet の絵はタイルの canvas が無く PNG にできない）
+// ＝タイルを取りに行くので時間がかかり得る＝先に保存先を選ばせる（`pickThenSave`）
 async function saveMapPng() {
   projNote("");
-  await flushAll();
-  // 選んだ件を渡す＝条件探索の 1 本を画面と同じ語で描く（B-391）
-  const r = await post("/api/image/map", selected !== null ? { item: selected } : {});
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) { projNote(d.message || d.error || String(r.status), true); return; }
-  const bytes = Uint8Array.from(atob(d.png), (c) => c.charCodeAt(0));
-  const name = await saveTextFile(new Blob([bytes], { type: "image/png" }), d.name, PNG_TYPES, "image/png");
+  // 選んだ件はいまの値を取っておく＝保存先を選んでいる間に選び直しても、押したときの 1 本を描く
+  const item = selected;
+  const name = await pickThenSave("map.png", PNG_TYPES, "image/png", async () => {
+    await flushAll();
+    // 選んだ件を渡す＝条件探索の 1 本を画面と同じ語で描く（B-391）
+    const r = await post("/api/image/map", item !== null ? { item } : {});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { projNote(d.message || d.error || String(r.status), true); return null; }
+    const bytes = Uint8Array.from(atob(d.png), (c) => c.charCodeAt(0));
+    return new Blob([bytes], { type: "image/png" });
+  });
   if (name !== null) projNote(labels.file_saved.replace("{path}", name));
 }
 

@@ -16,7 +16,7 @@ webui/addons.py
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 
 @dataclass(frozen=True)
@@ -35,8 +35,11 @@ class ExportContext:
 class SheetExport:
     """作業面の成果物 1 種。
 
-    `write(面, 中身, 状態)` は `(ファイル名, 本文)` を返す＝中身の形は `Worker.sheet_run` の docstring。
+    `write(面, 中身, 状態)` は本文を返す＝中身の形は `Worker.sheet_run` の docstring。
     失敗は例外で知らせる（画面に 1 文で出す）。
+    🔑 ファイル名は `filenames`（面ごと）で**先に**決めておく＝画面は押した直後に保存先を選ばせて
+    から本文を作らせる（`showSaveFilePicker` は押してから数秒しか窓を出せない＝作るのを待って
+    から出すと断られる）。
     """
     #: 口の鍵（画面が送る名前・英小文字と `_` だけ）
     key: str
@@ -44,7 +47,9 @@ class SheetExport:
     label_key: str
     #: ボタンを出す面（`batch`・`multihop`・`scenario` のどれか）
     workspaces: "tuple[str, ...]"
-    write: "Callable[[str, Any, ExportContext], tuple[str, str]]"
+    write: "Callable[[str, Any, ExportContext], str]"
+    #: 面ごとの既定のファイル名（`workspaces` の面をすべて持つ・名前は `suffix` で終わる）
+    filenames: "Mapping[str, str]"
     #: 保存の画面の種類（`showSaveFilePicker` の `types` と、無いときの Blob の型）
     mime: str = "text/html"
     suffix: str = ".html"
@@ -63,6 +68,9 @@ def register_sheet_export(export: SheetExport) -> None:
         raise ValueError(f"register_sheet_export: {export.key!r} is already registered")
     if not export.workspaces or not set(export.workspaces) <= _WORKSPACES:
         raise ValueError(f"register_sheet_export: bad workspaces {export.workspaces!r}")
+    if any(not str(export.filenames.get(w, "")).endswith(export.suffix) or
+           len(export.filenames[w]) <= len(export.suffix) for w in export.workspaces):
+        raise ValueError(f"register_sheet_export: bad filenames {dict(export.filenames)!r}")
     _EXPORTS.append(export)
 
 
@@ -78,5 +86,6 @@ def find(key: Any) -> "SheetExport | None":
 def payload(label: "Callable[[str], str]") -> "list[dict[str, Any]]":
     """画面へ渡す一覧（字は今の言語で引いて渡す）。何も無ければ空＝画面は何も足さない。"""
     return [{"key": e.key, "label": label(e.label_key), "workspaces": list(e.workspaces),
-             "mime": e.mime, "suffix": e.suffix, "description": e.description}
+             "mime": e.mime, "suffix": e.suffix, "description": e.description,
+             "filenames": {w: e.filenames[w] for w in e.workspaces}}
             for e in _EXPORTS]

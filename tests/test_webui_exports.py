@@ -353,14 +353,17 @@ def test_a_registered_export_writes_from_the_current_results(web, registry):
 
     def write(workspace, run, ctx):
         seen.append((workspace, run, ctx))
-        return "report_all.html", f"<html>{len(run)}</html>"
+        return f"<html>{len(run)}</html>"
 
     registry.register_sheet_export(registry.SheetExport(
-        key="report", label_key="webui_save_csv", workspaces=("batch", "multihop"), write=write))
+        key="report", label_key="webui_save_csv", workspaces=("batch", "multihop"), write=write,
+        filenames={"batch": "report_all.html", "multihop": "route.html", "scenario": "unused.html"}))
     offered = web.state_payload(0, timeout=0)["sheet_exports"]
     assert offered == [{"key": "report", "label": i18n.t("webui_save_csv"),
                         "workspaces": ["batch", "multihop"], "mime": "text/html",
-                        "suffix": ".html", "description": "HTML"}]
+                        "suffix": ".html", "description": "HTML",
+                        # 保存先を先に選ばせる名前（登録した面の分だけ渡す）
+                        "filenames": {"batch": "report_all.html", "multihop": "route.html"}}]
     code, body = _post_csv(web, "/api/sheet/export", {"key": "report"})
     assert code == 409 and body["message"] == i18n.t("webui_no_result")   # まだ計算していない
     web.project_meta.update(project_name="案件", memo="メモ")
@@ -385,7 +388,8 @@ def test_an_export_that_fails_answers_one_sentence(web, registry):
         raise RuntimeError("図を焼けない")
 
     registry.register_sheet_export(registry.SheetExport(
-        key="report", label_key="webui_save_csv", workspaces=("batch",), write=write))
+        key="report", label_key="webui_save_csv", workspaces=("batch",), write=write,
+        filenames={"batch": "r.html"}))
     web.worker.submit({}, workspace="batch", sheets={"batch": [_ROW]})
     web.worker.step()
     code, body = _post_csv(web, "/api/sheet/export", {"key": "report"})
@@ -396,7 +400,7 @@ def test_an_export_is_refused_on_another_sheet(web, registry):
     from core import i18n
     registry.register_sheet_export(registry.SheetExport(
         key="report", label_key="webui_save_csv", workspaces=("scenario",),
-        write=lambda w, r, c: ("x.html", "")))
+        write=lambda w, r, c: "", filenames={"scenario": "x.html"}))
     web.worker.submit({}, workspace="batch", sheets={"batch": [_ROW]})
     web.worker.step()
     code, body = _post_csv(web, "/api/sheet/export", {"key": "report"})
@@ -405,14 +409,32 @@ def test_an_export_is_refused_on_another_sheet(web, registry):
 
 def test_the_registry_refuses_a_second_key_and_unknown_sheets(registry):
     ok = registry.SheetExport(key="report", label_key="k", workspaces=("batch",),
-                              write=lambda w, r, c: ("", ""))
+                              write=lambda w, r, c: "", filenames={"batch": "r.html"})
     registry.register_sheet_export(ok)
     with pytest.raises(ValueError):
         registry.register_sheet_export(ok)
-    for bad in (dict(key="Report"), dict(key=""), dict(workspaces=()), dict(workspaces=("single",))):
+    # 名前の無い面・拡張子の違う名前・拡張子だけの名前も断る（画面は保存先をこの名前で先に選ばせる）
+    for bad in (dict(key="Report"), dict(key=""), dict(workspaces=()), dict(workspaces=("single",)),
+                dict(filenames={}), dict(filenames={"batch": "r.csv"}), dict(filenames={"batch": ".html"})):
         fields = {"key": "other", "label_key": "k", "workspaces": ("batch",),
-                  "write": lambda w, r, c: ("", ""), **bad}
+                  "write": lambda w, r, c: "", "filenames": {"batch": "r.html"}, **bad}
         with pytest.raises(ValueError):
             registry.register_sheet_export(registry.SheetExport(**fields))
     assert [e.key for e in registry.sheet_exports()] == ["report"]
     assert webserver.labels()["export_busy"]
+
+
+def test_slow_saves_pick_the_file_before_the_server_works():
+    """サーバーが時間をかけて作るもの（帳票・地図の PNG）は、押した直後に保存先を選ばせる。
+
+    `showSaveFilePicker` は押してから数秒しか窓を出せない＝作るのを待ってから出すと
+    「Must be handling a user gesture」で断られる（13a・経営者の Edge で帳票が保存できなかった）。
+    """
+    import re
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "webui" / "static" / "app.js").read_text(encoding="utf-8")
+    for fn, url in (("saveSheetExport", "/api/sheet/export"), ("saveMapPng", "/api/image/map")):
+        body = re.search(rf"async function {fn}\(.*?\n}}\n", js, re.S).group(0)
+        assert body.index("pickThenSave(") < body.index(f'post("{url}"'), fn
+        assert "saveTextFile(" not in body, fn
+        assert "await flushAll()" not in body[:body.index("pickThenSave(")], fn

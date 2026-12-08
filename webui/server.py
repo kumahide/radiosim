@@ -497,11 +497,11 @@ class WebServer:
                                    memo=self.project_meta.get("memo", ""),
                                    basemap=self.basemap, coord_format=coord_format)
         try:
-            name, text = export.write(got[0], got[1], ctx)
+            text = export.write(got[0], got[1], ctx)
         except Exception as e:                           # 書き手の失敗＝画面に 1 文（traceback はログへ）
             logger.exception("webui: 成果物 %s を作れない", export.key)
             return 500, {"message": i18n.t("webui_export_failed").format(error=e)}
-        return 200, {"text": text, "name": name}
+        return 200, {"text": text, "name": export.filenames[got[0]]}
 
     @property
     def url(self) -> str:
