@@ -760,6 +760,29 @@ class TestDeclaredInterpreter:
         pair = runtime_env.interpreter_mismatch()
         assert pair == (other, sys.executable)
 
+    @pytest.mark.skipif(os.name != "nt", reason="pythonw.exe は Windows の入口")
+    def test_the_windowless_twin_is_not_a_mismatch(self, monkeypatch):
+        """同じフォルダの `pythonw.exe` で起動しても食い違いと言わないこと（B-405）。
+
+        🔴 2026-12-08 に venv の `pythonw -m webui` の起動が 4 回とも
+        「宣言された Python で起動していません」と咎められていた＝名前だけで比べていた。
+        """
+        from core import runtime_env
+
+        monkeypatch.setenv(runtime_env.DECLARED_ENV, sys.executable)
+        twin = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        monkeypatch.setattr(sys, "executable", twin)
+        assert runtime_env.interpreter_mismatch() is None
+
+    def test_a_windowless_python_elsewhere_is_still_a_mismatch(self, tmp_path):
+        """別のフォルダの `pythonw.exe` は別の実行系のまま（読み替えは同じフォルダだけ）。"""
+        from core import runtime_env
+
+        assert not runtime_env.same_interpreter(str(tmp_path / "a" / "python.exe"),
+                                                str(tmp_path / "b" / "pythonw.exe"))
+        assert not runtime_env.same_interpreter(str(tmp_path / "python.exe"),
+                                                str(tmp_path / "pythonx.exe"))
+
     def test_a_broken_declaration_is_a_mismatch_not_a_silent_pass(self, monkeypatch):
         """**宣言先が存在しない**ときも黙って通さないこと。
 
