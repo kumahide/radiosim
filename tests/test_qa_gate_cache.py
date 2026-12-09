@@ -692,6 +692,60 @@ class TestOnlyThisTurnsChanges:
         d = self._repo(tmp_path)
         assert '"decision":"block"' in self._node(d, "gate.mjs", {}).stdout
 
+    # ── I-254: この番に別の会話だけが書いたファイルは、こちらの番で止めない ──
+    def _transcript(self, tr, session, path, offset_s=1.0):
+        import datetime
+        ts = (datetime.datetime.now(datetime.timezone.utc)
+              + datetime.timedelta(seconds=offset_s)).isoformat().replace("+00:00", "Z")
+        entry = {"type": "assistant", "timestamp": ts, "sessionId": session,
+                 "message": {"content": [{"type": "tool_use", "name": "Edit",
+                                          "input": {"file_path": str(path)}}]}}
+        with (tr / f"{session}.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+
+    def _gate_with_transcripts(self, d, tmp_path, session="A"):
+        home = tmp_path / "home"        # 本物の会話の記録（~/.claude/projects）を読まない
+        home.mkdir(exist_ok=True)
+        env = {**os.environ, "RADIOSIM_PYTHON": str(d / "no-such-python.exe"),
+               "GIT_CEILING_DIRECTORIES": str(d.parent),
+               "USERPROFILE": str(home), "HOME": str(home)}
+        payload = {"cwd": str(d), "session_id": session,
+                   "transcript_path": str(tmp_path / "tr" / f"{session}.jsonl")}
+        return subprocess.run(["node", str(d / "tools" / "qa-hook" / "gate.mjs")],
+                              input=json.dumps(payload), cwd=str(d),
+                              capture_output=True, text=True, encoding="utf-8",
+                              timeout=60, env=env)
+
+    def test_a_py_written_only_by_another_session_this_turn_does_not_stop(self, tmp_path):
+        d = self._repo(tmp_path)
+        tr = tmp_path / "tr"
+        tr.mkdir()
+        self._node(d, "turn-baseline.mjs", {"session_id": "A"})
+        (d / "mine.py").write_text("y = 2\n", encoding="utf-8")
+        self._transcript(tr, "B", d / "mine.py")
+        r = self._gate_with_transcripts(d, tmp_path)
+        assert r.returncode == 0 and r.stdout == "", r.stdout
+
+    def test_a_py_written_by_both_sessions_is_checked(self, tmp_path):
+        d = self._repo(tmp_path)
+        tr = tmp_path / "tr"
+        tr.mkdir()
+        self._node(d, "turn-baseline.mjs", {"session_id": "A"})
+        (d / "mine.py").write_text("y = 2\n", encoding="utf-8")
+        self._transcript(tr, "B", d / "mine.py")
+        self._transcript(tr, "A", d / "mine.py")
+        assert '"decision":"block"' in self._gate_with_transcripts(d, tmp_path).stdout
+
+    def test_a_write_before_the_turn_is_not_attributed(self, tmp_path):
+        """番の初めより前の別の会話の書き込みでは外さない（この番で動かしたのは自分かもしれない）。"""
+        d = self._repo(tmp_path)
+        tr = tmp_path / "tr"
+        tr.mkdir()
+        self._transcript(tr, "B", d / "mine.py", offset_s=-3600)
+        self._node(d, "turn-baseline.mjs", {"session_id": "A"})
+        (d / "mine.py").write_text("y = 2\n", encoding="utf-8")
+        assert '"decision":"block"' in self._gate_with_transcripts(d, tmp_path).stdout
+
     def test_a_passing_stop_moves_the_baseline_to_the_end_of_the_turn(self, tmp_path):
         """通知で始まった番（UserPromptSubmit が来ない）も、前の番の終わりを起点にする。"""
         d = self._repo(tmp_path)

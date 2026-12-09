@@ -21,6 +21,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 
 import pytest
 
@@ -281,6 +282,22 @@ def test_terrain_is_fetched_once_while_only_the_link_budget_changes():
     assert len(calls) == 1
 
 
+def test_the_terrain_is_fetched_again_after_the_map_cache_changed():
+    # B-409＝地図のキャッシュを取り直す・消すと、地形の鍵が同じでも持ち越した地形を使わない
+    calls = []
+    st = _scenario_state()
+    w = Worker(st, fetch=lambda p, cb, cancel: calls.append(1) or "terrain",
+               key=_endpoints_key, calc=lambda t, p: _Result(), profile=_no_profile)
+    w.step()
+    w.forget_terrain()
+    w.submit({"p_tx": "13.0"})
+    w.step()
+    assert len(calls) == 2
+    w.submit({"p_tx": "14.0"})                            # 取り直した後はまた使い回す
+    w.step()
+    assert len(calls) == 2
+
+
 class _BlockingFetch:
     """取得中の状態を作る＝`release` か `cancel` が立つまで戻らない。"""
 
@@ -417,6 +434,24 @@ def test_every_breakdown_row_has_a_value_in_the_selected_row():
     assert [r["name"] for r in rows if r["name"] not in item] == []
     assert item["sens"] == float(st.snapshot()[1]["sens"])     # 入力から取る行
     assert all(r["label"] and r["unit"] for r in rows)
+
+
+@pytest.mark.parametrize("lang", ["ja", "en"])
+def test_the_first_time_guide_names_auto_calc_the_env_assumption_and_the_key_numbers(lang):
+    # I-261＝実行ボタンが無いこと・環境区分は利用者の仮定・EIRP／FSPL／マージンの意味を画面の中で短く
+    from core import i18n
+    before = i18n.current_lang()
+    i18n.set_lang(lang)
+    try:
+        tips = {r["name"]: r.get("tip") for r in webserver.breakdown()}
+        assert {n for n, t in tips.items() if t} == {"eirp", "fspl", "margin"}
+        env = next(f for g in webserver.form() for f in g["fields"] if f["key"] == "env_type")
+        assert i18n.t("env_los") in env["tip"]
+        assert webserver.labels()["auto_calc"]
+    finally:
+        i18n.set_lang(before)
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    assert "labels.auto_calc, labels.pick_row" in js and "tr.title = r.tip" in js
 
 
 def test_a_scenario_row_shows_the_budget_of_its_own_condition():
@@ -592,6 +627,24 @@ def test_every_label_the_script_uses_is_served():
     assert "{path}" in webserver.labels()["proj_saved"]       # JS が差し替える置き場
 
 
+def test_saving_waits_for_inputs_already_on_their_way():
+    # B-410＝保存の前の送り切りは、送っている最中の送り（左の列・面の表・面の切り替え）も待ち、
+    # 届かなかったものが残れば保存へ進まない（呼び手の全部が結果を見る）
+    import re
+    from core import i18n
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    assert "function flush() { return track(sendPending()); }" in js
+    assert "function flushSheet() { return track(sendSheets()); }" in js
+    assert "track(sendInputs({ workspace: key }))" in js
+    body = re.search(r"async function flushAll\(\) \{(.*?)\n\}", js, flags=re.S).group(1)
+    assert "while (sending.size) await Promise.allSettled([...sending]);" in body
+    assert "wsPending" in body and "return false;" in body
+    calls = re.findall(r"[^\n]*flushAll\(\)[^\n]*", js.replace(body, ""))
+    calls = [c for c in calls if "async function flushAll" not in c]
+    assert len(calls) == 4 and all(c.strip().startswith("if (!(await flushAll())) return") for c in calls), calls
+    assert webserver.labels()["save_unsent"] == i18n.t("webui_save_unsent")
+
+
 def test_the_map_places_points_on_every_workspace():
     # 地図から地点を置く＝左クリックと右クリックの両方を受け、4 つの面それぞれに置き先がある。
     # メニューの TX／RX は旧画面の右クリックの語
@@ -609,6 +662,68 @@ def test_the_map_places_points_on_every_workspace():
     assert found, "onMapClick が見つからない"
     handled = set(re.findall(r'workspace === "(\w+)"', found.group(1)))
     assert handled == set(sheets.WORKSPACES)
+
+
+def test_a_batch_row_goes_to_the_scenario_base_with_its_ends_and_heights_only():
+    # 複数経路の選んだ行を条件探索で調べる（I-270・経営者「端点と高さだけ渡す」）＝写すのはベース行の
+    # 鍵（`sheets.ENDPOINT_KEYS`）だけ。行だけの上書きは全部名前があり、知らせの 1 文に差す
+    import re
+
+    from core.batch_csv_schema import CSV_COLUMNS
+    from webui import sheets
+    lab = webserver.labels()
+    assert "{name}" in lab["to_scenario_done"] and "{rest}" in lab["to_scenario_done"]
+    assert "{cols}" in lab["to_scenario_rest"]
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    found = re.search(r"function rowToScenario\(at\) \{(.*?)\n\}", js, flags=re.S)
+    assert found, "rowToScenario が見つからない"
+    body = found.group(1)
+    assert "spec.base_ends.forEach" in body and "sendWorkspace(\"scenario\")" in body
+    overrides = re.search(r"const ROW_OVERRIDES = \[(.*?)\];", js).group(1)
+    keys = re.findall(r'"(\w+)"', overrides)
+    assert set(keys) == set(webserver.sheet_spec()["row_overrides"]) and set(keys) <= set(CSV_COLUMNS)
+    assert not set(keys) & set(sheets.ENDPOINT_KEYS)
+    # 選んだ行が無ければ押せない（末尾の行へ落とさない）
+    assert "targetButton(labels.to_scenario, () => (selected !== null" in js
+
+
+def test_batch_lines_carry_names_and_small_ends_without_burying_the_map():
+    # 複数経路の各線に経路名の札（B-397）と、選んでいない行の端に小さい T・R（I-271）。
+    # 札は重なったら隠す（選んだ行の札が先）・寄せたら数え直す
+    import re
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    found = re.search(r"function drawSheetLines\(complete\) \{(.*?)\n\}", js, flags=re.S)
+    assert found, "drawSheetLines が見つからない"
+    body = found.group(1)
+    assert re.search(r'if \(workspace === "batch"\) \{\s*if \(it\.label\) addPathName\(line, it, word\);\s*'
+                     r'if \(i !== selected\) addEndMarks\(it, i\);', body)
+    assert body.rstrip().endswith("declutterNames();")
+    assert 'map.on("zoomend", declutterNames)' in js
+    assert "layer.item === selected ? -1 : layer.item" in js       # 選んだ行の札を先に残す
+    assert "escapeHtml(it.label)" in js                            # 経路 ID は利用者の字
+    css = (pathlib.Path(webserver.STATIC_ROOT) / "style.css").read_text(encoding="utf-8")
+    assert ".pin.mini.rx" in css and ".leaflet-tooltip.path-label.hidden" in css
+
+
+def test_any_relay_point_can_be_picked_and_removed():
+    # 点の表の行を押すか欄に入ると、その点を選ぶ（B-399）。選んだ点は描き直しの外に持つ＝消すと詰めてきた点が
+    # 次の対象になり、点を足しても選びが残る。面を替えたら選びを捨てる
+    import re
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    assert re.search(r"^let focusPoint = null;", js, flags=re.M)
+    found = re.search(r"function renderMultihop\(tools, body\) \{(.*?)\n\}", js, flags=re.S)
+    assert found, "renderMultihop が見つからない"
+    body = found.group(1)
+    assert "let focusPoint" not in body                        # 描き直しで null に戻さない
+    assert 'tr.addEventListener("click", pick);' in body and 'tr.addEventListener("focusin", pick);' in body
+    assert 'setAttribute("aria-selected", String(k === focusPoint))' in body
+    assert "const at = isRelay(focusPoint) ? focusPoint : pts.length - 2;" in body
+    ws = re.search(r"function setWorkspace\(key\) \{(.*?)\n\}", js, flags=re.S).group(1)
+    assert "focusPoint = null;" in ws
+    # 点の表は全部が欄＝選んだ行は欄の地も塗る（`#sheet input` の地より重い規則で）
+    assert 'ptable.classList.add("points");' in body
+    css = (pathlib.Path(webserver.STATIC_ROOT) / "style.css").read_text(encoding="utf-8")
+    assert '#sheet .grid.points tbody tr[aria-selected="true"] input' in css
 
 
 def test_the_script_finds_the_input_not_its_label():
@@ -666,6 +781,38 @@ def test_the_api_needs_the_token(web):
     assert _request(web, "POST", "/api/inputs", body={"changes": {}})[0] == 403
 
 
+def test_a_denied_post_is_answered_before_the_close(web):
+    """断る口も本文を読み切ってから閉じる（B-411）。受け口に本文が残ったまま閉じると、Windows は
+    リセットを送り、送り手が 403 を読む前に `WinError 10053/10054` で切られる。"""
+    data = b" " * (900 * 1024)                           # 上限 1 MiB の内＝送り終える前に断られる大きさ
+    for _ in range(5):
+        conn = http.client.HTTPConnection("127.0.0.1", web.port, timeout=10)
+        conn.request("POST", "/api/inputs", body=data,
+                     headers={"Host": f"127.0.0.1:{web.port}", "Content-Type": "application/json"})
+        time.sleep(0.05)                                 # 断った側が閉じてから応答を読む
+        resp = conn.getresponse()
+        assert resp.status == 403
+        resp.read()
+        conn.close()
+
+
+def test_an_unread_body_is_not_taken_for_the_next_request(web):
+    """本文を使わない口でも読み捨てる＝同じ接続の次の要求が本文の残りと取り違えられない（B-411 のクラス）。
+    `/api/bye` も同じ口を通るが、呼ぶと 2 秒後にサーバーが終わるのでここでは知らないパスで確かめる。"""
+    conn = http.client.HTTPConnection("127.0.0.1", web.port, timeout=10)
+    headers = {"Host": f"127.0.0.1:{web.port}", "X-Token": web.token,
+               "Content-Type": "application/json"}
+    conn.request("POST", "/api/nope", body=b'{"x": 1}', headers=headers)
+    resp = conn.getresponse()
+    resp.read()
+    assert resp.status == 404
+    conn.request("GET", "/api/state?after=0", headers=headers)   # 0＝待たずに今の状態
+    resp = conn.getresponse()
+    assert resp.status == 200
+    resp.read()
+    conn.close()
+
+
 def test_the_first_state_carries_the_labels(web):
     code, body = _request(web, "GET", "/api/state?after=0", token=web.token)
     snap = json.loads(body)
@@ -708,6 +855,27 @@ def test_window_title_follows_the_product_name(web, monkeypatch):
     assert "<title>RadioSim Link</title>" not in page
 
 
+@pytest.mark.parametrize("lang", ["ja", "en"])
+def test_page_names_its_language(web, lang):
+    """B-401＝`<html lang>` が画面の言語＝無いと Edge が字から推して翻訳の吹き出しを出す。"""
+    from core import i18n
+    before = i18n.current_lang()
+    i18n.set_lang(lang)
+    try:
+        page = _request(web, "GET", "/")[1].decode("utf-8")
+    finally:
+        i18n.set_lang(before)
+    assert page.count("<html") == 1
+    assert f'<html lang="{lang}" translate="no">' in page
+
+
+def test_page_asks_not_to_be_translated(web):
+    """B-402＝`lang` だけでは Edge が字の中身から推して吹き出しを出す＝訳さない印を 2 つとも付ける。"""
+    page = _request(web, "GET", "/")[1].decode("utf-8")
+    assert 'translate="no"' in page
+    assert '<meta name="google" content="notranslate">' in page
+
+
 def test_an_absent_tile_is_a_404(web):
     assert _request(web, "GET", "/tile/pale/5/28/12.png")[0] == 404
     assert _request(web, "GET", "/tile/../5/28/12.png")[0] in (403, 404)
@@ -741,6 +909,28 @@ def test_a_mismatched_interpreter_is_told_but_does_not_stop(monkeypatch, capsys)
     assert m._warn_if_not_the_declared_interpreter(logger) is True
     err = capsys.readouterr().err
     assert "C:/a/python.exe" in err and "C:/b/python.exe" in err and "-m webui" in err
+
+
+def test_the_installer_language_decides_the_first_start(monkeypatch, tmp_path):
+    # B-406＝ウィザードで選んだ言語（install_lang.txt）で初回起動が出る。直す前は入口が
+    # cfg["lang"] を直に読み、設定ファイルの無い初回は既定の英語で出ていた
+    import functools
+
+    import webui.__main__ as m
+    from core import config
+
+    seed = tmp_path / "install_lang.txt"
+    seed.write_text("japanese", encoding="utf-8")
+    conf = tmp_path / "radiosim_conf.json"
+    monkeypatch.setattr(config, "INSTALL_LANG_FILE", str(seed))
+    monkeypatch.setattr(config, "_os_ui_lang", lambda: "en")       # OS は英語＝種だけが日本語
+    monkeypatch.setattr(config, "startup_lang", functools.partial(config.startup_lang, path=str(conf)))
+    cfg = config.load_config(str(conf))
+    assert cfg["lang"] == "en"
+    assert m._startup_lang(cfg) == "ja"
+    # 保存の土台（サーバーの app_cfg）にも入る＝別の設定を保存しても英語へ戻らない
+    assert cfg["lang"] == "ja"
+    assert config.load_config(str(conf))["lang"] == "ja"
 
 
 _STARTUP_PATH = """
@@ -802,6 +992,41 @@ def test_a_setting_round_trips_and_is_saved(web, saved):
     status, raw = _request(web, "POST", "/api/settings", token=web.token,
                            body={"key": "update_check_auto", "value": True})
     assert status == 200 and web.app_cfg["update_check_auto"] == "on"
+
+
+def test_the_done_notice_setting_is_on_by_default_and_can_be_turned_off(web, saved):
+    # I-236＝長い処理の終わりの通知は既定で入（許可は画面が起動ごとに 1 回だけ聞く）。断ったら画面が
+    # 切を送る＝設定に覚えて以後は聞かない。☰ の「表示」の ✓ も同じ鍵
+    from core import config as cfg_mod
+    assert cfg_mod.DEFAULT_CONFIG["notify_done"] == "on"
+    assert "notify_done" in cfg_mod.APP_KEYS and "notify_done" not in cfg_mod.SIM_KEYS
+    web.app_cfg.pop("notify_done", None)
+    status, raw = _request(web, "GET", "/api/state?after=0", token=web.token)
+    assert json.loads(raw)["settings"]["values"]["notify_done"] is True
+    status, raw = _request(web, "POST", "/api/settings", token=web.token,
+                           body={"key": "notify_done", "value": False})
+    assert status == 200 and web.app_cfg["notify_done"] == "off"
+    assert json.loads(raw)["settings"]["values"]["notify_done"] is False
+    assert saved["save"][-1]["notify_done"] == "off"
+
+
+def test_long_tasks_tell_their_end_only_from_the_background():
+    # I-236 のクラス点検＝終わりのある長い処理は 2 種類（表の計算・地図のキャッシュの取得）。どちらも
+    # 同じ口 `tellDone` で知らせ、口は画面が前にあれば何もしない。表の計算は 10 秒以上のときだけ
+    import re
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    calls = re.findall(r"^\s*tellDone\(", js, flags=re.M)
+    assert len(calls) == 2
+    body = re.search(r"function tellDone\([^)]*\) \{(.*?)\n\}", js, flags=re.S).group(1)
+    assert body.lstrip().startswith("if (!document.hidden) return;")
+    assert "const LONG_MS = 10000;" in js
+    assert "watchSheetTask(s.headline);" in js
+    sheet = re.search(r"function watchSheetTask\(h\) \{(.*?)\n\}", js, flags=re.S).group(1)
+    assert "if (took < LONG_MS) return;" in sheet
+    lab = webserver.labels()
+    for key in ("title_done", "title_failed", "notify_sheet_done", "notify_sheet_failed",
+                "notify_cache_done", "notify_cache_failed"):
+        assert lab[key], key
 
 
 @pytest.mark.parametrize("body", [
@@ -978,6 +1203,150 @@ def test_deleting_the_cache_asks_per_source_only_when_there_are_several(web, mon
     assert status == 400
 
 
+# ---- 「地図のキャッシュ」の枠（I-267） ------------------------------------------
+_AREA = {"south": 35.0, "west": 139.0, "north": 35.1, "east": 139.1}
+
+
+def _cache_counts(monkeypatch, total, cached):
+    from core import dem_cache
+    from core import dem_prefetch
+    monkeypatch.setattr(dem_prefetch, "count_bbox_tiles", lambda *a, **kw: total)
+    monkeypatch.setattr(dem_cache, "count_cached_areas", lambda *a, **kw: cached)
+    monkeypatch.setattr(dem_cache, "get_cache_stats", lambda src=None: {"count": 0, "size_bytes": 0})
+
+
+def _cache(web, path, body=None):
+    status, raw = _request(web, "POST", f"/api/cache/{path}", token=web.token, body=body or {})
+    return status, json.loads(raw)
+
+
+def test_the_map_cache_counts_only_new_areas_against_the_limit(web, monkeypatch):
+    from core import i18n
+    from webui import map_cache
+    status, form = _cache(web, "form")
+    assert status == 200 and form["max_areas"] == map_cache.MAX_AREAS == 500
+    _cache_counts(monkeypatch, 600, 150)                  # 新しく取るのは 450＝上限の内
+    status, d = _cache(web, "ask", {"action": "fetch", "bounds": _AREA})
+    assert status == 200 and "450" in d["confirm"]
+    status, d = _cache(web, "ask", {"action": "refetch", "bounds": _AREA})   # 取り直しは全部を数える
+    assert status == 422 and d["message"] == i18n.t("webui_cache_too_wide").format(n=600, max=500)
+    status, d = _cache(web, "start", {"action": "refetch", "bounds": _AREA})  # 始める前にもう一度見る
+    assert status == 422
+    status, d = _cache(web, "ask", {"action": "delete", "bounds": _AREA})
+    assert status == 200 and "150" in d["confirm"]
+    _cache_counts(monkeypatch, 40, 40)
+    assert _cache(web, "ask", {"action": "fetch", "bounds": _AREA})[1] == {
+        "message": i18n.t("webui_cache_all_cached")}
+    _cache_counts(monkeypatch, 40, 0)
+    assert _cache(web, "ask", {"action": "delete", "bounds": _AREA})[1] == {
+        "message": i18n.t("webui_cache_nothing_to_delete")}
+
+
+def test_the_map_cache_refuses_bad_bodies(web):
+    for body in ({"action": "fetch"},
+                 {"action": "fetch", "bounds": {**_AREA, "south": 36.0}},      # 南北が逆
+                 {"action": "fetch", "bounds": {**_AREA, "west": "x"}},
+                 {"action": "nuke", "bounds": _AREA},
+                 {"action": "fetch", "bounds": _AREA, "source": "ghost"}):
+        assert _cache(web, "ask", body)[0] == 400, body
+    assert _cache(web, "overlay", {"bounds": _AREA})[0] == 400                 # ズームが無い
+    assert _cache(web, "start", {"action": "delete", "bounds": _AREA})[0] == 400
+
+
+def test_the_map_cache_overlay_gives_map_rectangles(web, monkeypatch):
+    from core import dem_cache
+    from webui import map_cache
+    _cache_counts(monkeypatch, 12, 3)
+    monkeypatch.setattr(dem_cache, "scan_cache_overlay", lambda *a, **kw: [
+        {"x": 1, "y": 0, "zoom": 1, "level": "5b"}, {"x": 0, "y": 1, "zoom": 1, "level": "other"}])
+    monkeypatch.setattr(dem_cache, "coverage_outline", lambda *a, **kw: [[(35.0, 139.0), (35.1, 139.1)]])
+    status, d = _cache(web, "overlay", {"bounds": {**_AREA, "west": -200.0}, "zoom": 11})
+    assert status == 200 and (d["total"], d["cached"]) == (12, 3) and "12" in d["text"]
+    (s, w), (n, e) = d["cells"][0]["bounds"]
+    assert (w, e) == (0.0, 180.0) and s == pytest.approx(0.0, abs=1e-9) and n == pytest.approx(85.0511, abs=1e-3)
+    assert [c["color"] for c in d["cells"]] == [map_cache.LEVEL_COLORS["5b"], map_cache.OTHER_COLOR]
+    assert d["outline"] == [[[35.0, 139.0], [35.1, 139.1]]]
+
+
+def _wait_finished(web):
+    import time
+    for _ in range(200):
+        status, d = _cache(web, "progress")
+        assert status == 200
+        if not d["running"]:
+            return d
+        time.sleep(0.02)
+    raise AssertionError("the fetch never finished")
+
+
+def test_the_map_cache_fetch_runs_once_and_can_be_cancelled(web, monkeypatch):
+    from core import dem_cache
+    from core import dem_prefetch
+    from core import i18n
+    _cache_counts(monkeypatch, 4, 0)
+    seen = []
+
+    def slow(*bbox, progress_cb, force, source, cancel):
+        seen.append(force)
+        progress_cb(1, 4)
+        assert cancel.wait(5)
+        return {"downloaded_5a": 1, "downloaded_5b": 0, "downloaded_dem": 0, "skipped": 0, "failed": 0}
+    monkeypatch.setattr(dem_prefetch, "prefetch_tiles", slow)
+    monkeypatch.setattr(dem_cache, "delete_tile_cache", lambda *a, **kw: {"deleted": 9})
+    assert _cache(web, "start", {"action": "fetch", "bounds": _AREA}) == (200, {"started": True})
+    busy = {"message": i18n.t("webui_cache_busy")}
+    assert _cache(web, "start", {"action": "refetch", "bounds": _AREA}) == (409, busy)
+    assert _cache(web, "delete_area", {"bounds": _AREA}) == (409, busy)   # 取りながら消さない
+    assert _cache(web, "cancel")[0] == 200
+    d = _wait_finished(web)
+    assert d["message"] == i18n.t("webui_cache_cancelled").format(done=1, total=4) and seen == [False]
+    assert "message" not in _cache(web, "progress")[1]                     # 1 度だけ
+    assert _cache(web, "delete_area", {"bounds": _AREA})[1] == {
+        "message": i18n.t("tm_delete_done").format(deleted=9)}
+
+
+def test_the_map_cache_fetch_reports_its_result_or_its_failure(web, monkeypatch):
+    from core import dem_prefetch
+    from core import i18n
+    _cache_counts(monkeypatch, 4, 0)
+    monkeypatch.setattr(dem_prefetch, "prefetch_tiles", lambda *a, **kw: {
+        "downloaded_5a": 2, "downloaded_5b": 1, "downloaded_dem": 0, "skipped": 1, "failed": 0})
+    assert _cache(web, "start", {"action": "refetch", "bounds": _AREA})[0] == 200
+    assert _wait_finished(web)["message"] == i18n.t("tm_dl_done").format(
+        dl5a=2, dl5b=1, dl_dem=0, skipped=1, failed=0)
+
+    def boom(*a, **kw):
+        raise OSError("disk full")
+    monkeypatch.setattr(dem_prefetch, "prefetch_tiles", boom)
+    assert _cache(web, "start", {"action": "fetch", "bounds": _AREA})[0] == 200
+    d = _wait_finished(web)
+    assert d["error"] == i18n.t("webui_cache_failed").format(error="disk full") and "message" not in d
+
+
+def test_changing_the_map_cache_makes_the_calculation_forget_its_terrain(web, monkeypatch):
+    # B-409＝取得・取り直しの終わり（失敗しても）と削除の後に、計算の持ち越した地形を捨てさせる
+    from core import dem_cache
+    from core import dem_prefetch
+    _cache_counts(monkeypatch, 4, 0)
+    forgot = []
+    monkeypatch.setattr(web.worker, "forget_terrain", lambda: forgot.append(1))
+    monkeypatch.setattr(dem_prefetch, "prefetch_tiles", lambda *a, **kw: {
+        "downloaded_5a": 1, "downloaded_5b": 0, "downloaded_dem": 0, "skipped": 0, "failed": 0})
+    assert _cache(web, "start", {"action": "refetch", "bounds": _AREA})[0] == 200
+    _wait_finished(web)
+    assert len(forgot) == 1
+
+    def boom(*a, **kw):
+        raise OSError("disk full")
+    monkeypatch.setattr(dem_prefetch, "prefetch_tiles", boom)
+    assert _cache(web, "start", {"action": "fetch", "bounds": _AREA})[0] == 200
+    _wait_finished(web)
+    assert len(forgot) == 2
+    monkeypatch.setattr(dem_cache, "delete_tile_cache", lambda *a, **kw: {"deleted": 3})
+    assert _cache(web, "delete_area", {"bounds": _AREA})[0] == 200
+    assert len(forgot) == 3
+
+
 # ---- 「設定」の枠の「ヘルプ」（I-257 の D） ------------------------------------
 def test_the_manual_is_opened_and_a_missing_one_says_so(web, monkeypatch, tmp_path):
     from core import config as cfg_mod
@@ -991,7 +1360,225 @@ def test_the_manual_is_opened_and_a_missing_one_says_so(web, monkeypatch, tmp_pa
     doc.write_text("# RadioSim\n", encoding="utf-8")
     status, _ = _request(web, "POST", "/api/help/docs", token=web.token, body={})
     assert status == 200 and len(web.opened) == 1
-    assert web.opened[0].endswith((".html", ".md"))
+    if web.opened[0].endswith(".md"):                    # `markdown` が無い環境＝OS の既定のアプリへ
+        return
+    # 描いた一式は画面の口から配る（I-269）＝窓の口が無ければ既定のブラウザへ URL を渡す
+    prefix = f"http://127.0.0.1:{web.port}/docs/"
+    assert web.opened[0].startswith(prefix)
+    status, raw = _request(web, "GET", web.opened[0][len(f"http://127.0.0.1:{web.port}"):])
+    assert status == 200 and b"<h1" in raw
+    assert _request(web, "GET", "/docs/../index.html")[0] == 404
+    assert _request(web, "GET", "/docs/nothing.html")[0] == 404
+    # 別の Host から読まない（ほかの静的ファイルと同じ）
+    assert _request(web, "GET", web.opened[0][len(prefix) - 6:], host="evil.example")[0] == 403
+
+
+def test_the_manual_opens_in_an_app_window_and_falls_back_to_the_browser(web, monkeypatch, tmp_path):
+    """文書はアプリと同じ見た目の別窓（I-269）。Edge を起こせなければ既定のブラウザへ。"""
+    from core import config as cfg_mod
+    from core import i18n
+    monkeypatch.setattr(cfg_mod, "app_base_dir", lambda: str(tmp_path))
+    doc = tmp_path / i18n.t("readme_filename")
+    doc.parent.mkdir(parents=True, exist_ok=True)
+    doc.write_text("# RadioSim\n", encoding="utf-8")
+    from webui import docs as docs_mod
+    monkeypatch.setattr(docs_mod, "_markdown_to_html", lambda: (lambda text: "<h1>RadioSim</h1>"))
+    windows = []
+    web.doc_window = windows.append
+    assert _request(web, "POST", "/api/help/docs", token=web.token, body={})[0] == 200
+    assert len(windows) == 1 and windows[0].startswith(f"http://127.0.0.1:{web.port}/docs/")
+    assert web.opened == []
+
+    def broken(url):
+        raise OSError("no edge")
+    web.doc_window = broken
+    assert _request(web, "POST", "/api/help/docs", token=web.token, body={})[0] == 200
+    assert web.opened == windows
+
+
+def test_the_app_window_and_the_document_window_differ_only_in_size():
+    from webui import edge
+    app = edge.edge_command("msedge.exe", "http://x/", "p")
+    doc = edge.edge_command("msedge.exe", "http://x/", "p", maximized=False)
+    assert "--start-maximized" in app and doc == [a for a in app if a != "--start-maximized"]
+    placed = edge.edge_command("msedge.exe", "http://x/", "p", maximized=False, bounds=(960, 0, 960, 1040))
+    assert placed == doc + ["--window-position=960,0", "--window-size=960,1040"]
+
+
+def test_the_document_window_opens_in_its_own_profile_at_the_side(monkeypatch, tmp_path):
+    """B-400＝アプリの窓と同じプロファイルだと、開いている Edge へ渡されて最大化を受け継ぐ
+    （大きさの引数も無視される）。文書の窓は隣の別のプロファイルで、右半分の大きさを渡して起こす。"""
+    from webui import edge
+    started = []
+
+    class FakePopen:
+        def __init__(self, args):
+            started.append(args)
+
+    monkeypatch.setattr(edge.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(edge, "side_bounds", lambda: (960, 0, 960, 1040))
+    app_profile = str(tmp_path / "edge_profile")
+    edge.open_doc_window("msedge.exe", "http://127.0.0.1:1/docs/a.html", app_profile)
+    args = started[0]
+    assert f"--user-data-dir={app_profile}_docs" in args and (tmp_path / "edge_profile_docs").is_dir()
+    assert f"--user-data-dir={app_profile}" not in args
+    assert "--start-maximized" not in args
+    assert args[-2:] == ["--window-position=960,0", "--window-size=960,1040"]
+    # 大きさが取れない（Windows の外など）ときは、位置を付けずに最大化しないで起こす
+    monkeypatch.setattr(edge, "side_bounds", lambda: None)
+    edge.open_doc_window("msedge.exe", "http://127.0.0.1:1/docs/a.html", app_profile)
+    assert not any(a.startswith("--window-") for a in started[1])
+
+
+def test_the_document_window_is_brought_forward(monkeypatch, tmp_path):
+    """B-404＝文書の窓を起こすのは裏のサーバー＝Windows が前に出させない。起こす前の窓を覚え、
+    新しく見えた文書の Edge の窓を前へ出す（2 つ目からは開いている文書の Edge へ渡される）。"""
+    from webui import edge
+    before = [(1, 100), (2, 200)]                        # 前からあった窓（アプリの窓など）
+    is_300 = {300}.__contains__
+    assert edge.new_window(before + [(3, 300)], {1, 2}, is_300) == 3
+    assert edge.new_window(before + [(3, 999)], {1, 2}, is_300) is None    # ほかの Edge の窓
+    assert edge.new_window(before, {1, 2}, {100}.__contains__) is None     # 前からある窓は出さない
+
+    class Proc:
+        pid = 300
+
+        def poll(self):
+            return None
+
+    docs = str(tmp_path / "edge_profile_docs")
+    lines = {500: f'"msedge.exe" --app=http://x "--user-data-dir={docs}" --no-first-run',
+             600: f'"msedge.exe" --app=http://x --user-data-dir={tmp_path / "edge_profile"} --no-first-run',
+             700: '"msedge.exe" --profile-directory=Default'}
+    monkeypatch.setattr(edge, "command_line", lambda pid: lines.get(pid, ""))
+    raised = []
+
+    def fake_raise(hwnd):
+        raised.append(hwnd)
+        return True
+
+    monkeypatch.setattr(edge, "top_windows", lambda: before + [(3, 300)])
+    monkeypatch.setattr(edge, "raise_window", fake_raise)
+    monkeypatch.setattr(edge, "foreground", lambda: raised[-1] if raised else 1)
+    monkeypatch.setattr(edge, "describe", str)
+    assert edge.bring_forward(Proc(), {1, 2}, docs, timeout=1.0, keep=0.2) == 3 and raised == [3]
+
+    class HandedOff(Proc):                               # 2 つ目から＝親はすぐ終わり、窓は開いている文書の Edge に出る
+        pid = 400
+
+        def poll(self):
+            return 0
+
+    # B-412＝渡した先は前の起動が起こした文書の Edge（pid 500）でもよい＝コマンドラインで見分ける。
+    # アプリの窓の Edge（600・プロファイルの名前の頭が同じ）と利用者の Edge（700）の新しい窓は出さない
+    monkeypatch.setattr(edge, "top_windows", lambda: before + [(4, 600), (6, 700), (5, 500)])
+    assert edge.bring_forward(HandedOff(), {1, 2, 3}, docs, timeout=1.0, keep=0.2) == 5 and raised == [3, 5]
+    monkeypatch.setattr(edge, "top_windows", lambda: before + [(4, 600), (6, 700)])
+    assert edge.bring_forward(HandedOff(), {1, 2}, docs, timeout=0.3, keep=0.2) is None and raised == [3, 5]
+
+
+def test_the_app_window_is_brought_forward_too(monkeypatch, tmp_path):
+    """B-413＝インストーラの「起動する」は前にいないプロセスから起こす＝アプリの窓も裏で開き、
+    灰色のまま描かれなかった。アプリの窓も、起こす前の窓を覚えて、アプリのプロファイルの
+    新しい窓を前へ出す（文書の窓のプロファイルとは分ける）。"""
+    from webui import edge
+    import threading as th
+    calls, done = [], th.Event()
+
+    class FakePopen:
+        pid = 300
+
+        def __init__(self, args):
+            self.args = args
+
+    def fake_forward(proc, before, profile_dir):
+        calls.append((proc.pid, before, profile_dir))
+        done.set()
+
+    monkeypatch.setattr(edge.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(edge, "top_windows", lambda: [(1, 100), (2, 200)])
+    monkeypatch.setattr(edge, "bring_forward", fake_forward)
+    app = str(tmp_path / "edge_profile")
+    win = edge.open_window("msedge.exe", "http://127.0.0.1:1/#k", app)
+    assert done.wait(5) and calls == [(300, {1, 2}, app)]
+    assert f"--user-data-dir={app}" in win.proc.args and "--start-maximized" in win.proc.args
+    # 裏で開いた窓が灰色のまま描かれない＝Edge の隠れの判定を切る
+    assert "--disable-features=CalculateNativeWinOcclusion" in win.proc.args
+    done.clear()
+    edge.open_doc_window("msedge.exe", "http://127.0.0.1:1/docs/a.html", app)
+    assert done.wait(5) and calls[1] == (300, {1, 2}, app + "_docs")
+
+
+def test_the_window_is_raised_again_when_the_front_moves_away(monkeypatch):
+    """B-413＝起こした直後は、起こした側（インストーラ）の窓の閉じなどで前面が動く。見張りの
+    あいだ前面がほかへ移ったら出し直す（回数は限る）。出来事はログに残す。"""
+    from webui import edge
+    front = [7]                                          # いまの前面（7＝インストーラの窓）
+    raised = []
+
+    def fake_raise(hwnd):
+        raised.append(hwnd)
+        front[0] = hwnd
+        if len(raised) == 1:                             # 1 回目の直後に前面を奪われる
+            front[0] = 8
+        return True
+
+    monkeypatch.setattr(edge, "raise_window", fake_raise)
+    monkeypatch.setattr(edge, "foreground", lambda: front[0])
+    monkeypatch.setattr(edge, "describe", str)
+    events = edge.keep_forward(3, keep=0.4)
+    assert raised == [3, 3] and front[0] == 3
+    assert events[0].endswith("from 7 -> ok") and "from 8" in events[1] and events[-1].endswith("yes")
+    # 出し直しは回数を限る＝利用者がほかの窓へ移ったのを奪い続けない
+    raised.clear()
+    monkeypatch.setattr(edge, "raise_window", lambda h: raised.append(h) or False)
+    front[0] = 8
+    events = edge.keep_forward(3, keep=0.6, tries=2)
+    assert raised == [3, 3] and events[-1].startswith("front at 0.6s: no")
+
+
+def test_a_profile_is_told_from_the_command_line(tmp_path):
+    """B-412＝文書の Edge の見分け。引用符・大文字小文字・頭が同じ別のプロファイル。"""
+    from webui import edge
+    docs = str(tmp_path / "edge_profile_docs")
+    assert edge.runs_profile(f'msedge.exe "--user-data-dir={docs}" --no-first-run', docs)
+    assert edge.runs_profile(f"msedge.exe --user-data-dir={docs}", docs)
+    assert not edge.runs_profile(f"msedge.exe --user-data-dir={docs}_old", docs)
+    assert not edge.runs_profile(f"msedge.exe --user-data-dir={tmp_path / 'edge_profile'} x", docs)
+    assert not edge.runs_profile("", docs)
+    if os.name == "nt":
+        assert edge.runs_profile(f"msedge.exe --user-data-dir={docs.upper()} x", docs)
+
+
+def test_the_command_line_of_this_process_can_be_read():
+    """B-412＝`command_line` が本物のプロセスで読める（Windows の外は空）。"""
+    from webui import edge
+    got = edge.command_line(os.getpid())
+    if os.name == "nt":
+        assert "python" in got.lower() and "pytest" in got.lower()
+    else:
+        assert got == ""
+
+
+def test_the_document_page_asks_not_to_be_translated():
+    """B-403＝説明書の頁も `lang` だけでは Edge が字の中身から推して吹き出しを出す。"""
+    from webui import docs
+    page = docs._doc_page("<h1>説明書</h1><p>`pip install` と dBm</p>", "ja")
+    assert '<html lang="ja" translate="no">' in page
+    assert '<meta name="google" content="notranslate">' in page
+
+
+def test_the_side_of_the_screen_is_the_right_half_of_the_work_area():
+    """右半分は作業領域（タスクバーを除く）から取り、DIP で返す（B-400）。"""
+    import sys
+    from webui import edge
+    got = edge.side_bounds()
+    if sys.platform != "win32":
+        assert got is None
+        return
+    assert got is not None
+    x, y, w, h = got
+    assert w > 0 and h > 0 and x > 0
 
 
 def test_checking_for_updates_answers_in_one_sentence(web, monkeypatch):

@@ -59,6 +59,8 @@ body {
 #band[data-word="REVIEW"] #band-word { background: var(--review); }
 #band[data-word="ERROR"] #band-word { background: var(--err); }
 #band[data-kind="terrain"] #band-word, #band[data-kind="error"] #band-word { background: var(--err); }
+/* 計算の処理とつながっていない間（B-388）＝判定の色でなく「待ち」の色の「不明」 */
+#band[data-kind="link"] #band-word { background: var(--wait); }
 #band { flex-wrap: wrap; row-gap: 4px; }
 #band-detail { color: var(--fg); font-variant-numeric: tabular-nums; display: flex; gap: 6px; }
 /* 語ごとの件数の札＝1 件以上は判定の色で塗る・0 件は枠だけ（4 語とも必ず出す） */
@@ -69,6 +71,9 @@ body {
 .chip[data-word="REVIEW"]:not([data-zero]) { background: var(--review); border-color: var(--review); }
 .chip[data-word="ERROR"]:not([data-zero]) { background: var(--err); border-color: var(--err); }
 #band-range { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* 帯の語の前の名乗り（I-259）＝作業面の語と件数は全体の集計（選んだ行ではない） */
+#band-all { color: var(--muted); }
+#band-all:empty { display: none; }
 #band-flipped { color: var(--muted); flex-basis: 100%; padding-left: 0; }
 /* 計算方式（B-383）＝常に名乗る・0 m の点数（B-385）＝前提の行の下に全幅 */
 #band-profile { color: var(--muted); }
@@ -80,49 +85,87 @@ body {
 #band-scope ul { margin: 2px 0 0; padding-left: 20px; }
 /* ロゴ（I-238）＝帯の 1 行目の右端。縦の場所を取らない（入力の列は 990px に収める） */
 #brand { height: 34px; margin: -4px 0 -4px auto; align-self: center; }
-/* 「設定」（I-257）＝ロゴの右。歯車の字だけ＝語は title と aria-label に */
-#settings-btn { align-self: center; font-size: 18px; line-height: 1; padding: 2px 6px;
-  background: none; border: 1px solid var(--line); border-radius: 4px; color: var(--fg); cursor: pointer; }
-/* 幅は固定＝結果の 1 文や確認が出ても枠の幅が揺れない。高さは画面に収めて中で巻く */
-#settings { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg);
+/* 左上の ☰ メニュー（I-268）＝入力の列の頭。☰ の字だけ＝語は title と aria-label に。
+   開いた一覧と子の一覧は画面に固定で置く（入力の列は巻く箱＝列の幅で切られない・位置は `app.js`） */
+#menubar { display: flex; align-items: center; margin: -4px 0 -2px -6px; }
+/* 左の列の 2 つの見出し＝上半分の「共通設定」（入力）と下半分の「結果」（選んだ行の値）を同じ形で名乗る。
+   「結果」の上に線を引いて、入力の枠の続きに見えないようにする（経営者の指示「設定と結果を明示的に」） */
+#form-title, #results-title { font-size: 15px; font-weight: 700; }
+#form-title { margin: 0 0 0 6px; }
+#results-title { margin: 6px 0 -2px; padding-top: 8px; border-top: 2px solid var(--line); }
+#menu-btn { font-size: 18px; line-height: 1; padding: 3px 7px; background: none; border: 1px solid transparent;
+  border-radius: 4px; color: var(--fg); cursor: pointer; }
+#menu-btn:hover, #menu-btn[aria-expanded="true"] { border-color: var(--line);
+  background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.menu-list { position: fixed; z-index: 2000; min-width: 200px; padding: 4px; background: var(--bg); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
+.menu-list[hidden] { display: none; }
+.menu-list .sep { height: 1px; margin: 4px 6px; background: var(--line); }
+.menu-item { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 10px 5px 4px; font: inherit;
+  text-align: left; color: var(--fg); background: none; border: none; border-radius: 4px; cursor: pointer;
+  white-space: nowrap; }
+.menu-item:hover, .menu-item:focus, .menu-item[aria-expanded="true"] { outline: none;
+  background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.menu-item:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
+.menu-item .mark { width: 1.2em; flex: none; text-align: center; }
+.menu-item .text { flex: 1; }
+.menu-item .keys { color: var(--muted); padding-left: 24px; font-size: 12px; }
+.menu-item .keys.arrow { font-size: 16px; line-height: 1; }
+/* 「設定…」の枠と、メニューの項目の確認・結果の枠（I-268）＝同じ形。
+   幅は固定＝結果の 1 文や確認が出ても枠の幅が揺れない。高さは画面に収めて中で巻く */
+#settings, #task { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg);
   padding: 16px 20px; width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; }
-#settings::backdrop { background: rgba(0, 0, 0, 0.3); }
-#settings h2 { margin: 0; font-size: 16px; }
-/* 区画（表示・通信・ファイル・ヘルプ）の見出しは同じ形＝上の線で区切る */
+#settings::backdrop, #task::backdrop { background: rgba(0, 0, 0, 0.3); }
+#settings h2, #task h2 { margin: 0 0 10px; font-size: 16px; }
 #settings h3 { margin: 14px 0 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
-#settings label { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
-#settings .hint { color: var(--muted); font-size: 12px; }
-#settings .err { color: var(--err); font-size: 12px; }
-#settings .actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; }
-/* 「表示」「通信」＝左に語・右に欄の 2 列。欄の幅は右の列いっぱいでそろえる */
+#settings label, #task label { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
+#settings .hint, #task .hint { color: var(--muted); font-size: 12px; }
+#settings .err, #task .err { color: var(--err); font-size: 12px; }
+#settings .actions, #task .actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; }
+/* 「通信」＝左に語・右に欄の 2 列。欄の幅は右の列いっぱいでそろえる */
 /* 名前は `.set-grid`＝入力の列の `.grid`（欄の幅 64px）と混ざらない */
 #settings .set-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr);
   column-gap: 12px; row-gap: 8px; align-items: center; }
 #settings .set-grid > h3 { grid-column: 1 / -1; margin: 8px 0 0; }
-#settings .set-grid > h3:first-child { margin-top: 14px; }
+#settings .set-grid > h3:first-child { margin-top: 4px; padding-top: 0; border-top: none; }
 #settings .set-grid > label.field { display: contents; }
 #settings .set-grid > label.check { grid-column: 2; margin: 0; }
-#settings .set-grid select, #settings .set-grid input[type="text"] { width: 100%; font: inherit; }
+#settings .set-grid input[type="text"] { width: 100%; font: inherit; }
 #settings .set-grid .under { grid-column: 2; justify-self: start; }
 #settings .set-grid .hint.under { margin-top: -4px; }
-/* 「ファイル」「ヘルプ」＝同じ幅の 2 列。結果の 1 文は改行を残す */
-#settings .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-#settings .buttons button { width: 100%; }
-#settings .confirm { border: 1px solid var(--line); border-radius: 4px; padding: 8px; margin: 8px 0 0;
-  font-size: 13px; }
-#settings .note, #settings .err { white-space: pre-line; }
-#settings .note:not(:empty), #settings .err:not(:empty) { margin-top: 10px; }
-/* 「ヘルプ」の診断の小区画（I-257 の D）＝結果の一覧は長くなりうる＝枠の中で巻く */
-#settings h4 { margin: 8px 0 2px; font-size: 12px; }
-#settings .diag label { margin: 2px 0 2px 12px; }
-#settings .diag .list { max-height: 9em; overflow-y: auto; }
-#settings .note { font-size: 12px; }
+/* 結果の 1 文は改行を残す */
+#settings .note, #task .note, #settings .err, #task .err { white-space: pre-line; }
+#settings .note:not(:empty), #task .note:not(:empty), #settings .err:not(:empty), #task .err:not(:empty) { margin-top: 10px; }
+#settings .note, #task .note { font-size: 12px; }
+/* 診断の小区画（I-257 の D）＝結果の一覧は長くなりうる＝枠の中で巻く */
+#task h4 { margin: 8px 0 2px; font-size: 12px; }
+#task .body.diag label { margin: 2px 0 2px 12px; }
+#task .body.diag .list { max-height: 9em; overflow-y: auto; }
 /* 背景地図の切り替え＝地図の右上（設定の枠から移した）。テーマの色に従う */
 .basemap-switch { background: var(--bg); color: var(--fg); padding: 4px; }
 .basemap-switch select { font: inherit; font-size: 12px; color: var(--fg); background: var(--bg);
   border: 1px solid var(--line); border-radius: 3px; }
 .basemap-switch .err { color: var(--err); font-size: 12px; max-width: 220px; white-space: pre-line; }
 .basemap-switch .err:empty { display: none; }
+/* 「地図のキャッシュ」の枠（I-267）＝地図の左下のモードレスの枠。幅は固定（1 文が出ても揺れない） */
+.cache-panel { background: var(--bg); color: var(--fg); padding: 10px 12px; width: min(340px, calc(100vw - 60px));
+  font-size: 12px; }
+.cache-panel h3 { margin: 0 0 6px; font-size: 14px; }
+.cache-panel .hint { color: var(--muted); }
+.cache-panel label { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+.cache-panel select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 3px; }
+.cache-panel .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 6px 22px; }
+.cache-panel .legend > span { display: inline-flex; align-items: center; gap: 4px; }
+.cache-panel .legend i { width: 12px; height: 12px; border: 1px solid var(--line); }
+.cache-panel .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cache-panel .confirm { margin-top: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; }
+.cache-panel .confirm .msg { white-space: pre-line; }
+.cache-panel .actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.cache-panel .err { color: var(--err); white-space: pre-line; }
+.cache-panel .note { white-space: pre-line; }
+.cache-panel [hidden] { display: none; }
+.cache-panel .err:not(:empty), .cache-panel .note:not(:empty) { margin-top: 6px; }
 /* 起動時の知らせ（I-256）＝帯の下・1 件 1 行・閉じられる */
 #notices:empty { display: none; }
 #notices > div { display: flex; gap: 8px; align-items: baseline; padding: 4px 16px;
@@ -169,7 +212,8 @@ main { flex: 1; display: flex; min-height: 0; }
 #inputs label.row input { width: 84px; flex: none; text-align: right; }
 #inputs label.row select { width: 132px; flex: none; }
 /* リンクバジェット（損失の内訳）と距離の項目は選んだ行の値（I-263＝どの面も出す） */
-#budget h2, #distance h2 { font-size: 14px; margin: 2px 0 4px; }
+/* 「結果」の下の小見出し＝「結果」より一段小さく（入力の枠の語〔legend〕と同じ重さ） */
+#budget h2, #distance h2 { font-size: 13px; font-weight: 600; margin: 2px 0 4px; }
 #budget[data-stale="1"] .readout, #distance[data-stale="1"] .readout { opacity: 0.45; }
 .readout { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .readout th { text-align: left; font-weight: normal; color: var(--muted); padding: 1px 0; }
@@ -181,7 +225,8 @@ main { flex: 1; display: flex; min-height: 0; }
   font-weight: 600;
 }
 #view { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-#map { flex: 1; min-height: 0; }
+/* 地図の中の重なり（Leaflet の層の z-index）を地図の箱に閉じる＝仕切りの上に地図が被らない */
+#map { flex: 1; min-height: 0; isolation: isolate; }
 /* 作業面の切り替え＝地図の上の 1 行（入力の列の高さを食わない・ステージ10c） */
 #topbar { display: flex; min-width: 0; }
 #tabs {
@@ -208,7 +253,7 @@ main { flex: 1; display: flex; min-height: 0; }
   background: var(--bg);
   border-color: var(--line);
 }
-/* `.rsproj` の開く・保存＝面の切り替えの並びの右（字は左に寄せて詰める） */
+/* ファイルの操作の結果の 1 文＝面の切り替えの並びの右（操作は ☰ と表の道具＝I-268） */
 #proj {
   display: flex;
   align-items: center;
@@ -219,25 +264,26 @@ main { flex: 1; display: flex; min-height: 0; }
 }
 #proj-note { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #proj-note.err { color: var(--err); }
-#proj-tools { display: flex; gap: 4px; }
-#proj-tools button {
-  font: inherit;
-  padding: 1px 8px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  background: var(--bg);
-  color: var(--fg);
-  cursor: pointer;
-}
-/* 下の段＝左に表・右に選んだ行の断面図 */
-#lower { height: 42%; display: flex; border-top: 1px solid var(--line); min-height: 0; }
+/* 下の段＝左に表・右に選んだ行の断面図。高さと表の幅は仕切りで変えられる（I-260＝`app.js` の
+   `makeSplit` が `style` に書く）。ここの値は起動したときの既定 */
+#lower { height: 42%; display: flex; min-height: 0; }
 #sheet {
   flex: 0 0 58%;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--line);
 }
+/* 仕切り（I-260）＝線 1 本に見せ、つかめる幅は 6px。焦点が当たったら太く（矢印キーで動かせる合図） */
+.split { flex: none; background: var(--line); background-clip: content-box; touch-action: none; }
+#split-lower { height: 6px; padding: 2px 0 3px; margin: -2px 0 -3px; cursor: row-resize; position: relative; z-index: 500; }
+#split-sheet { width: 6px; padding: 0 3px 0 2px; margin: 0 -3px 0 -2px; cursor: col-resize; position: relative; z-index: 3; }
+.split:hover, .split:focus-visible, .split[data-drag] { padding: 1px; outline: none;
+  background: color-mix(in srgb, var(--fg) 45%, transparent); background-clip: content-box; }
+#split-lower:hover, #split-lower:focus-visible, #split-lower[data-drag] { padding: 1px 0 2px; }
+#split-sheet:hover, #split-sheet:focus-visible, #split-sheet[data-drag] { padding: 0 2px 0 1px; }
+/* 目には見えないが読み上げる字（I-260＝判定の 1 文） */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; }
 #sheet[hidden] { display: none; }
 #sheet-tools {
   display: flex;
@@ -269,7 +315,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .grid th {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;                /* 固定した列の欄（1）より上＝縦に送っても見出しが残る（I-260） */
   background: var(--bg);
   color: var(--muted);
   font-weight: normal;
@@ -288,9 +334,23 @@ main { flex: 1; display: flex; min-height: 0; }
 .grid input.text { width: 110px; }
 .grid input.num { text-align: right; }
 .grid tbody tr { cursor: pointer; }
-.grid tbody tr[aria-selected="true"] td { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+/* 選んだ行の地は不透明に混ぜる＝固定した列（下）の下を横に送った欄が透けない */
+.grid tbody tr[aria-selected="true"] td { background: color-mix(in srgb, var(--fg) 10%, var(--bg)); }
+/* 中継の点の表は全部が欄＝欄の地も同じ色に（選んだ点が見える・B-399）。`#sheet input` の地より重く */
+#sheet .grid.points tbody tr[aria-selected="true"] input { background: color-mix(in srgb, var(--fg) 10%, var(--bg)); }
+.grid tbody tr:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
+/* 名前と結果の 3 列（先頭の 4 列）は横に送っても左に残す（I-260）。左の位置は `app.js` の
+   `pinColumns` が測って表の変数に書く。`:where` で重みを 0 に＝選んだ行の地と判定の色が勝つ */
+:where(.grid.pinned) :where(tr > :nth-child(-n+4)) { position: sticky; z-index: 1; background: var(--bg); }
+.grid.pinned th:nth-child(-n+4) { z-index: 3; }   /* 左上の角＝縦にも横にも残る */
+:where(.grid.pinned) :where(tr > :nth-child(1)) { left: 0; }
+:where(.grid.pinned) :where(tr > :nth-child(2)) { left: var(--pin1, 0); }
+:where(.grid.pinned) :where(tr > :nth-child(3)) { left: var(--pin2, 0); }
+:where(.grid.pinned) :where(tr > :nth-child(4)) { left: var(--pin3, 0); box-shadow: inset -1px 0 0 var(--line); }
 .grid tr.base td { color: var(--muted); }
-#sheet[data-stale="1"] .grid td.result { opacity: 0.45; }
+/* 古い結果は薄く＝地の色を上に重ねる（`opacity` だと固定した列の下を横に送った欄が透ける・I-260） */
+#sheet[data-stale="1"] .grid td.result::after { content: ""; position: absolute; inset: 0; background: var(--bg);
+  opacity: 0.55; pointer-events: none; }
 .grid td.word[data-word="OK"] { background: var(--ok); }
 .grid td.word[data-word="NG"] { background: var(--ng); }
 .grid td.word[data-word="REVIEW"] { background: var(--review); }
@@ -301,6 +361,8 @@ main { flex: 1; display: flex; min-height: 0; }
   --pf-vegetation: rgba(0, 128, 0, 0.3);
   --pf-los: #ff0000;
   --pf-fresnel: rgba(0, 255, 255, 0.25);
+  /* 地形に食い込む所は塗らず縁だけ（B-392）＝白地でも見える濃さの水色 */
+  --pf-fresnel-edge: rgba(0, 160, 190, 0.85);
   --pf-antenna: #000000;
   flex: 1;
   min-width: 0;
@@ -314,13 +376,20 @@ main { flex: 1; display: flex; min-height: 0; }
   --pf-antenna: var(--fg);
   --pf-terrain: rgba(139, 69, 19, 0.7);
   --pf-vegetation: rgba(0, 128, 0, 0.55);
+  --pf-fresnel-edge: rgba(0, 220, 240, 0.85);
 }
+/* 断面図の頭の行＝左に選んだ行の名前と判定（I-259）・右に凡例 */
+/* 狭い幅（I-260）では凡例が次の行へ回る＝名前と判定の札を凡例で削らない */
+#profile-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; padding: 4px 16px 0; min-width: 0; }
+#profile-title { flex: 1 0 auto; max-width: 100%; min-width: 0; color: var(--fg); font-weight: 600; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+#profile-title .chip { font-size: 12px; padding: 0 8px; }
 #legend {
   display: flex;
   justify-content: flex-end;
   gap: 14px;
   margin: 0;
-  padding: 4px 16px 0;
+  padding: 0;
   list-style: none;
   font-size: 12px;
 }
@@ -335,7 +404,7 @@ main { flex: 1; display: flex; min-height: 0; }
 #legend .terrain::before { background: var(--pf-terrain); }
 #legend .vegetation::before { background: var(--pf-vegetation); }
 #legend .los::before { height: 0; border-top: 2px dashed var(--pf-los); vertical-align: 3px; }
-#legend .fresnel::before { background: var(--pf-fresnel); }
+#legend .fresnel::before { background: var(--pf-fresnel); box-shadow: inset 0 0 0 1px var(--pf-fresnel-edge); }
 #profile[data-stale="1"] #profile-canvas { opacity: 0.45; }
 #profile-canvas { flex: 1; min-height: 0; width: 100%; display: block; }
 /* 端点のピン（地図）とホバーの位置 */
@@ -351,6 +420,31 @@ main { flex: 1; display: flex; min-height: 0; }
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
   cursor: grab;
 }
+/* 複数経路の選んでいない行の端（I-271）＝小さく薄く。送信は塗り・受信は白抜き（旧画面と同じ描き分け）。
+   押すとその行を選ぶ（ドラッグはしない＝動かすのは選んだ行の大きいピン） */
+.pin.mini {
+  width: 16px;
+  height: 16px;
+  border-width: 1.5px;
+  font: 600 10px/13px "Segoe UI", sans-serif;
+  opacity: 0.8;
+  cursor: pointer;
+}
+.pin.mini.rx { background: #ffffff; color: #1f5fbf; border-color: #1f5fbf; }
+/* 線の経路名の札（B-397）＝白地に濃い字・枠は判定の色（`drawSheetLines` が書く）。地図のタイルは明暗とも
+   明るいので地は白に固定。重なる札は `declutterNames` が隠す（選んだ行の札が先） */
+.leaflet-tooltip.path-label {
+  padding: 0 6px;
+  border: 2px solid var(--wait);
+  border-radius: 9px;
+  background: #ffffff;
+  color: #1f2328;
+  font: 600 11px/16px "Segoe UI", "Yu Gothic UI", sans-serif;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.leaflet-tooltip.path-label::before { display: none; }
+.leaflet-tooltip.path-label.hidden { visibility: hidden; }
 /* 地図から地点を置くメニュー（4 つの面とも・置き先は面ごと） */
 .place-popup .leaflet-popup-content-wrapper,
 .place-popup .leaflet-popup-tip { background: var(--bg); color: var(--fg); }

@@ -51,12 +51,29 @@ def declared_interpreter() -> str:
     return os.environ.get(DECLARED_ENV, "").strip().strip('"')
 
 
+def _console_twin(path: str) -> str:
+    """`pythonw.exe` を同じフォルダの `python.exe` へ読み替える（それ以外はそのまま）。
+
+    2 つは同じフォルダの同じ実行系の窓あり／窓なしの入口にすぎない（依存も同じ）。
+    """
+    d, base = os.path.split(path)
+    stem, ext = os.path.splitext(base)
+    if stem.lower() == "pythonw":
+        return os.path.join(d, "python" + ext)
+    return path
+
+
 def same_interpreter(a: str, b: str) -> bool:
     """2 つのパスが同じ実行系を指すか（表記ゆれを吸収する）。
 
     大小（Windows）・区切り・相対・シンボリックリンクを解いてから比べる。
+    同じフォルダの `pythonw.exe` と `python.exe` も同じと見なす（venv の
+    `pythonw -m webui` が宣言違いと咎められていた・B-405）。
     """
-    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+    def norm(p: str) -> str:
+        return os.path.normcase(os.path.realpath(_console_twin(p)))
+
+    return norm(a) == norm(b)
 
 
 #: 配布形の 3 値（`packaging()` の答え）。

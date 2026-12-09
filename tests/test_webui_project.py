@@ -7,7 +7,8 @@ tests/test_webui_project.py
 縛ること:
 - 画面の入力 → 文字列 → 画面の入力で、面の入力と入力の集合が戻る（座標は DD で書く）
 - 書いた文字列は `report.project.from_dict` が読める＝旧画面と同じファイル
-- 読めない値のある面はその面だけ書かず、警告で言う（旧画面と同じ流儀）
+- 読めない値は、複数経路ならその行だけ・中継なら中継だけを書かず、抜けたものを全部名指しする
+  警告で言う（B-390＝前は 1 行で表ごと捨てていた）
 - 計算方式はファイルのまま開き、そのまま書く（3.x の v1 は v1 で計算する＝2026-11-08 経営者の決定）
 """
 
@@ -91,13 +92,25 @@ def test_empty_sheets_write_no_batch_and_no_relay_section():
 
 
 @pytest.mark.parametrize("bad", [{"h_tx": "abc"}, {"start": "34.4"}, {"id": ""}, {"h_rx": "nan"}])
-def test_an_unreadable_row_drops_only_the_table_with_a_warning(bad):
+def test_an_unreadable_row_drops_only_that_row_with_a_warning(bad):
+    """B-390＝1 行が読めなくても、読める行は保存して開き直せる（前は表ごと捨てていた）。"""
     sheets = _checked({**_SHEETS, "batch": [_ROW, {**_ROW, "id": "X9", **bad}]})
     text, warnings = project_io.dump(_inputs(), sheets)
     data = json.loads(text)                              # 書けた文字列は正しい JSON（NaN なし）
-    assert "batch" not in data and "multihop" in data
+    assert [r["path_id"] for r in data["batch"]["rows"]] == ["A1"] and "multihop" in data
     assert len(warnings) == 1
     assert ("X9" if bad != {"id": ""} else "#2") in warnings[0]
+    _, back, _, _ = project_io.load(text)
+    assert [r["id"] for r in back["batch"]] == ["A1"]
+
+
+def test_the_warning_names_every_dropped_row_and_all_bad_writes_no_table():
+    rows = [{**_ROW, "id": f"X{i}", "h_tx": "abc"} for i in range(5)]
+    text, warnings = project_io.dump(_inputs(), _checked({**_SHEETS, "batch": [_ROW, *rows]}))
+    assert len(json.loads(text)["batch"]["rows"]) == 1
+    assert all(f"X{i}" in warnings[0] for i in range(5)) and "5" in warnings[0]
+    text, warnings = project_io.dump(_inputs(), _checked({**_SHEETS, "batch": rows}))
+    assert "batch" not in json.loads(text) and len(warnings) == 1
 
 
 def test_an_unreadable_relay_point_drops_only_the_relay_with_a_warning():
@@ -224,6 +237,7 @@ def test_the_api_saves_and_opens_a_project(web):
     web.worker.state.update({"freq": "2400"}, sheets={"batch": [_ROW]})
     code, saved = _call(web, "/api/project/save")
     assert code == 200 and saved["warnings"] == [] and saved["name"] == "project.rsproj"
+    assert all(saved[k] for k in ("confirm", "go", "cancel"))   # 警告のときの枠の字（B-390）
     web.worker.state.update({"freq": "920"}, sheets={"batch": []})
     before = web.worker.state.version
     code, body = _call(web, "/api/project/open", {"text": saved["text"]})

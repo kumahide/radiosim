@@ -121,9 +121,12 @@ def _status_counts(status: "np.ndarray | None") -> tuple[int, int, int]:
         dem.ElevStatus.NO_TILE, dem.ElevStatus.INVALID_PIXEL, dem.ElevStatus.FETCH_FAILED))
 
 
-def fill_invalid_pixels(raw: np.ndarray, status: "np.ndarray | None") -> "np.ndarray | None":
+def fill_invalid_pixels(raw: np.ndarray, status: "np.ndarray | None",
+                        frac_axis: "np.ndarray") -> "np.ndarray | None":
     """無効画素の標本を、前後の有効な標本（`VALUE`）の直線内挿で埋め直す。
 
+    横軸は**標本を読んだ位置**（`TerrainProfile.frac_axis`）＝「高」「中」の標本は画素の縁に
+    置くので不等間隔（B-407＝連番で内挿すると埋めた標高がずれる）。
     埋める標本が無い・有効な標本が 2 つに満たないときは None（埋め直しの計算をしない）。
     404 の標本（0 m のまま使う）は埋めない。
     """
@@ -135,9 +138,9 @@ def fill_invalid_pixels(raw: np.ndarray, status: "np.ndarray | None") -> "np.nda
     good = (s == int(dem.ElevStatus.VALUE)) & ~np.isnan(raw)
     if not bad.any() or int(good.sum()) < 2:
         return None
-    idx = np.arange(len(raw))
+    x = np.asarray(frac_axis, dtype=float)
     filled = raw.copy()
-    filled[bad] = np.interp(idx[bad], idx[good], raw[good])
+    filled[bad] = np.interp(x[bad], x[good], raw[good])
     return filled
 
 
@@ -203,7 +206,7 @@ def judge(terrain: models.TerrainProfile, h_tx: float, h_rx: float, params,
         cases += [(c | {"ground_reflection"}, m + dm) for c, m in list(cases)
                   for dm in (-envelope.null_depth_db, envelope.constructive_gain_db)]
 
-    filled = fill_invalid_pixels(raw, terrain.dem_status)
+    filled = fill_invalid_pixels(raw, terrain.dem_status, terrain.frac_axis)
     if filled is not None:
         t2 = models.calculate_terrain_profile(
             raw_elevs=filled, lat_tx=params.lat_tx, lon_tx=params.lon_tx,

@@ -1111,6 +1111,20 @@ class TestProxy:
         s2 = dem._get_session()
         assert s1 is s2
 
+    def test_session_pool_fits_every_concurrent_fetch(self):
+        """B-395＝共有セッションの置き場が、同じホストへ同時に向かう本数の合計より大きい。
+
+        既定の 10 では計算の地形の取得 8 本と画面の地図のタイル（`/tile/`）が重なって
+        あふれ、返った接続を捨てて「Connection pool is full」の警告を出していた。
+        """
+        from core import simulation
+        dem.set_proxy("")
+        s = dem._get_session()
+        browser_tiles, update_check = 6, 1
+        need = simulation._MAX_FETCH_WORKERS + dem._MAX_PREFETCH_WORKERS + browser_tiles + update_check
+        for url in ("https://cyberjapandata.gsi.go.jp/xyz/", "http://example.com/"):
+            assert s.get_adapter(url)._pool_maxsize >= need, url
+
     def test_truststore_goes_in_before_the_first_session(self, monkeypatch):
         """I-232＝起動では truststore を入れず、セッションを作る直前に入れる（社内のプロキシの証明書）。"""
         seen = []
@@ -1978,6 +1992,65 @@ class TestNormalPrefetchRepairsOldCache:
 # 従来は source を渡しても無視され、常に国土地理院（_prefetch_gsi）を黙って
 # 取りに行っていた（利用者は選んだソースのキャッシュが増えたと誤解する）。
 # ============================================================
+class TestPrefetchCancel:
+    """取り消しの口（I-267＝新しい画面の「地図のキャッシュ」の「取り消す」）。
+
+    立てた後に取り出した位置は取らずに捨てる・返す dict の形は変えない・`progress_cb` は
+    捨てた位置で呼ばない。国土地理院（降下）と外部ソース（単純）の 2 経路の両方を見る。
+    """
+
+    BBOX = (35.0, 139.0, 35.05, 139.05)          # zoom-14 で数十の位置
+
+    @pytest.mark.parametrize("which", ("gsi", "external"))
+    def test_a_cancel_set_before_the_start_fetches_nothing(self, tmp_path, monkeypatch, which):
+        import threading
+        monkeypatch.setattr(dem, "CACHE_DIR", str(tmp_path))
+        calls = []
+        monkeypatch.setattr(dem, "_fetch_tile", lambda *a, **kw: calls.append(a))
+        source = (dem_sources.GSI_DEM if which == "gsi"
+                  else TestPrefetchTilesGenericSource.EXTERNAL)
+        cancel = threading.Event()
+        cancel.set()
+        seen = []
+        res = dem_prefetch.prefetch_tiles(*self.BBOX, progress_cb=lambda d, t: seen.append(d),
+                                          source=source, cancel=cancel)
+        assert calls == [] and seen == []
+        assert res["area_total"] > 1
+        assert res["skipped"] == 0 and res["failed"] == 0, "捨てた位置を数えている"
+
+    def test_a_cancel_in_the_middle_stops_the_rest(self, tmp_path, monkeypatch):
+        import threading
+        monkeypatch.setattr(dem, "CACHE_DIR", str(tmp_path))
+        monkeypatch.setattr(dem, "_MAX_PREFETCH_WORKERS", 1)   # 順に 1 つずつ＝止まる所が決まる
+        cancel = threading.Event()
+        calls = []
+
+        def fetch(layer_id, zoom, x, y, subdir, cache_path, source=None, force=False):
+            calls.append((layer_id, x, y))
+            return None                            # 5a・5b が無い＝dem_png まで降りて失敗
+        monkeypatch.setattr(dem, "_fetch_tile", fetch)
+        seen = []
+
+        def progress(done, total):
+            seen.append(done)
+            if done == 3:
+                cancel.set()
+        res = dem_prefetch.prefetch_tiles(*self.BBOX, progress_cb=progress, cancel=cancel)
+        assert seen == [1, 2, 3], "立てた後も位置を取りに行っている"
+        assert res["failed"] == 3 and res["area_total"] > 3
+        assert {layer for layer, _x, _y in calls} == {"dem5a_png", "dem5b_png", "dem_png"}
+
+    def test_without_cancel_the_result_is_unchanged(self, tmp_path, monkeypatch):
+        """口を足しても、渡さない呼び出しの返り値は 1 桁も動かない（従来の検査の形）。"""
+        import threading
+        monkeypatch.setattr(dem, "CACHE_DIR", str(tmp_path))
+        monkeypatch.setattr(dem, "_fetch_tile", lambda *a, **kw: None)
+        a = dem_prefetch.prefetch_tiles(*self.BBOX)
+        b = dem_prefetch.prefetch_tiles(*self.BBOX, cancel=threading.Event())
+        assert a == b and set(a) == {"area_total", "downloaded_5a", "downloaded_5b",
+                                     "downloaded_dem", "skipped", "failed"}
+
+
 class TestPrefetchTilesGenericSource:
     """`source=` に国土地理院以外を渡すと `_prefetch_generic` へ分岐し、
     実際にそのソースのタイルを（`_fetch_tile(..., source=src)` 経由で）取りに行くこと。"""

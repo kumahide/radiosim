@@ -1866,6 +1866,82 @@ class TestRoadmapDashboardBlocksStop:
                              source="check_decided_capabilities_advice_real")
         assert "decision" not in out and "作っている途中" in out["systemMessage"]
 
+    # ── I-254: 止めるのは「この会話がこの番で動かしたもの」だけ ─────────────
+    class _FakeScope:
+        def __init__(self, mine):
+            self._mine = set(mine)
+
+        def mine(self, key):
+            return key in self._mine
+
+        def others(self, key):
+            return set() if key in self._mine else {"0ther-session"}
+
+        def mine_matching(self, keys, pattern):
+            return False
+
+    def _run_scoped(self, memcheck, monkeypatch, capsys, mine, untriaged=(),
+                    source=None, finding="外れ"):
+        import types
+        monkeypatch.setattr(memcheck, "_current_version", lambda: "3.3b1")
+        for name in dir(memcheck):
+            if name.startswith("check_") and callable(getattr(memcheck, name)):
+                monkeypatch.setattr(memcheck, name, lambda *a, **k: [])
+        monkeypatch.setattr(memcheck, "check_untriaged_paths", lambda: list(untriaged))
+        if source:
+            monkeypatch.setattr(memcheck, source, lambda: [finding])
+        recorded = []
+        fake = types.SimpleNamespace(
+            load=lambda *a, **k: self._FakeScope(mine),
+            record=lambda *a, **k: recorded.append(k.get("passed")))
+        monkeypatch.setattr(memcheck, "_turn_scope_mod", lambda: fake)
+        monkeypatch.setattr(memcheck, "_hook_input", lambda: {"session_id": "s1"})
+        monkeypatch.setattr(memcheck, "_watched_keys", lambda: set())
+        monkeypatch.setattr(memcheck, "PENDING_ADVISORY",
+                            memcheck.PROJ_DIR / ".claude" / ".pending_advisory.test")
+        monkeypatch.delenv("MEMORY_GATE", raising=False)
+        monkeypatch.setattr(sys, "argv", ["check_memory.py"])
+        try:
+            memcheck.main()
+        finally:
+            memcheck.PENDING_ADVISORY.unlink(missing_ok=True)
+        out = capsys.readouterr().out
+        return (json.loads(out) if out.strip() else {}), recorded
+
+    def test_only_own_untriaged_paths_block(self, memcheck, monkeypatch, capsys):
+        out, recorded = self._run_scoped(memcheck, monkeypatch, capsys, mine={"own.py"},
+                                         untriaged=["own.py", "webui/exports.py"])
+        assert out.get("decision") == "block"
+        stop_part, advice_part = out["reason"].split("[メモリの検査 — 助言]")
+        assert "own.py" in stop_part and "webui/exports.py" not in stop_part
+        assert "webui/exports.py" in advice_part     # 黙って消さない
+        assert recorded == []            # 止めた番は控えを進めない
+
+    def test_other_sessions_paths_go_to_advice(self, memcheck, monkeypatch, capsys):
+        out, recorded = self._run_scoped(memcheck, monkeypatch, capsys, mine=set(),
+                                         untriaged=["webui/exports.py"])
+        assert "decision" not in out
+        assert "webui/exports.py" in out["systemMessage"] and "I-254" in out["systemMessage"]
+        assert recorded == [True]        # 通した番は控えを今へ進める
+
+    def test_roadmap_length_blocks_only_if_this_turn_moved_it(self, memcheck, monkeypatch,
+                                                              capsys):
+        """伸びている途中のロードマップ（別の会話）では止めない・自分で動かしたら止める。"""
+        theirs, _ = self._run_scoped(memcheck, monkeypatch, capsys, mine=set(),
+                                     source="check_roadmap_format_real", finding="60039 字")
+        assert "decision" not in theirs and "60039 字" in theirs["systemMessage"]
+        mine, _ = self._run_scoped(memcheck, monkeypatch, capsys,
+                                   mine={"~mem/project_roadmap.md"},
+                                   source="check_roadmap_format_real", finding="60039 字")
+        assert mine.get("decision") == "block" and "60039 字" in mine["reason"]
+
+    def test_stale_stamp_is_scoped_per_file(self, memcheck, monkeypatch, capsys):
+        out, _ = self._run_scoped(memcheck, monkeypatch, capsys,
+                                  mine={"~mem/feedback_writing.md"},
+                                  source="check_updated_stamps",
+                                  finding="project_roadmap.md の「最終更新 …」が古い")
+        assert "decision" not in out
+
     def test_stale_trigger_is_only_advisory(self, memcheck, monkeypatch, capsys):
         """check 25 は言い回しの揺れで取りこぼすので止めない。"""
         monkeypatch.setattr(memcheck, "_current_version", lambda: "3.3b1")
@@ -2068,6 +2144,101 @@ class TestModulesParkedOnAnotherBranch:
         found = self._capabilities(
             memcheck, monkeypatch, self._repo(tmp_path), "*.py", "def vanished(")
         assert len(found) == 1 and "def vanished(" in found[0]
+
+
+# ============================================================
+# turn_scope.py ＝ 番の初めの控えと、別の会話の書き込みの帰属（I-254）
+# ============================================================
+_TURN_SCOPE_PATH = os.path.abspath(os.path.join(_HOOK_DIR, "turn_scope.py"))
+
+
+@pytest.fixture
+def turnscope():
+    if not os.path.exists(_TURN_SCOPE_PATH):
+        pytest.skip("turn_scope.py は git-ignore（CI には存在しない）")
+    spec = importlib.util.spec_from_file_location("_turn_scope", _TURN_SCOPE_PATH)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestTurnScope:
+    def _setup(self, tmp_path):
+        proj, mem, tr = tmp_path / "proj", tmp_path / "mem", tmp_path / "tr"
+        for d in (proj, mem, tr):
+            d.mkdir()
+        return proj, mem, tr, tmp_path / "state.json"
+
+    def _transcript(self, tr, session, path, ts):
+        entry = {"type": "assistant", "timestamp": ts, "sessionId": session,
+                 "message": {"content": [{"type": "tool_use", "name": "Edit",
+                                          "input": {"file_path": str(path)}}]}}
+        with (tr / f"{session}.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+
+    def _now(self, offset=0.0):
+        import datetime
+        t = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=offset)
+        return t.isoformat().replace("+00:00", "Z")
+
+    def test_moved_new_and_untouched(self, turnscope, tmp_path):
+        proj, mem, tr, state = self._setup(tmp_path)
+        (proj / "old.py").write_text("a")
+        (mem / "project_roadmap.md").write_text("r")
+        keys = {"old.py", "~mem/project_roadmap.md"}
+        assert turnscope.record("s", keys, mem, passed=False, state=state, proj_dir=proj)
+        (proj / "new.py").write_text("n")
+        (mem / "project_roadmap.md").write_text("r2")
+        sc = turnscope.load("s", str(tr / "s.jsonl"), mem, state=state, proj_dir=proj)
+        assert sc is not None
+        assert sc.mine("new.py") and sc.mine("~mem/project_roadmap.md")
+        assert not sc.moved("old.py")
+
+    def test_only_another_session_wrote_it(self, turnscope, tmp_path):
+        proj, mem, tr, state = self._setup(tmp_path)
+        turnscope.record("s", set(), mem, passed=False, state=state, proj_dir=proj)
+        (proj / "webui").mkdir()
+        target = proj / "webui" / "exports.py"
+        target.write_text("x")
+        self._transcript(tr, "relay", target, self._now(+1))
+        sc = turnscope.load("s", str(tr / "s.jsonl"), mem, state=state, proj_dir=proj)
+        assert sc.moved("webui/exports.py") and not sc.mine("webui/exports.py")
+        assert sc.others("webui/exports.py") == {"relay"}
+        # この会話も書いた → 自分の分
+        self._transcript(tr, "s", target, self._now(+1))
+        sc = turnscope.load("s", str(tr / "s.jsonl"), mem, state=state, proj_dir=proj)
+        assert sc.mine("webui/exports.py")
+
+    def test_writes_before_the_turn_are_not_attributed(self, turnscope, tmp_path):
+        proj, mem, tr, state = self._setup(tmp_path)
+        target = proj / "a.py"
+        self._transcript(tr, "relay", target, self._now(-3600))
+        turnscope.record("s", set(), mem, passed=False, state=state, proj_dir=proj)
+        target.write_text("x")
+        sc = turnscope.load("s", str(tr / "s.jsonl"), mem, state=state, proj_dir=proj)
+        assert sc.mine("a.py")
+
+    def test_baseline_is_kept_after_a_turn_that_did_not_pass(self, turnscope, tmp_path):
+        """止まった・中断された番の書きかけを、次の番の初めで帳消しにしない。"""
+        proj, mem, tr, state = self._setup(tmp_path)
+        turnscope.record("s", set(), mem, passed=False, state=state, proj_dir=proj)
+        (proj / "half.py").write_text("x")
+        assert not turnscope.record("s", {"half.py"}, mem, passed=False, state=state,
+                                    proj_dir=proj)
+        sc = turnscope.load("s", None, mem, state=state, proj_dir=proj)
+        assert sc.mine("half.py")
+        # 通した後の番の初めは今を起点にする
+        turnscope.record("s", {"half.py"}, mem, passed=True, state=state, proj_dir=proj)
+        assert turnscope.record("s", {"half.py"}, mem, passed=False, state=state,
+                                proj_dir=proj)
+        sc = turnscope.load("s", None, mem, state=state, proj_dir=proj)
+        assert not sc.mine("half.py")
+
+    def test_no_baseline_means_full_check(self, turnscope, tmp_path):
+        proj, mem, tr, state = self._setup(tmp_path)
+        assert turnscope.load("s", None, mem, state=state, proj_dir=proj) is None
+        assert turnscope.load("", None, mem, state=state, proj_dir=proj) is None
 
 
 # ============================================================
@@ -5690,9 +5861,9 @@ class TestOrgRecordsCheck:
         assert memcheck.check_org_records(["O-010: x"]) == [
             ".claude/org/work_log.md: O-010: x（組織運用 §4・O-009・check 30）"]
         assert memcheck.check_org_records_real() == []
-        import inspect
-        src = inspect.getsource(memcheck.main)
-        assert src.index("check_org_records_real()") < src.index("blocking += dashboard")
+        # 止める検査の表（I-254 で番の範囲の入力と一緒に持つ）に入っている＝Stop を止める
+        assert "check_org_records_real" in memcheck._DASHBOARD_INPUTS
+        assert ".claude/org/work_log.md" in memcheck._DASHBOARD_INPUTS["check_org_records_real"]
 
 
 def _staged_log(stage_lines=("- 段階：試行中",), state="実装済み（試す）", num="048", extra=()):
@@ -5744,9 +5915,9 @@ class TestOrgStagesCheck:
         assert memcheck.check_org_stages(["O-048: x"]) == [
             ".claude/org/work_log.md: O-048: x（O-037・check 31）"]
         assert memcheck.check_org_stages_real() == []
-        import inspect
-        src = inspect.getsource(memcheck.main)
-        assert src.index("check_org_stages_real()") < src.index("blocking += dashboard")
+        # 止める検査の表（I-254 で番の範囲の入力と一緒に持つ）に入っている＝Stop を止める
+        assert "check_org_stages_real" in memcheck._DASHBOARD_INPUTS
+        assert ".claude/org/work_log.md" in memcheck._DASHBOARD_INPUTS["check_org_stages_real"]
 
 
 class TestGitHooksWired:

@@ -282,6 +282,7 @@ def prefetch_tiles(
     progress_cb=None,   # callback(done: int, total: int) | None
     force: bool = False,
     source: "dem_sources.DemSourceSpec | None" = None,
+    cancel: "threading.Event | None" = None,
 ) -> dict:
     """bbox 内の DEM タイルをダウンロードしてキャッシュに保存する（B-253・I-147 残り(b)）。
 
@@ -293,6 +294,11 @@ def prefetch_tiles(
     ピクセル単位の欠損フォールバックの意味論を宣言する項目が無い）ので、
     宣言した各レイヤのタイルをそのまま取得する `_prefetch_generic` を使う。
 
+    `cancel`（I-267・Link 1.0）＝立てると、各ワーカーは**次に取り出した位置から**取らずに
+    捨てる（取りかけの 1 位置は終わらせる＝書きかけのタイルを残さない）。捨てた位置は
+    `skipped`・`failed` に数えず、`progress_cb` も呼ばない＝最後に呼ばれた `done` が
+    「止めた所」。返す dict の形は変えない（取り消したかは呼び手が `cancel` で知る）。
+
     Returns:
         国土地理院: {"area_total", "downloaded_5a", "downloaded_5b",
                      "downloaded_dem", "skipped", "failed"}（従来どおり）
@@ -300,8 +306,8 @@ def prefetch_tiles(
     """
     src = source if source is not None else dem_sources.GSI_DEM
     if src.source_id == dem_sources.GSI_DEM.source_id:
-        return _prefetch_gsi(lat1, lon1, lat2, lon2, progress_cb, force)
-    return _prefetch_generic(src, lat1, lon1, lat2, lon2, progress_cb, force)
+        return _prefetch_gsi(lat1, lon1, lat2, lon2, progress_cb, force, cancel)
+    return _prefetch_generic(src, lat1, lon1, lat2, lon2, progress_cb, force, cancel)
 
 
 def _prefetch_generic(
@@ -310,6 +316,7 @@ def _prefetch_generic(
     lat2: float, lon2: float,
     progress_cb,
     force: bool,
+    cancel: "threading.Event | None" = None,
 ) -> dict:
     """国土地理院以外のソース向けの単純な取得経路（3.6 ステージ1）。
 
@@ -336,6 +343,9 @@ def _prefetch_generic(
                 layer_id, zoom, x, y, subdir, cache_path = work_q.get_nowait()
             except queue.Empty:
                 return
+            if cancel is not None and cancel.is_set():
+                work_q.task_done()                       # 取り消し＝取らずに捨てる（docstring）
+                continue
             try:
                 if not force and _is_cached(cache_path):
                     with lock:
@@ -383,12 +393,13 @@ def _prefetch_gsi(
     lat2: float, lon2: float,
     progress_cb=None,   # callback(done: int, total: int) | None
     force: bool = False,
+    cancel: "threading.Event | None" = None,
 ) -> dict:
     """国土地理院専用＝優先順位付き降下（dem5a→dem5b→dem_png）と欠損マスク。
 
-    ⚠️ **本体は 3.5 以前と1文字も変えていない**（3.6 ステージ1で `prefetch_tiles`
-    から切り出しただけ）＝降下ロジックそのものは国土地理院専用のまま残す判断
-    （B-253 対応案②）。
+    ⚠️ **降下の本体は 3.5 以前と1文字も変えていない**（3.6 ステージ1で `prefetch_tiles`
+    から切り出しただけ・足したのはワーカーの取り消しの口＝I-267）＝降下ロジックそのものは
+    国土地理院専用のまま残す判断（B-253 対応案②）。
 
     優先順位: dem5a（5m航空）→ dem5b（5m写真）→ dem_png（10m）
     force=False のとき、既にキャッシュ済みの位置はスキップする。
@@ -420,6 +431,9 @@ def _prefetch_gsi(
                 x14, y14, dem14_subdir, dem14_path, zoom15_tiles = work_q.get_nowait()
             except queue.Empty:
                 return
+            if cancel is not None and cancel.is_set():
+                work_q.task_done()                       # 取り消し（`prefetch_tiles` の docstring）
+                continue
             try:
                 _process_position(
                     x14, y14, dem14_subdir, dem14_path, zoom15_tiles,

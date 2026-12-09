@@ -1,4 +1,6 @@
-# RadioSim Link 1.0
+Version 1.0
+
+![RadioSim Link](../webui/static/brand.svg)
 
 > **Intended reader**: developers who run it from source or work on the code.
 > If you only want to know how to use the app, see [manual_en.md](manual_en.md).
@@ -17,7 +19,7 @@ Automatically retrieves DEM (Digital Elevation Model) data from the Geospatial I
 3. [Requirements](#requirements)
 4. [File Structure](#file-structure)
 5. [Installation &amp; Launch (from source)](#installation--launch-from-source)
-6. [The Settings panel](#the-settings-panel)
+6. [The menu (☰)](#the-menu-)
 7. [Map](#map)
 8. [The Shared Parts of the Screen (Left Column, Top Bar, Profile)](#the-shared-parts-of-the-screen-left-column-top-bar-profile)
 9. [Usage — Multiple Paths](#usage--multiple-paths)
@@ -87,7 +89,7 @@ The screen is `webui/` (a local HTTP server opened in Edge's app mode). The thre
 - The terrain profile (`webui/profile.py` builds what is drawn). Hovering over it is linked to the map
 - Switchable coordinate notation (DD / DMS; `coords.py` is pure)
 - Japanese / English UI (`i18n.py` is the single source) — plus **user-supplied languages** (`lang/<code>.json`). `t()` has always fallen back to English per key, so an external table takes effect **only as far as it overrides**. ⛔ No plugin mechanism (one JSON shape, nothing else). ⚠️ **Artifact keys (`html_*` / `pl_*`) are not opened** — that would make the output contract vary per user. **A key whose placeholders (`{n}` …) differ from English is not applied, and the app says so on screen at startup** (applying it would make `str.format` raise `KeyError` and take that screen down — nothing breaks silently)
-- Theme (Light / Dark / System auto), switched in the Settings panel (⚙)
+- Theme (Light / Dark / System auto), switched under ☰ ▸ Display
 
 ### Accuracy Statement
 
@@ -206,7 +208,7 @@ python -m pip install -r requirements.txt
 | matplotlib | Charts in the Pro reports (the public app does not use it; it stays listed because Pro uses the same pinned version) |
 | requests   | HTTP retrieval of GSI DEM tiles and the update check |
 | Pillow     | PNG tile image decoding and drawing the map images in the outputs |
-| markdown   | Turns the document into HTML for "Open Documentation" in the settings panel (optional — without it the `.md` file opens as is) |
+| markdown   | Turns the document into HTML for "Open Documentation" under ☰ ▸ Help (optional — without it the `.md` file opens as is) |
 | truststore | SSL certificate verification in corporate proxy environments (optional — works without it) |
 
 ---
@@ -265,12 +267,14 @@ radiosim/
 │   ├── sheets.py         # Workspace inputs (batch, scenario, relay held as screen strings; typed only to run or save)
 │   ├── project_io.py     # .rsproj save and open (screen inputs <-> ProjectDoc; the file format stays in report/project.py)
 │   ├── exports.py        # Workspace deliverable bodies (CSV, KML, map PNG; the screen writes the file)
+│   ├── addons.py         # A port for adding workspace deliverables from outside (`register_sheet_export`; with nothing registered, the screen is unchanged)
 │   ├── worker.py         # The single calculation thread (terrain fetch is cancellable; workspaces run item by item)
 │   ├── profile.py        # Terrain profile data (same lines as the report; thinned to 1200 points)
-│   ├── settings.py       # The Settings panel (language, theme, coordinate notation, proxy, update check at startup, background map)
-│   ├── files.py          # The panel's three File items (load parameters, load app settings, clear all caches) and the translation template
-│   ├── support.py        # The panel's Help items (check for updates, diagnostic package)
-│   ├── docs.py           # The panel's Open Documentation (turns the Markdown into HTML and opens it in the default browser)
+│   ├── settings.py       # The ☰ menu's labels and current values (`payload`) and the Settings... panel (language, theme, coordinate notation, proxy, update check at startup, background map, notifications)
+│   ├── files.py          # The three items under ☰ ▸ File (load parameters, load app settings, clear all caches) and the translation template
+│   ├── support.py        # ☰ ▸ Help (check for updates, diagnostic package)
+│   ├── map_cache.py      # ☰ ▸ File ▸ Map Cache (fetch ahead, refetch or clear the terrain for the visible area)
+│   ├── docs.py           # Open Documentation under ☰ ▸ Help (turns the Markdown into HTML, serves it from the screen's server and opens it in a separate window that looks like the app)
 │   ├── notices.py        # Notices at startup (languages or declaration files that failed to load, a new version; a dismissible band over the map)
 │   ├── server.py         # HTTP bound to 127.0.0.1 only (per-launch token, Host check, static files)
 │   ├── edge.py           # Opens Edge in app mode with a dedicated profile
@@ -418,22 +422,23 @@ The following directory is created automatically in the project root on first la
 | ------------------ | ------------------------------------- |
 | `terrain_cache/` | Disk cache for DEM tiles              |
 
-Link does not write into a results folder (`results/`). Each artifact is written, one at a time, where you choose when saving. So the Settings panel has no "Open Results Folder", and the uninstaller does not offer anything under Documents for deletion.
+Link does not write into a results folder (`results/`). Each artifact is written, one at a time, where you choose when saving. So the ☰ menu has no "Open Results Folder", and the uninstaller does not offer anything under Documents for deletion.
 
 ---
 
-## The Settings panel
+## The menu (☰)
 
-There is no menu bar. The **Settings button (gear)** at the right end of the top band opens a small panel with three groups: **Settings / File / Help**. The server hands over the panel's content (current values, choices, labels) in `webui/settings.py`'s `payload`, and the screen (`webui/static/app.js`) builds the panel from that alone. Labels come from the `i18n.py` dictionaries as the single source. Every item is listed below.
+There is no menu bar. **☰** at the top of the left column opens a nested menu: **File ▸ / Display ▸ / Settings... / Help ▸** (on 2026-12-06 it gathered the former Settings panel at the right end of the top band and the project tools at the top of the right column into one; the full tree is in [The menu (☰) in the user manual](../docs/manual_en.md#the-menu-)). The server hands over the menu's labels, current values and choices in `webui/settings.py`'s `payload`; on the screen (`webui/static/app.js`), `buildSettings` builds the list of items (a function handed to `buildMenu`), and `menuList` rebuilds it with the current values each time ☰ is pressed. Labels come from the `i18n.py` dictionaries as the single source.
 
-- **Each change is saved at once** (`settings.apply` checks it, then calls `config.save_app`). The panel's OK only closes it.
-- The outcome of a click, and the reason for a failure, come back as one sentence at the bottom of the panel (no dialogs).
-- **The background map** (`basemap_layer`) is switched not in the panel but in the box at the map's top right (it is saved through the same `settings.apply`) → [Map](#map).
-- **Opening and saving a project** are not in the panel either, but tools at the top of the right column (next to the workspace switch) → [Project Files (.rsproj)](#project-files-rsproj).
+- **Keys**: the items are nested `role="menu"` lists. ↑↓ and Home / End move, → / Enter opens a submenu, ← / Esc goes back one level; Tab or a click outside closes it. Ctrl+O / Ctrl+S (open / save a project) work only while no `dialog` is open
+- **Each change is saved at once** (`settings.apply` checks it, then calls `config.save_app`). Display items show the current value with ✓ (`menuitemradio`, `menuitemcheckbox`)
+- Items that need a confirmation (Delete All Cache, the diagnostic package) and items whose result is one sentence (loading, Check for Updates, About) use the `#task` panel (`showTask`; its heading is the clicked item's label). No dialogs. "Settings..." is the `#settings` panel and holds only the three network items and the translation template
+- **The background map** (`basemap_layer`) is switched not in the menu but in the box at the map's top right (it is saved through the same `settings.apply`) → [Map](#map)
+- The table's CSV and KML differ from workspace to workspace, so they stay as tools above the table, not in the menu
 
-### Settings
+### Display and Settings
 
-Selections are persisted to `radiosim_conf.json` (implemented in `webui/settings.py`; the keys it handles are `KEYS`).
+Selections are persisted to `radiosim_conf.json` (implemented in `webui/settings.py`; the keys it handles are `KEYS`). Language, theme, coordinate display and notifications are under ☰ ▸ Display; the rest are in the Settings... panel.
 
 | Item                 | Options                     | Description                                                     |
 | -------------------- | --------------------------- | ----------------------------------------------------------------- |
@@ -444,6 +449,7 @@ Selections are persisted to `radiosim_conf.json` (implemented in `webui/settings
 | Proxy URL            | URL entry                   | Explicit HTTP proxy URL (blank = OS proxy settings) → below       |
 | Check for Updates at Startup | Checkbox | Off by default (only when `update_check_auto` is `"on"`). At startup, `webui/notices.py`'s `start_update_check` looks at `update_check.auto_due()` on a background thread; if true, the attempt date (`update_check_last`) is saved **before** the query, so a failure never causes a second query the same day. Only a newer version is announced, in the band over the map; up to date and failures go to the log only |
 | Include Pre-releases | Checkbox | `update_check_prerelease`: `"on"` / `"off"` is the user's choice; the default `""` means "decided by the current version" (`update_check.want_prerelease()`: off on a final release, on on RC/a/b). The check mark shows that resolved value. Toggling it fixes `"on"`/`"off"` from then on. Applies to both the manual and the startup check |
+| Notify When a Long Task Finishes | ✓ under ☰ "Display" | `notify_done`, default `"on"`. Only while the screen is in the background (`document.hidden`), the end or failure of a sheet calculation that took 10 seconds or more and of a map cache download is announced once with a browser notification (`tellDone` in `app.js`). Permission is asked once, at the first long task after startup (Link picks a new port at every start, so the browser's permission does not carry over). Declining makes the screen send `"off"`. The "✓ Done" prefix on the window title ("⚠ Stopped" on failure) is shown regardless of this value and removed when the screen comes back to the front |
 
 ### File
 
@@ -451,20 +457,23 @@ Home for operations that **reach out to files or the OS** (implemented in `webui
 
 | Item                | Description                                                              |
 | ------------------- | -------------------------------------------------------------------------- |
+| Open Project... / Save Project As... | Reads and writes `.rsproj` (Ctrl+O / Ctrl+S; `openProject` / `saveProject` in `app.js`) → [Project Files (.rsproj)](#project-files-rsproj) |
+| Save Map Image / Save Profile Image | → [Saving — where and what](#saving--where-and-what) |
 | Load Parameters...  | Turns **simulation parameters only** from a settings file into input changes (`sim_changes`; app keys are discarded) |
-| Load App Settings... | Imports **only** the app keys the Settings panel holds (language, theme, coordinate display, background, proxy) from a settings file (`settings.apply_many`) |
-| Delete All Cache... | Deletes all downloaded DEM / map tiles (confirmed inside the panel). Only when there are two or more DEM sources does it ask which sources to delete |
+| Load App Settings... | Imports **only** the app keys of Display and Settings (language, theme, coordinate display, background, proxy) from a settings file (`settings.apply_many`) |
+| Map Cache...        | Opens the Map cache panel at the bottom left of the map (`openMapCache`) → [Map cache](#map-cache) |
+| Delete All Cache... | Deletes all downloaded DEM / map tiles (confirmed in the `#task` panel). Only when there are two or more DEM sources does it ask which sources to delete |
 
-> **"Load Parameters" and "Load App Settings" are mutually exclusive in scope** — the former covers simulation parameters, the latter the Settings panel's items. **Neither writes the other's territory** (so opening someone else's file never flips your display language or network settings).
+> **"Load Parameters" and "Load App Settings" are mutually exclusive in scope** — the former covers simulation parameters, the latter the Display and Settings items. **Neither writes the other's territory** (so opening someone else's file never flips your display language or network settings).
 
 ### Help
 
 | Item        | Description                          |
 | ----------- | -------------------------------------- |
-| Open Documentation | `webui/docs.py`. Turns the manual (in the distribution) or this document (running from source) into HTML with `markdown` and opens it in the default browser (if it cannot, the `.md` opens in the OS's default app) |
-| Save Diagnostic Package... | `webui/support.py` lists in the panel what will go in before saving (environment facts selected by default; `results/` artifacts not), and `core/diagnostics.py` builds the zip. Names sent from the screen are accepted only if they are in that list → [Help section of the user manual](../docs/manual_en.md#help) |
-| Check for Updates... | `core/update_check.py` asks GitHub Releases only when clicked (follows the proxy setting). Up to date, a newer version and failures all come back as one sentence at the bottom of the panel. Never downloads or replaces anything |
-| About       | Shows the version from `version.py` as one sentence at the bottom of the panel |
+| Open Documentation | `webui/docs.py`. Turns the manual (in the distribution) or this document (running from source) into HTML with `markdown`, serves it from the screen's server (`/docs/…` on `127.0.0.1`) and opens it in a separate Edge app-mode window on the right half of the screen, not maximized, so it can sit beside the app (in its own profile, `edge_profile_docs` next to the app's: with the same profile it is handed to the app window's Edge and inherits its maximized state). Bundled files the documents link to (`LICENSE` and so on) are served as plain text under `/docs/files/…` (an http window cannot open `file://`). If Edge cannot be started the URL goes to the default browser; if the HTML cannot be made, the `.md` opens in the OS's default app |
+| Save Diagnostic Package... | `webui/support.py` lists in the `#task` panel what will go in before saving (environment facts selected by default; `results/` artifacts not), and `core/diagnostics.py` builds the zip. Names sent from the screen are accepted only if they are in that list → [Help section of the user manual](../docs/manual_en.md#help) |
+| Check for Updates... | `core/update_check.py` asks GitHub Releases only when clicked (follows the proxy setting). Up to date, a newer version and failures all come back as one sentence in the `#task` panel. Never downloads or replaces anything |
+| About       | Shows the version from `version.py` as one sentence in the `#task` panel |
 
 ### Notices at startup
 
@@ -478,7 +487,7 @@ The screen owns the rewriting of the fields (`reformatCoords` in `webui/static/a
 
 ### Proxy Settings
 
-If DEM tile retrieval requires an HTTP proxy (e.g. on a corporate network), enter it in **Proxy URL** in the Settings panel:
+If DEM tile retrieval requires an HTTP proxy (e.g. on a corporate network), enter it in **Proxy URL** under ☰ ▸ Settings...:
 
 ```
 http://proxy.example.com:8080
@@ -498,11 +507,29 @@ http://proxy.example.com:8080
 There is exactly one map, at the top right of the screen, shared by all three workspaces (`webui/static/app.js`, Leaflet). No separate window opens. The core simulation works without the map; the map is a convenience for entering input and looking at results.
 
 - **Path lines and pins**: each item in the workspace's table is drawn as a line from its transmit point to its receive point, colored by its verdict. The item selected in the table is drawn thicker, and clicking a line on the map selects that row in the table. Condition Explorer draws a single line, since every item shares the same path. Once every item is in and the set of coordinates has changed, the map zooms to fit them all (after a point was placed from the map, only when they no longer fit in view: `shouldFit`). Lines use `bubblingMouseEvents: false`, so clicking one only selects its row and does not reach the map click below. Pins built from the workspace input (`draftPins`, `makeDraftPin`) show placed points before the calculation finishes and can be dragged. **One computation is requested when you let go** (terrain is fetched only once an endpoint is settled): while dragging, the cell text (table cells are found with `cellInputOf`) and the result lines ending at the grabbed point move (in Multiple Paths only the selected item's line, told apart by `line.item`); on release a table posts with `markDirty(0)` and the Condition Explorer's Base row (the input set) with `placeEnd`. During a drag `drawSheetLines` does not redraw and `sheetBusy` stops the poll from swapping in the workspace input, so the row or point being dragged never becomes a stale copy
+- **Path-name badges and small T/R** (Multiple Paths only): `drawSheetLines` adds `addPathName` (a permanent Leaflet tooltip outlined in the verdict colour) to each line and `addEndMarks` (`.pin.mini`, transmitter filled, receiver hollow, clicking selects the row) to the ends of rows that are not selected. `declutterNames` checks overlaps, keeping the selected row's badge first and the others in table order, and hides the ones that overlap (recounted on `zoomend`). Relay Paths has numbered point pins and Scenario has one line, so neither shows badges. The saved map image (`report_map.render_paths_map`) already drew badges for up to 16 lines and filled/hollow dots for transmitter/receiver
 - **Placing points from the map** (`onMapClick` dispatches by workspace): Condition Explorer writes the table's Base row endpoints (`placeOnBase`, i.e. the input set's `start` / `end`). Multiple Paths writes the selected row (`placeOnRow`); with no row selected it adds and selects a row, and when both ends are set the menu also offers "Add a row with TX here" (`webui_map_new_row`). Rows added from the map take the `h_tx` / `h_rx` of the last row in the table (or of the input set when there is none) (an empty height turns the row into ERROR at once and no line is drawn; rows added with the button stay empty). Relay Path (`placeWaypoint`) fills the first point with empty coordinates, otherwise appends one; an empty height becomes the input set's `h_tx` for the first point and `h_rx` for the others. At the limit (`MAX_WAYPOINTS`) it shows `webui_map_point_limit` in `#sheet-note`. Writes to a table post the whole workspace input, the same way as typing (`markDirty(0)`)
 - **Linked with the profile**: hovering over the profile marks that spot on the map. The other way round, hovering over a line on the map (the line of the item selected in the table) shows that spot on the profile
 - **Basemap**: switched in the box at the top right (pale map, aerial photo, and any basemap added through a declaration file). The choice is saved in the `basemap_layer` setting, and the saved map PNG uses the same background. Tiles are fetched through the local server (`/tile/` in `webui/server.py`) and kept in the cache. Attribution that must be shown appears at the bottom right of the map
 
-Fetching the DEM tiles of an area ahead of time still lives in `core/dem_prefetch.py` (the new screen does not call it). Tiles already present and **readable** are not fetched again (out of consideration for the external servers). To delete the whole cache, use File (Delete All Cache...) in the Settings panel.
+### Map cache
+
+☰ ▸ File ▸ **Map Cache...** opens a small panel at the bottom left of the map (`openMapCache` in `app.js`; the content is `webui/map_cache.py`). The panel is modeless: you move the map with it open to decide the area. **The area is the part of the map visible now** (no tool to draw an area — the owner's choice of 2026-12-06).
+
+<img src="images/shot_map_cache.png" width="600" alt="The Map Cache panel open at the bottom left of the map: a switch for the overlay with its colour legend, the number of areas visible and how many are cached, and the buttons to download, re-download and delete; on the map, the cached area is painted in colour and outlined in blue">
+
+| Endpoint | Role |
+| --- | --- |
+| `/api/cache/form` | The panel's labels, the DEM sources (a choice is offered only when there are two or more) and the color legend of the fetched layers |
+| `/api/cache/overlay` | One sentence with the visible area count and how many are fetched, plus the rectangles of fetched cells and their outline (asked again on the map's `moveend`; older answers are dropped by generation) |
+| `/api/cache/ask` | One confirming sentence for fetch / re-download / delete (area count and a size estimate). Over the limit it refuses with 422 |
+| `/api/cache/start`, `progress`, `cancel` | Runs fetch / re-download on a single background thread (`CacheJob`), reports progress, cancels. A second job while one runs gets 409 |
+| `/api/cache/delete_area` | Deletes the fetched tiles in the visible area (409 during a fetch, so tiles are never deleted while being fetched) |
+
+- 🔴 **The limit `MAX_AREAS` = 500 areas** (the unit cell is one zoom-14 tile for GSI; about 50 km square). Only areas newly fetched count (re-download counts all). The old screen had no such limit; this keeps design principle ④ (consideration for external APIs) as a number
+- The fetch itself is `core/dem_prefetch.py` (tiles already present and **readable** are not fetched again; re-download bypasses the cache). To keep network modules off the startup path, `dem_cache` and `dem_prefetch` are imported inside the functions
+- Closing the panel does not stop a fetch; reopening it shows the progress or the finishing sentence (handed over only once). If it finishes while the screen is in the background, it goes through the long-task notice (`tellDone`)
+- To delete the whole cache, use ☰ ▸ File ▸ **Delete All Cache...**
 
 ---
 
@@ -510,11 +537,11 @@ Fetching the DEM tiles of an area ahead of time still lives in `core/dem_prefetc
 
 <img src="images/shot_profile.png" width="720" alt="Multiple Paths screen: the radio and environment fields and the link budget of the row selected in the table in the left column, the verdict in the top bar, the map at upper right, and the terrain profile of the selected row at lower right">
 
-The **Multiple Paths** workspace opens at startup, with one default path in its table (`empty` in `webui/sheets.py`: a row copying the input set's endpoints and antenna heights, `default_row`). Link 1.0 stage 11j dropped the Single Link workspace (a single link gives the same result as one row of Multiple Paths). A `.rsproj` saved from Single Link (a file without a table) is opened by `project_io.load` as one Multiple Paths row built from the file's endpoints. **There is no Run button.** When you change a field in the left column, the screen waits a moment (`DEBOUNCE_MS`) and sends only the changed field to the server (`/api/inputs`); an edit to a table sends the whole workspace input; the computation thread (`webui/worker.py`) then recomputes with that version of the input. This section covers the parts shared by the three workspaces.
+The **Multiple Paths** workspace opens at startup, with one default path in its table (`empty` in `webui/sheets.py`: a row copying the input set's endpoints and antenna heights, `default_row`). Link 1.0 stage 11j dropped the Single Link workspace (a single link gives the same result as one row of Multiple Paths). A `.rsproj` saved from Single Link (a file without a table) is opened by `project_io.load` as one Multiple Paths row built from the file's endpoints. **There is no Run button.** When you change a field in the left column, the screen waits a moment (`DEBOUNCE_MS`) and sends only the changed field to the server (`/api/inputs`); an edit to a table sends the whole workspace input; the computation thread (`webui/worker.py`) then recomputes with that version of the input. Until a row is selected, the profile's place shows a sentence saying that results update as you type (`webui_auto_calc`). This section covers the parts shared by the three workspaces.
 
 ### 1. The input fields in the left column
 
-The order and wording of the fields have one source, `_FORM` in `webui/server.py`; the screen (`webui/static/app.js`) only lays them out.
+The order and wording of the fields have one source, `_FORM` in `webui/server.py`; the screen (`webui/static/app.js`) only lays them out. The left column is titled **Common settings** (`webui_common_settings`) on the same line as ☰: its values are the ones the table's blank cells take over. A blank cell shows the current value it takes over in faint text (`showInherited`; a cell's `data-inherit` names the input-set key) and follows when the left column changes. A cell filled in on a row (an override) does not change.
 
 | Group | Fields |
 | --- | --- |
@@ -523,11 +550,12 @@ The order and wording of the fields have one source, `_FORM` in `webui/server.py
 | Details | Diffraction model, terrain resolution, DEM source (shown only when two or more sources can be chosen) |
 
 - The endpoints and antenna heights are not in the left column (not in `_FORM`): the table rows, the relay points and the Condition Explorer's Base row carry them. The Base row's four cells (`base_ends` in `sheet_spec`) write the input set's `start` / `end` / `h_tx` / `h_rx` (`baseCell`, the same path as a left-column field). Coordinate cells accept decimal degrees or degrees-minutes-seconds ([Coordinate Format (DD / DMS)](#coordinate-format-dd--dms)); the coordinate columns show a format example in faint text only while empty (the column's `hint` in `sheet_spec`)
+- The environment category's tooltip (`tip_env_type`) says it is **the user's assumption** about the surroundings and that "LoS" is not a line-of-sight check over the terrain
 - Each field's tooltip gives its range. A value outside it does not go on to the computation; the top bar shows "Waiting for input" with a one-sentence reason (the check is `config.validate_config`; ranges are in [Input Parameters](#input-parameters))
 - There is no Rician K field. The value stays in the input set (`webui/state.py`) and is kept when a project file is read or written
-- **Terrain resolution** has three levels: High ~4 m px / Medium ~8 m px / Low 20 m spacing. ⚠️ **The level names the size of the pixel the samples are placed on**, not *which elevation data is read* (elevations always come from **the finest layer available**, whichever level you pick). The pixel is 3.3-4.4 m across depending on latitude, hence the "~". **You pick only the level; the app resolves the points.** "High" and "Medium" place a sample at **each edge of every DEM pixel the path crosses**, so the samples are **not evenly spaced** and the count follows from the path's length, bearing and latitude ("Low" alone keeps a 20 m even spacing and, as the *coarse but fast* level, skips pixels). On an extremely long path whose count hits the upper limit, "High" and "Medium" fall back to even spacing too. Default: Medium
+- **Terrain resolution** has three levels: High ~4 m px / Medium ~8 m px / Low 20 m spacing. ⚠️ **The level names the size of the pixel the samples are placed on**, not *which elevation data is read* (elevations always come from **the finest layer available**, whichever level you pick). The pixel is 3.3-4.4 m across depending on latitude, hence the "~". **You pick only the level; the app resolves the points.** "High" and "Medium" place a sample **wherever the path crosses a DEM pixel edge or a line joining pixel centres**, and read the elevation **interpolated** from the surrounding pixels (a 3.x file opened with calculation profile `v1` places them on pixel edges only, without interpolation). Either way the samples are **not evenly spaced** and the count follows from the path's length, bearing and latitude ("Low" alone keeps a 20 m even spacing and, as the *coarse but fast* level, skips pixels). On an extremely long path whose count hits the upper limit, "High" and "Medium" fall back to even spacing too. Default: Medium
 
-The **Link Budget** table under the fields lists, **for the row selected in the table**, the terms from EIRP through total loss, RX level and sensitivity to margin, in the order they are added and subtracted (rows are `_BREAKDOWN`; values are the numbers of the same name in each workspace item, `worker._item_fields`; a Condition Explorer item uses the RX gain and sensitivity with that condition's overrides applied). The Distance table is the selected row's too (`showRowReadouts` in `app.js`). Both are empty until a row is selected; while computing, the previous values are drawn faded, to show they are not those of the current input.
+The **Link Budget** table under the fields lists, **for the row selected in the table**, the terms from EIRP through total loss, RX level and sensitivity to margin, in the order they are added and subtracted (rows are `_BREAKDOWN`; values are the numbers of the same name in each workspace item, `worker._item_fields`; a Condition Explorer item uses the RX gain and sensitivity with that condition's overrides applied). The Distance table is the selected row's too (`showRowReadouts` in `app.js`). Both are empty until a row is selected; while computing, the previous values are drawn faded, to show they are not those of the current input. Pointing at the EIRP, FSPL and margin rows shows a short explanation (`_BREAKDOWN_TIPS`).
 
 ### 2. Fetching terrain and computing
 
@@ -538,15 +566,15 @@ There is one computation thread. One pass is: "take a copy of the version, check
 
 When the elevation server cannot be reached, the top bar shows "No terrain" with a one-sentence reason (the app does not quietly compute over flat terrain).
 
-> **Date of the terrain data**: cached tiles are not fetched again, so the acquisition date carried on the terrain (`TerrainProfile.dem_acquired`) is not the run date but **the date the tiles the elevations were read from were saved on this PC** (the cache file's modification time, `dem.tile_acquired_date`). When the path spans several dates it is a range from oldest to newest. Computing this value never touches the network. To recompute with fresh tiles, delete them with Delete All Cache in the Settings panel and let it compute again.
+> **Date of the terrain data**: cached tiles are not fetched again, so the acquisition date carried on the terrain (`TerrainProfile.dem_acquired`) is not the run date but **the date the tiles the elevations were read from were saved on this PC** (the cache file's modification time, `dem.tile_acquired_date`). When the path spans several dates it is a range from oldest to newest. Computing this value never touches the network. To recompute with fresh tiles, use Re-download in the [map cache](#map-cache), or delete them with Delete All Cache under ☰ ▸ File, and let it compute again.
 
 ### 3. The verdict in the top bar
 
-Once every item is in, the bar at the top of the screen shows the overall word (OK / REVIEW / NG / ERROR) and the count for each word (`verdict.aggregate`, `verdict.counts`). Select a row in the table and it shows that row's margin at the default assumptions, its spread across the assumptions and the assumptions that would flip a REVIEW (the server writes the text; `worker._item_fields` copies them from `_verdict_fields`). If any samples had no elevation data and were computed as 0 m (at sea or outside Japan), or fell on invalid DEM pixels, the bar also gives their count. The calculation profile in use (normally `v2`; `v1` when a 3.x file is open) is always shown on the right of the bar. 🔑 **The verdict in the bar is only ever one computed from the input now on screen.** While computing, it shows "Updating the verdict…" with the fetch progress, and no old verdict is left standing.
+The bar at the top of the right column is **the summary of every item in the workspace**; its words are headed by the workspace's name for it (`webui_band_all_batch` "All routes", `_scenario` "All conditions", `_multihop` "All sections"), so it is not mistaken for the selected row's verdict. Once every item is in, it shows the overall word (OK / REVIEW / NG / ERROR) and the count for each word (`verdict.aggregate`, `verdict.counts`). Select a row in the table and it shows that row's margin at the default assumptions, its spread across the assumptions and the assumptions that would flip a REVIEW (the server writes the text; `worker._item_fields` copies them from `_verdict_fields`). If any samples had no elevation data and were computed as 0 m (at sea or outside Japan), or fell on invalid DEM pixels, the bar also gives their count. The calculation profile in use (normally `v2`; `v1` when a 3.x file is open) is always shown on the right of the bar. 🔑 **The verdict in the bar is only ever one computed from the input now on screen.** While computing, it shows "Updating the verdict…" with the fetch progress, and no old verdict is left standing.
 
 ### 4. The profile
 
-The terrain profile of the row selected in the table is drawn on a canvas at the bottom right (`drawProfile` in `app.js`; the shapes come from the server's `webui/profile.py`, built from the same lines as the report).
+The terrain profile of the row selected in the table is drawn on a canvas at the bottom right (`drawProfile` in `app.js`; the shapes come from the server's `webui/profile.py`, built from the same lines as the report). The left of its heading shows "Selected: (row name)" (`webui_profile_selected`) and that row's verdict (`showProfileTitle`).
 
 | Element | Description |
 | --- | --- |
@@ -558,9 +586,19 @@ The terrain profile of the row selected in the table is drawn on a canvas at the
 
 Hovering shows the distance and ground elevation at that spot, and marks the same spot on the map ([Map](#map)).
 
-### 5. Carrying input around
+### 5. Screen size and keyboard
 
-Input is **not written back** to `radiosim_conf.json` (it is only read at startup, so you start from the last 3.x input). To keep your work, use **Save Project As...** at the top of the right column ([Project Files (.rsproj)](#project-files-rsproj)); to take only the conditions from another settings file, use [File](#file) in the Settings panel (**Load Parameters...**). For saving results, see [Saving — where and what](#saving--where-and-what).
+The premise is that nothing is cut off within the usable height of about 990 px on an FHD screen.
+
+- **Dividers**: two, between the map and the lower part and between the table and the profile (in `index.html`; `makeSplit` in `app.js`). Drag one, or focus it and use the arrow keys. A minimum width is kept on both sides. The accessible names and tooltips are `webui_split_lower` and `webui_split_sheet`
+- **Fixed columns**: the tables that carry results (built with `withResults`, which adds verdict, margin and RX level after the name) keep their first four columns at the left when scrolled sideways (`pinned` in `gridTable`; `pinColumns` measures the heading widths into the table's variables; `.grid.pinned` in `style.css`). Old results are faded by laying the background color over them, not with `opacity` (so cells scrolled under the fixed columns do not show through)
+- **Selecting rows**: Tab stops only on the selected row, or the first row when none is selected (`markRows`). ↑↓ move to the next row when a row has focus, or to the same column's cell in the next row when a cell has focus (`onSheetKey`). Focus entering a cell is enough to select its row, and the profile follows (`itemRow`)
+- **Screen readers**: table cells are named "row name, column name" (`webui_cell_label`, `labelRow` / `labelCells`); the profile is one sentence with the selected row's name, verdict and distance (`webui_profile_alt`). The verdict is read out from an invisible sentence only when the bar's word is settled (`sayBand`; progress counts while computing are not read)
+- **Units in column headings**: `withUnit` appends them in brackets (dB and dBm for the result columns; for Condition Explorer overrides and the sweep's From / To, `_AXIS_UNITS` in `server.py`; the `scn_axis_*` labels, which also appear in reports, are not changed)
+
+### 6. Carrying input around
+
+Input is **not written back** to `radiosim_conf.json` (it is only read at startup, so you start from the last 3.x input). To keep your work, use **Save Project As...** under ☰ ▸ File ([Project Files (.rsproj)](#project-files-rsproj)); to take only the conditions from another settings file, use **Load Parameters...** in the same [File](#file) menu. For saving results, see [Saving — where and what](#saving--where-and-what).
 
 ---
 
@@ -580,6 +618,7 @@ The radio and environment fields are one set shared by all three workspaces (the
 
 - **+ Add Row**: adds a blank row at the end (its ID follows the numeric IDs already present)
 - **× Delete**: deletes the selected row (the last one if none is selected)
+- **Examine in Scenario** (`rowToScenario`): sends only `start`, `end`, `h_tx` and `h_rx` of the selected row (`spec.base_ends`) to the input set (like the base row, from `pending` through `flush`) and moves to Scenario. Empty cells are not copied. The values only a row holds (`ROW_OVERRIDES`: `freq`, `gain_tx`, `gain_rx`, `feeder_loss_db`, `env_class` — the first three change the calculation; the last two are measurement records and do not) do not go into the base; when present, `webui_to_scenario_rest` is shown in `#sheet-note`. The note is tied to the workspace with `wsNote`, so a poll answer that briefly switches back does not erase it. The button is the same `targetButton` as Delete (names its target, cannot be pressed with no row selected)
 - **Import CSV**: reads a CSV and replaces the table (`/api/batch_csv`). A header error is shown in one sentence above the table
 
 ⚠️ **An error in a row makes only that row ERROR**; the other rows are computed (`sheets.batch_plan`). The one-sentence error is kept on the row, and selecting the row shows it where the profile goes.
@@ -632,14 +671,14 @@ Choose **Condition Explorer** in the workspace switch at the top right. It is th
 
 <img src="images/shot_multihop.png" width="620" alt="Relay Path screen: three waypoints (transmit, relay, receive) with the verdict, margin and RX level returned per section in the table">
 
-Choose **Relay Path** in the workspace switch at the top right. It assumes **regenerative relaying** (receive, then transmit again), so each section gets its own independent link budget. The model lives in `report/multihop.py` and the run in `webui/worker.py` (computes the sections one at a time and gathers them into a `MultiHopRun`). The route ID and note sit above the tables; below them are the waypoint table (name, coordinates, height) and the per-section settings table (frequency, TX / RX gains; blanks inherit the common settings).
+Choose **Relay Path** in the workspace switch at the top right. It assumes **regenerative relaying** (receive, then transmit again), so each section gets its own independent link budget. The model lives in `report/multihop.py` and the run in `webui/worker.py` (computes the sections one at a time and gathers them into a `MultiHopRun`). The route ID (when empty, `multihop_path` in `webui/sheets.py` gives `P1-P{number of points}`; calculation, saving and export all go through it. It is not built from the point names because the ID becomes an output folder name and is limited to letters, digits, `_` and `-`, up to 12 characters) and note sit above the tables; below them are the waypoint table (name, coordinates, height) and the per-section settings table (frequency, TX / RX gains; blanks inherit the common settings).
 
 - **A route is a point list plus a connection rule.** `MultiHopPath` holds a list of `Waypoint`s and a per-section `HopRF`; sections are derived by `links(path)` (so the meaning of the ordering is not re-spelled everywhere). **Height belongs to the `Waypoint` only** — a relay has one antenna, so there is deliberately no way to give the RX height of the previous section and the TX height of the next different values. The cap is `MAX_HOPS` (waypoints: `MAX_WAYPOINTS` in `webui/sheets.py`)
 - **Topology is declared in one place.** `TOPOLOGIES` lists chain and star, but **only `SUPPORTED_TOPOLOGIES` may actually run**. The read, write and run layers all consult that one declaration, and `require_runnable()` is the gate. The aggregates (`ok` / `worst` / `overall_margin`) carry **chain semantics**, so for anything other than a chain they stop rather than quietly return a number (a min over a star means nothing)
 - **The run layer is the same as Multiple Paths.** `hop_rows(path)` lowers the sections into `batch.PathRow`s, and the computation thread feeds them to the same `engine.run_paths()` as Multiple Paths. ⚠️ **One section = one DEM fetch**, so the volume fetched scales with the number of sections (adjacent sections share an endpoint, so the tile cache does help). A malformed waypoint puts the whole chain into "Waiting for input" (unlike the per-row ERROR of Multiple Paths)
 - **`batch.PathResult.status` is the single source of the verdict.** A section whose computation failed drops out of OK here. The overall verdict is the tightest section — **losses are never summed**
 - **`verdict.aggregate()` returns the overall word.** It uses the same words as a section, NG > REVIEW > OK, and **if any section is `ERROR`, so is the whole**. ⛔ Do not build the word out of the `run.ok` boolean — `ok` can only answer "did the chain close", so "could not be judged" collapses into "did not close" and disagrees with the section table and the way the counts are tallied
-- **Adding or removing a waypoint must not shift the section settings.** "+ Add point" appends at the end; "- Remove relay" drops the focused waypoint (the last one if none has focus) **together with the settings of the section coming into it**. Section settings are held by position, so removing only the waypoint would shift the frequency and gains of the later sections by one — **the screen would still look natural while computing with another section's settings**
+- **Adding or removing a waypoint must not shift the section settings.** "+ Add point" appends at the end; "- Remove relay" drops the relay point selected in the point table (a click on a row or focus in one of its fields selects it; the choice lives in the module variable `focusPoint` in `app.js` and survives a redraw; when none is selected, or an end point is, it drops the last relay point) **together with the settings of the section coming into it**. Section settings are held by position, so removing only the waypoint would shift the frequency and gains of the later sections by one — **the screen would still look natural while computing with another section's settings**
 - **Relay points are meant to be placed, not moved around to explore.** Every move triggers a fresh fetch; sweeping heights or conditions is Condition Explorer's job
 
 ---
@@ -817,20 +856,20 @@ Layers are tried in order: `dem5a_png` → `dem5b_png` → `dem_png`. If a highe
 
 ## Saving — where and what
 
-Link does not write to a results folder (`results/`). Each press of a save tool writes one file to the place chosen in Edge's save dialog (`showSaveFilePicker`); when the save dialog is not available, it is written as a download. The content is built on the Python side (`webui/exports.py`, `webui/project_io.py`), and the screen (`saveTextFile` in `webui/static/app.js`) only writes it through the file API. The saved name, or the reason a save failed, appears in the notice area at the top of the right column.
+Link does not write to a results folder (`results/`). Each press of a save tool writes one file to the place chosen in Edge's save dialog (`showSaveFilePicker`); when the save dialog is not available, it is written as a download. The content is built on the Python side (`webui/exports.py`, `webui/project_io.py`), and the screen (`saveTextFile` in `webui/static/app.js`) only writes it through the file API. Anything slow to build, such as the map image, asks for the save location first and builds afterwards (`pickThenSave`), because Edge can open the save dialog only within a few seconds of the click. If the build fails, the empty file created at the chosen location is removed. The saved name, or the reason a save failed, appears in the notice area at the top of the right column.
 
 | Tool | Where | File written (default name) | Built by |
 | --- | --- | --- | --- |
-| **Open Project...** / **Save Project As...** | Top of the right column (from any workspace) | `.rsproj` (the default name comes from the project name) | `webui/project_io.py` → [Project Files (.rsproj)](#project-files-rsproj) |
+| **Open Project...** / **Save Project As...** | ☰ ▸ File (from any workspace; Ctrl+O / Ctrl+S) | `.rsproj` (the default name comes from the project name) | `webui/project_io.py` → [Project Files (.rsproj)](#project-files-rsproj) |
 | **Save Results CSV** | Right end of the table's tools | Multiple Paths: `summary.csv` (a single link is one row); Relay Path: `hops.csv`; Condition Explorer: `scenario.csv` (columns in the output contract below) |
 | **Save KML** | Right end of the Multiple Paths table's tools | `summary.kml` of every row. Relay Path and Condition Explorer have no KML |
 | **Save selected row KML** | Right end of the Multiple Paths table's tools | `path.kml` of the row selected in the table (terrain, line of sight, Fresnel zone, obstructed spans) via `/api/sheet/kml` with `{"item": n}` (`item` of `exports.sheet_kml`). A row that could not be computed, or a number outside the table, gives 409 + `webui_no_path_kml` |
-| **Save Map Image** | Top of the right column | `map.png` (north up, lines in the verdict's color) | `exports.map_png` (Leaflet's picture does not hold its tiles in a canvas and cannot become a PNG, so the server renders it; nothing is saved if the background tiles cannot be fetched) |
-| **Save Profile Image** | Top of the right column | `profile.png` (the on-screen profile plus a line with the word and the margin, and a legend; the hover line is not drawn) | `saveProfilePng` in `app.js` (from the on-screen canvas) |
+| **Save Map Image** | ☰ ▸ File | `map.png` (north up, lines in the verdict's color) | `exports.map_png` (Leaflet's picture does not hold its tiles in a canvas and cannot become a PNG, so the server renders it; nothing is saved if the background tiles cannot be fetched) |
+| **Save Profile Image** | ☰ ▸ File | `profile.png` (the on-screen profile plus a line with the word and the margin, and a legend; the hover line is not drawn) | `saveProfilePng` in `app.js` (from the on-screen canvas) |
 
 - **CSV, KML and the map image can be saved once the results for the input now on screen are all in.** While computing, while waiting for input, or before every item is in, nothing is saved and the notice area gives the reason in red (the server returns 409). For the profile image in a workspace, select a row first.
 - Just before saving, any half-typed input (the 300 ms wait) is sent first, so that what is saved matches the values visible on screen.
-- The diagnostic package (ZIP) is saved from [Help](#help) in the Settings panel.
+- The diagnostic package (ZIP) is saved from [Help](#help) under ☰.
 
 ### Output column specification (the output contract) and its change policy
 
@@ -908,7 +947,7 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | `note` | — | The note from the input CSV (free text) |
 | `error` | — | Why it failed; empty for a path that succeeded |
 | `f1_depth_x` | ×F1 | F1 intrusion depth — how many F1 radii the obstruction reaches into the zone (**not capped**). When `f1_pct` reads 100, `1.00` means *exactly* full obstruction while `2.50` means it reaches 2.5 F1 radii past the line of sight |
-| `samples` | points | How many terrain samples were taken for this link. It is **derived per row** from the resolution level and the path, so it differs from row to row within one CSV. Note that on "high" and "medium" the samples are **not evenly spaced** (they sit on DEM pixel edges, except when the count hits the upper limit; "low" keeps a 20 m even spacing), so **the individual spacings cannot be derived from this count** (only the average spacing can be approximated, as `horiz_m ÷ (samples − 1)`); the pixel size that actually applies is stated in the report's handling notes |
+| `samples` | points | How many terrain samples were taken for this link. It is **derived per row** from the resolution level and the path, so it differs from row to row within one CSV. Note that on "high" and "medium" the samples are **not evenly spaced** (they sit where the path crosses a DEM pixel edge or a line joining pixel centres — pixel edges only under `v1` — except when the count hits the upper limit; "low" keeps a 20 m even spacing), so **the individual spacings cannot be derived from this count** (only the average spacing can be approximated, as `horiz_m ÷ (samples − 1)`); the pixel size that actually applies is stated in the report's handling notes |
 | `horiz_m` | m | Horizontal distance between the two ends (integer). `slant_m` includes the antenna-height and elevation difference, so use this — not `slant_m` — for effective spacing (`horiz_m ÷ (samples − 1)` is still only an approximation for resolution levels whose samples are not evenly spaced) |
 | `dem_fail_pct` | % | Share of terrain samples where the DEM fetch failed because of a network problem or an unexpected error (such as a tile that could not be decoded) (**not capped**). Legitimate sea-level (0 m) values and points where GSI simply has no data (404 — sea, outside Japan) are not counted |
 | `calc_profile` | — | Calculation profile ID (`v2` is the Link 1.0 calculation method, `v1` the 3.9.x one). Empty on rows whose input could not be resolved |
@@ -986,6 +1025,8 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 
 #### `terrain_profile.csv` (Single Mode — **one row per terrain sample**)
 
+⚠️ **The save actions of the Link screen do not write this file** (the CSV for a single link is one row of the multi-path `summary.csv`). The writer, `_save_terrain_csv` in `core/simulation.py`, is still there, and the output-contract check pins its columns.
+
 | Column | Unit | Meaning |
 | --- | --- | --- |
 | `Distance_m` | m | Horizontal distance from the TX site (0.1 m resolution) |
@@ -996,13 +1037,13 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 
 ⚠️ **The row count is exactly the number of terrain samples taken for that run** (derived from the resolution level and the path).
 
-⚠️ **"High" and "medium" produce a staircase** (unless the count hits the upper limit on an extremely long path, where they fall back to even spacing). Elevation is constant inside one DEM pixel, so each pixel the path crosses contributes **two rows — where the path enters it and where it leaves**. Distances are written at 0.1 m resolution, so **two neighbouring rows can show the same distance** (a different elevation on the second one is the pixel boundary). "Low" stays evenly spaced.
+⚠️ **Under calculation profile `v1`, "high" and "medium" produce a staircase** (unless the count hits the upper limit on an extremely long path, where they fall back to even spacing). Under `v1` elevation is constant inside one DEM pixel, so each pixel the path crosses contributes **two rows — where the path enters it and where it leaves**. Distances are written at 0.1 m resolution, so **two neighbouring rows can show the same distance** (a different elevation on the second one is the pixel boundary). `v2` interpolates elevations, so there is no staircase (and the spacing is still uneven). "Low" stays evenly spaced.
 
 ---
 
 ## Project Files (.rsproj)
 
-A format that bundles **the whole input set** into one JSON file. It is read and written from **Open Project...** / **Save Project As...** at the top of the right column. The file's shape and the rules for reading and writing it belong to [`project.py`](../report/project.py) (headless); moving between it and the screen's input is handled by `webui/project_io.py`. The round trip with the screen is a JSON string, and the screen is what writes the file ([Saving — where and what](#saving--where-and-what)).
+A format that bundles **the whole input set** into one JSON file. It is read and written from **Open Project...** / **Save Project As...** under ☰ ▸ File (Ctrl+O / Ctrl+S). The file's shape and the rules for reading and writing it belong to [`project.py`](../report/project.py) (headless); moving between it and the screen's input is handled by `webui/project_io.py`. The round trip with the screen is a JSON string, and the screen is what writes the file ([Saving — where and what](#saving--where-and-what)).
 
 ### What it bundles
 
@@ -1057,10 +1098,10 @@ Dependencies are declared in **two files** (the third row below belongs to the s
 | File | Contents | Ships in the binary? |
 | --- | --- | --- |
 | `requirements.txt` | Runtime dependencies (numpy / matplotlib / requests …) | **Yes** |
-| `requirements-dev.txt` | Testing, static analysis, packaging (pytest / pytest-cov / pyright / ruff / bandit / PyInstaller) | **No** |
+| `requirements-dev.txt` | Testing and static analysis (pytest / pytest-cov / pyright / ruff / bandit) | **No** |
 | `requirements-field.txt` | pyserial, used by the field-measurement helper (`apps/field`) to open the serial port. Not needed by the tests (CI does not install it) | **No** (separate app) |
 
-They are separate because mixing development tooling into the runtime dependency list risks bundling it into the EXE. **Both are pinned** — the PyInstaller pin matters most, since it decides the bootloader inside the shipped binary; leaving it unpinned means the release was built by whatever version was newest that day.
+They are separate because mixing development tooling into the runtime dependency list risks bundling it into the distribution (`buildtools/build_link.py` copies the dependencies in `requirements.txt` into the distribution's `vendor\`). **Both are pinned** to the versions the gates were green against; an unpinned `requirements.txt` would mean the release was built with whatever versions were newest that day.
 
 ```bat
 rem 1. Create the virtual environment (preferably outside any cloud-synced folder:
@@ -1088,10 +1129,10 @@ setx RADIOSIM_PYTHON D:\dev\radiosim\venv\Scripts\python.exe
 Once declared, **launch the app with that interpreter too**:
 
 ```powershell
-& "$env:RADIOSIM_PYTHON" main.py
+& "$env:RADIOSIM_PYTHON" -m webui
 ```
 
-Launching with a different interpreter logs a warning (to the log file and stderr) and **continues** — it does not stop. Two interpreters can share the same Python version while differing in library versions, so "it started" is not evidence that the environment matches. The warning never appears where the variable is not declared, including the packaged executable.
+Launching with a different interpreter logs a warning (to the log file and stderr) and **continues** — it does not stop. Two interpreters can share the same Python version while differing in library versions, so "it started" is not evidence that the environment matches. The warning never appears where the variable is not declared, nor in the distribution (`is_packaged()`).
 
 ## Testing
 
@@ -1161,12 +1202,12 @@ entry point that runs them together.
 
 In the portable layout, the user declaration files (`dem_sources.toml` /
 `tile_sources.toml`) and user-added display languages (under `lang\`) are read
-from next to the exe, i.e. `dist\RadioSimPro\`. That folder is rebuilt on every
+from next to `pythonw.exe`, i.e. `dist\RadioSimLink\`. That folder is rebuilt on every
 build, so anything placed there by hand disappears each time. The **master copies
 therefore live in `qa_fixtures/` and are deployed after the build**.
 
 ```powershell
-& "$env:RADIOSIM_PYTHON" buildtools/deploy_qa_fixtures.py            # into dist\RadioSimPro\
+& "$env:RADIOSIM_PYTHON" buildtools/deploy_qa_fixtures.py            # into dist\RadioSimLink\
 & "$env:RADIOSIM_PYTHON" buildtools/deploy_qa_fixtures.py --repo     # when checking from source
 & "$env:RADIOSIM_PYTHON" buildtools/deploy_qa_fixtures.py --appdata  # when checking the installed build
 & "$env:RADIOSIM_PYTHON" buildtools/deploy_qa_fixtures.py --remove   # remove what was deployed
@@ -1243,7 +1284,7 @@ therefore live in `qa_fixtures/` and are deployed after the build**.
 | `test_write_locations.py` | Migration to OS-standard write locations (%APPDATA% etc.), portable detection (`portable.txt`), staged Known Folder fallback (API failure → env var → default), and migration from the legacy layout (copy only, legacy files kept, new files never overwritten, cache excluded from migration) (3.1) |
 | `test_smoke.py`          | Import smoke for all modules, the three layers (`core/`, `report/`, `webui/`) pull no tkinter + network-block gate self-check + static guard on thread creation rules (no ThreadPoolExecutor, daemon=True) |
 | `test_webui.py`          | New screen (`webui/`): the headline shows only results of the current input version, unknown input keys are rejected, a terrain-affecting edit cancels the running fetch, HTTP refuses a foreign Host or a missing token, static files cannot escape their root |
-| `test_webui_docs.py`     | New screen documentation viewer: bundled images inside the root are inlined as data URIs, links between documents point at the pages written alongside or at bundled files, links that cannot open keep only their text, every reachable document is written, packaged builds open the manual and source runs the developer guide, without `markdown` the `.md` opens as is, a missing document says so |
+| `test_webui_docs.py`     | New screen documentation viewer: bundled images inside the root are inlined as data URIs, links between documents point at the pages made alongside or at served bundled files, links that cannot open keep only their text, every reachable document is made and only listed names are served, pages declare `color-scheme: light` and carry a title, packaged builds open the manual and source runs the developer guide, without `markdown` the `.md` opens as is, a missing document says so |
 | `test_webui_workspace.py` | New screen workspace inputs: one update bumps the version once whatever it changes, a bad shape is refused without changing anything, typing follows the old windows with the same error words, importing does not load `report`; workspace runs: published item by item with the aggregate and counts once complete, input errors refused before any fetch, any newer version cancels unconditionally, the scenario reuses the terrain of its base endpoints |
 | `test_webui_project.py` | New screen `.rsproj` save and open: inputs and sheets survive the round trip, the same file the classic screen reads, coordinates in DD, an unreadable sheet is left out with a warning, a 3.x v1 file opens as v1 and saves as v1, the opened project name carries into the next save, an unreadable file is a 422 that changes nothing |
 | `test_webui_exports.py` | New screen workspace results CSV: batch, relay and scenario rows and words match the screen table, a bad row is one ERROR row, a newer version hides the old results, the same bytes as the classic writer, a 409 until every item is done; KML for the batch sheet only, with OK / REVIEW / NG / Error folders and no line for a row without coordinates; the map image draws the same lines as the screen, is a 409 before the verdict and a 503 without a background |
@@ -1289,7 +1330,7 @@ Green gates are a necessary condition, not a sufficient one. **Whoever wrote the
 
 - DEM horizontal resolution (5–10 m for the built-in GSI DEM; a declared DEM source may be coarser) is the hard ceiling for accuracy; individual building obstructions are not modeled
 - The Bullington method is an approximation for multiple obstacles. The calculations are not calibrated against measurements, so no error range (±N dB) can be given. **The combined loss of several overlapping obstacles has not been checked against measurements or a reference implementation**
-- 🔴 **Diffraction loss can come out too high or too low, and there is no way to tell in advance which paths are trustworthy.** Version 3.0 replaced the diffraction model with the **Bullington equivalent knife edge (ITU-R P.526 4.5.1)**, removing two defects: the divergence that drove mountain paths to hundreds or thousands of dB, and a **discontinuity that moved the result by 84 dB when vegetation height or antenna height changed by 1 m** (raising an antenna by 1 m made the diffraction loss 84 dB worse). **The possibility of being wrong has not gone away**: (1) the combined loss has only been placed alongside two structurally different methods (Epstein-Peterson and the previous custom implementation) to check its order of magnitude — it has **not been checked against measurements or a reference implementation**; (2) **where two or more ridges are well separated the result reads low** (a known property of this method, accepted by the standard that defines it); (3) on a single hill it now reads **higher** than before, by the standard correction term; (4) **a finer terrain resolution raises the diffraction loss** (up to +407% from the 20 m "low" step to the pixel-edge "high" step); note that sampling *within* "high" no longer has a step size to tune - DEM elevations are constant inside a pixel, so placing the samples on the pixel edges removes that degree of freedom entirely (measured: 27.02 dB at 210 pixel-edge samples against a converged 27.014 dB at 250 000 samples); (5) the **spherical-earth term is not included**, so a **long, flat path with low antennas beyond the radio horizon** (over sea or tidal flats) can read low — none of the 26 representative paths of the 3.0-era corpus met that condition (the links added since have not been checked for it), but **the product does not check for it**. ⚠️ **Neither the amount of relief nor the Fresnel blockage tells you which paths are affected** — relief is not a predictor. ⚠️ **Fresnel blockage is capped at 100% everywhere it is shown** (screen, report, CSV) even though the internal raw value goes above it, so the percentage will not warn you.
+- 🔴 **Diffraction loss can come out too high or too low, and there is no way to tell in advance which paths are trustworthy.** Version 3.0 replaced the diffraction model with the **Bullington equivalent knife edge (ITU-R P.526 4.5.1)**, removing two defects: the divergence that drove mountain paths to hundreds or thousands of dB, and a **discontinuity that moved the result by 84 dB when vegetation height or antenna height changed by 1 m** (raising an antenna by 1 m made the diffraction loss 84 dB worse). **The possibility of being wrong has not gone away**: (1) the combined loss has only been placed alongside two structurally different methods (Epstein-Peterson and the previous custom implementation) to check its order of magnitude — it has **not been checked against measurements or a reference implementation**; (2) **where two or more ridges are well separated the result reads low** (a known property of this method, accepted by the standard that defines it); (3) on a single hill it now reads **higher** than before, by the standard correction term; (4) **a finer terrain resolution raises the diffraction loss** (measured with the 3.x method: up to +407% from the 20 m "low" step to the pixel-edge "high" step); under the 3.x method (calculation profile `v1`), sampling *within* "high" no longer has a step size to tune - `v1` elevations are constant inside a pixel, so placing the samples on the pixel edges removes that degree of freedom entirely (measured: 27.02 dB at 210 pixel-edge samples against a converged 27.014 dB at 250 000 samples); the Link 1.0 method (`v2`) interpolates elevations, and this convergence has not been checked for it; (5) the **spherical-earth term is not included**, so a **long, flat path with low antennas beyond the radio horizon** (over sea or tidal flats) can read low — none of the 26 representative paths of the 3.0-era corpus met that condition (the links added since have not been checked for it), but **the product does not check for it**. ⚠️ **Neither the amount of relief nor the Fresnel blockage tells you which paths are affected** — relief is not a predictor. ⚠️ **Fresnel blockage is capped at 100% everywhere it is shown** (screen, report, CSV) even though the internal raw value goes above it, so the percentage will not warn you.
 - 🛡 **What you can do about it**: switch "Diffraction Model" to `Single`, run the path again, and compare the two numbers. **Where they differ substantially, do not trust the default (Bullington) value** — the verdict may read NG, but **you cannot tell from these numbers whether that NG is correct**. ⚠️ **This does not tell you which one is right.** A large gap means the result **depends heavily on the choice of model** — that is the diagnosis. **A small gap does not guarantee accuracy either**, since neither value has been checked against measurements or a reference implementation. ⚠️ `Single` does not represent the combined loss of several obstacles (it looks at one point only) and does not apply the standard correction term, so it **comes out lower than Bullington**. ⚠️ How that relates to the true value is equally unknown — it does not mean `Single` is the safer side
 - The vegetation model is empirical; species, density, and seasonal variation are not accounted for
 - Environmental loss coefficients are empirical; suitability for specific regions is not guaranteed

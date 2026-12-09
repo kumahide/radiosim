@@ -97,8 +97,18 @@ def test_invalid_pixels_are_filled_by_interpolation_and_counted():
     raw = np.array([10.0, 0.0, 0.0, 40.0, 0.0])
     st = np.array([dem.ElevStatus.VALUE, dem.ElevStatus.INVALID_PIXEL, dem.ElevStatus.INVALID_PIXEL,
                    dem.ElevStatus.VALUE, dem.ElevStatus.NO_TILE], dtype=np.int8)
-    np.testing.assert_allclose(verdict.fill_invalid_pixels(raw, st), [10.0, 20.0, 30.0, 40.0, 0.0])
-    assert verdict.fill_invalid_pixels(raw, None) is None
+    even = np.linspace(0.0, 1.0, 5)
+    np.testing.assert_allclose(verdict.fill_invalid_pixels(raw, st, even), [10.0, 20.0, 30.0, 40.0, 0.0])
+    assert verdict.fill_invalid_pixels(raw, None, even) is None
+
+
+def test_invalid_pixels_are_filled_along_the_distance_not_the_sample_number():
+    """B-407＝「高」「中」の標本は画素の縁で不等間隔＝連番で内挿すると埋めた標高がずれる。"""
+    raw = np.array([10.0, 0.0, 0.0, 100.0])
+    st = np.array([dem.ElevStatus.VALUE, dem.ElevStatus.INVALID_PIXEL, dem.ElevStatus.INVALID_PIXEL,
+                   dem.ElevStatus.VALUE], dtype=np.int8)
+    filled = verdict.fill_invalid_pixels(raw, st, np.array([0.0, 0.1, 0.2, 1.0]))
+    np.testing.assert_allclose(filled, [10.0, 19.0, 28.0, 100.0])
     link = LINKS["morioka_iwate"]
     n = len(link["raw_elevs"])
     status = np.zeros(n, dtype=np.int8)

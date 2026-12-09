@@ -120,6 +120,23 @@ def test_the_snapshot_is_a_copy():
     assert st.workspace_snapshot()[2]["batch"][0]["id"] == "A1"
 
 
+def test_the_snapshot_version_belongs_to_the_inputs_it_copied(monkeypatch):
+    """B-408＝座標を十進度へ直す間（錠の外）に入力が進んでも、返す版は写した入力の版。"""
+    from webui import state as state_mod
+    st = AppState({"p_tx": "20.0"})
+    real = state_mod.coords.to_dd_str
+    bumped = []
+
+    def converting(text):
+        if not bumped:
+            bumped.append(st.update({"p_tx": "30.0"}))
+        return real(text)
+    monkeypatch.setattr(state_mod.coords, "to_dd_str", converting)
+    version, inputs = st.snapshot()
+    assert bumped == [2]
+    assert (version, inputs["p_tx"]) == (1, "20.0")
+
+
 def test_wait_carries_the_workspace_and_the_sheets():
     st = AppState()
     st.update({}, workspace="multihop")
@@ -200,6 +217,25 @@ def test_the_relay_path_reads_dms_and_names_the_blank_point():
     assert path.hop_rf[0].freq_mhz == 920.0 and path.hop_rf[1].freq_mhz is None
     from report import multihop as mh
     assert mh.validate_path(path) == []
+
+
+@pytest.mark.parametrize("given", ["", "   "])
+def test_a_relay_path_without_an_id_gets_one_that_passes(given):
+    # I-272＝空の経路 ID は計算・保存で `P1-P{点の数}` になり、ID の形の検査を通る
+    sheet = sheets.check("multihop", {"path_id": given, "waypoints": _WAYPOINTS,
+                                      "hop_rf": [{}, {}]})
+    path = sheets.multihop_path(sheet)
+    assert path.path_id == sheets.auto_path_id(3) == "P1-P3"
+    from report import multihop as mh
+    assert mh.validate_path(path) == []
+    longest = sheets.auto_path_id(sheets.MAX_WAYPOINTS)
+    assert len(longest) <= mh._MAX_PATH_ID_LEN
+
+
+def test_the_relay_id_placeholder_matches_the_auto_id():
+    # 画面の欄の薄字と、計算で付く ID が同じ字であること
+    js = (pathlib.Path(__file__).resolve().parents[1] / "webui" / "static" / "app.js").read_text(encoding="utf-8")
+    assert 'cellInput(mh, "path_id", "text", `P1-P${pts.length}`)' in js
 
 
 def test_a_bad_relay_point_names_its_number():
@@ -626,3 +662,13 @@ def test_the_sheet_spec_follows_the_workspaces_and_the_typed_side():
     assert {c["key"] for c in spec["hops"]} <= set(config.SIM_KEYS)   # 区間の薄字＝共通設定
     assert spec["limits"] == {"compare": scn.MAX_COMPARE_CONDITIONS,
                               "waypoints": sheets.MAX_WAYPOINTS}
+
+
+def test_every_sweep_axis_names_its_unit_for_the_headings():
+    """掃引の軸はどれも単位を持つ（I-259＝列見出しと開始・終了に出す）。単位の表は上書きの鍵だけ。
+
+    変異：`_AXIS_UNITS` から `rain_rate` を抜く→ 1 本目が落ちる。
+    """
+    units = webserver.sheet_spec()["units"]
+    assert all(units.get(k) for k in scn.SWEEP_AXES)
+    assert set(units) <= set(scn.OVERRIDABLE)

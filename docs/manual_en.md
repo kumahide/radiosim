@@ -1,8 +1,8 @@
-# RadioSim Link 1.0
+Version 1.0
 
 ![RadioSim Link](../webui/static/brand.svg)
 
-> **Intended reader**: users who run **RadioSim Link from a distribution (installer or ZIP)**. This is also the document that Open Documentation in the app's Settings panel shows.
+> **Intended reader**: users who run **RadioSim Link from a distribution (installer or ZIP)**. This is also the document that Open Documentation under ☰ ▸ Help in the app shows.
 > To run it from source or work on the code, see [developer_en.md](developer_en.md).
 
 > 📣 **RadioSim Link is the successor to RadioSim Pro 3.x.** Project files (`.rsproj`) saved by 3.x open in Link 1.0. When you open one, it is calculated the same way as in 3.9.x (→ [Project Files (.rsproj)](#project-files-rsproj)).
@@ -17,7 +17,7 @@ Automatically retrieves DEM (Digital Elevation Model) data from the Geospatial I
 1. [Overview](#overview)
 2. [Requirements](#requirements)
 3. [Installation &amp; Launch](#installation--launch)
-4. [The Settings panel](#the-settings-panel)
+4. [The menu (☰)](#the-menu-)
 5. [Map](#map)
 6. [The Shared Parts of the Screen (Left Column, Top Bar, Profile)](#the-shared-parts-of-the-screen-left-column-top-bar-profile)
 7. [Usage — Multiple Paths](#usage--multiple-paths)
@@ -190,50 +190,57 @@ Launch the installer build from `RadioSim Link` in the Start menu, or double-cli
 
 ---
 
-## The Settings panel
+## The menu (☰)
 
-There is no menu bar. Click the **Settings button (gear)** at the right end of the top bar to open a small panel; the settings, file and help items all live there. Every item is listed below.
+There is no menu bar. Click **☰** at the top of the left column to open the menu. Hover over an item with a submenu (▸) or press → to open the submenu to its right. This is the single entry point for File, Display, Settings and Help. Every item is listed below.
 
 ```
-┌ Settings
-├ Display
-│ Language            [English                 ▼]
-│                     [Export Translation Template...]
-│ Theme               [System                  ▼]
-│ Coordinate Display  [Decimal Degrees (DD)    ▼]
-├ Network
-│ Proxy URL           [                         ]
-│                     Leave blank to use system proxy settings.
-│                     ☐ Check for Updates at Startup
-│                     ☐ Include Pre-releases
-├ File
-│ [Load Parameters...] [Load App Settings...]
-│ [Delete All Cache...]
-├ Help
-│ [Open Documentation] [Save Diagnostic Package...]
-│ [Check for Updates...] [About]
-│ (one line for the result or the error)
-└ [OK]
+☰ ─┬ File ▸ ─────┬ Open Project...          Ctrl+O
+   │              ├ Save Project As...       Ctrl+S
+   │              ├ ──
+   │              ├ Save Map Image
+   │              ├ Save Profile Image
+   │              ├ ──
+   │              ├ Load Parameters...
+   │              ├ Load App Settings...
+   │              ├ ──
+   │              ├ Map Cache...
+   │              └ Delete All Cache...
+   ├ Display ▸ ──┬ Language ▸            (✓ on the current choice)
+   │              ├ Theme ▸
+   │              ├ Coordinate Display ▸
+   │              ├ ──
+   │              └ ✓ Notify When a Long Task Finishes
+   ├ Settings...    (a small panel for network and the translation template)
+   └ Help ▸ ─────┬ Open Documentation
+                  ├ Save Diagnostic Package...
+                  ├ Check for Updates...
+                  └ About
 ```
 
-- **Each change is saved as soon as you make it** (to `radiosim_conf.json`, so it persists across restarts). **OK** only closes the panel.
-- The result of a button ("Saved …" and the like) and the reason for a failure appear in one line at the bottom of the panel.
-- **The basemap** (Pale map / Aerial photo, plus your own) is not in the panel but in the **box at the top right of the map**. A change is saved at once and also changes the background of the map PNG you save → [Adding a Background Map Source](#adding-a-background-map-source-user-extension).
-- **Opening and saving a project** is not in the panel but at the top of the right column (to the right of the workspace switch: **Open Project...** / **Save Project As...**) → [Project Files (.rsproj)](#project-files-rsproj).
+- **Keyboard**: ↑↓ move between items, → or Enter opens a submenu, ← or Esc goes back one level. Tab or a click outside closes the menu. Ctrl+O and Ctrl+S work while no panel is open.
+- **Each change to a Display or Settings item is saved as soon as you make it** (to `radiosim_conf.json`, so it persists across restarts).
+- Items that need a confirmation (Delete All Cache, the diagnostic package) and items that show a result (loading, Check for Updates, About) open a small panel and show the result or the reason for a failure there.
+- Loading and saving the table's CSV and KML differ from workspace to workspace, so they are **tools above the table**, not menu items.
+- **The basemap** (Pale map / Aerial photo, plus your own) is not in the menu but in the **box at the top right of the map**. A change is saved at once and also changes the background of the map PNG you save → [Adding a Background Map Source](#adding-a-background-map-source-user-extension).
+- The name of a saved file, or the reason it could not be saved, appears in the message area at the top of the right column (to the right of the workspace switch) → [Saving — where and what](#saving--where-and-what).
 
-### Settings
+### Display and Settings
 
-| Item               | Options                          | Description                                                        |
-| ------------------ | -------------------------------- | -------------------------------------------------------------------- |
-| Language           | English / 日本語 (plus your own) | Screen language. Picking one reloads the screen, which switches at once → [Adding your own UI language](#adding-your-own-ui-language) |
-| Export Translation Template... | —                    | Writes `_template.json` for a new translation into the language folder and opens that folder → [Adding your own UI language](#adding-your-own-ui-language) |
-| Theme              | System / Light / Dark            | Light or dark screen. "System" follows the Windows setting           |
-| Coordinate Display | Decimal Degrees (DD) / Degrees Minutes Seconds (DMS) | How coordinates are **displayed** → see the note below |
-| Proxy URL          | URL entry                        | Explicit HTTP proxy URL (blank = use OS proxy settings) → see below  |
-| Check for Updates at Startup | Checkbox               | When checked, the app makes the same query as Check for Updates... at startup, at most once a day. **Off by default** (so that the app does not reach out to the internet at every start on company networks or offline field sites). It tells you only when a newer version exists (in the bar above the map); when you are up to date or the query fails, it shows nothing |
-| Include Pre-releases | Checkbox                       | When checked, you are told of pre-releases (RCs) even on a final release; when unchecked, you hear only of final releases even on an RC. Applies to both Check for Updates... and Check for Updates at Startup. **Until you first touch it, it follows the version you use** (off on a final release, on on an RC). Once you change it, your choice stays even after you upgrade |
+Pick a Display item from the submenu under ☰ ▸ Display (✓ marks the current value). **Settings...** opens a small panel holding the three network items and the translation template export (its **Close** only closes it).
 
-> **Language on the very first launch** — Until you choose one, the app looks at the **language you picked in the installer** (if you installed it that way), then at the **Windows display language**. If neither answers, it starts in English. ⚠️ **The first launch saves whichever language it settled on into the settings file, and that saved value wins from then on** (the same applies once you pick one under **Language** in the Settings panel). If you **run the installer again** on a PC you have already used and pick a different language in its wizard, the app switches to that language the next time it starts (this takes effect once each time you reinstall). A plain restart does not change it — change it under **Language** in the Settings panel.
+| Item               | Where | Options                          | Description                                                        |
+| ------------------ | ----- | -------------------------------- | -------------------------------------------------------------------- |
+| Language           | Display ▸ | English / 日本語 (plus your own) | Screen language. Picking one reloads the screen, which switches at once → [Adding your own UI language](#adding-your-own-ui-language) |
+| Theme              | Display ▸ | System / Light / Dark            | Light or dark screen. "System" follows the Windows setting           |
+| Coordinate Display | Display ▸ | Decimal Degrees (DD) / Degrees Minutes Seconds (DMS) | How coordinates are **displayed** → see the note below |
+| Notify When a Long Task Finishes | Display ▸ | ✓ on / off           | When a long task (a table calculation that took 10 s or more, or a map cache download) finishes while the screen is in the background, tells you once with a notification → [When a long task finishes](#when-a-long-task-finishes). **On by default** |
+| Export Translation Template... | Settings... | —              | Writes `_template.json` for a new translation into the language folder and opens that folder → [Adding your own UI language](#adding-your-own-ui-language) |
+| Proxy URL          | Settings... | URL entry                  | Explicit HTTP proxy URL (blank = use OS proxy settings) → see below  |
+| Check for Updates at Startup | Settings... | Checkbox               | When checked, the app makes the same query as Check for Updates... at startup, at most once a day. **Off by default** (so that the app does not reach out to the internet at every start on company networks or offline field sites). It tells you only when a newer version exists (in the bar above the map); when you are up to date or the query fails, it shows nothing |
+| Include Pre-releases | Settings... | Checkbox                       | When checked, you are told of pre-releases (RCs) even on a final release; when unchecked, you hear only of final releases even on an RC. Applies to both Check for Updates... and Check for Updates at Startup. **Until you first touch it, it follows the version you use** (off on a final release, on on an RC). Once you change it, your choice stays even after you upgrade |
+
+> **Language on the very first launch** — Until you choose one, the app looks at the **language you picked in the installer** (if you installed it that way), then at the **Windows display language**. If neither answers, it starts in English. ⚠️ **The first launch saves whichever language it settled on into the settings file, and that saved value wins from then on** (the same applies once you pick one under **Language** in ☰ ▸ Display). If you **run the installer again** on a PC you have already used and pick a different language in its wizard, the app switches to that language the next time it starts (this takes effect once each time you reinstall). A plain restart does not change it — change it under **Language** in ☰ ▸ Display.
 
 ### File
 
@@ -241,9 +248,12 @@ Operations that reach out to files or to the OS.
 
 | Item                | Description                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------- |
+| Open Project... / Save Project As... | Reads or writes the whole input set as `.rsproj` (Ctrl+O / Ctrl+S) → [Project Files (.rsproj)](#project-files-rsproj) |
+| Save Map Image / Save Profile Image | Saves the current map, or the profile of the selected row, as PNG → [Saving — where and what](#saving--where-and-what) |
 | Load Parameters...  | Imports **simulation parameters only** from a settings file into the input fields               |
 | Load App Settings... | Imports **only** language, theme, coordinate display, basemap and proxy from a settings file (the two startup-check boxes are not imported) |
-| Delete All Cache... | Deletes downloaded DEM / map tiles. A confirmation appears inside the panel; with two or more DEM sources you can pick what to delete |
+| Map Cache... | Opens a small panel at the bottom left of the map to fetch ahead, re-download or delete the terrain of the area visible on the map → [Map cache](#map-cache) |
+| Delete All Cache... | Deletes downloaded DEM / map tiles. A confirmation appears in a small panel; with two or more DEM sources you can pick what to delete |
 
 > **"Load Parameters" vs "Load App Settings"** — the former imports **simulation parameters** (coordinates, frequency, antenna heights, …); the latter imports **how the app looks and connects**. **Neither touches the other's territory**, so opening a file you received from someone else will never silently change your display language or network settings.
 
@@ -251,18 +261,27 @@ Operations that reach out to files or to the OS.
 
 | Item         | Description                          |
 | ------------ | -------------------------------------- |
-| Open Documentation | Opens this document in a browser       |
-| Save Diagnostic Package... | Bundles version, settings, recent log, cache statistics, environment info, and storage paths into a zip. Clicking it first lists **what will go in**, inside the panel. Coordinates, credentials, and usernames are masked; result files are unchecked by default (they may hold project data, so you choose what to include). **Save** then asks where to save it. Attach this to a bug report |
-| Check for Updates... | Asks GitHub's public release page only when you click it, and shows the answer in the line at the bottom of the panel. If a newer version exists, you get its number and the URL of its release page (downloading and installing are left to your browser and you). Which versions you hear of follows Include Pre-releases. Follows the Proxy URL |
-| About        | Shows the installed version in the line at the bottom of the panel |
+| Open Documentation | Opens this document in a separate window that looks like the app |
+| Save Diagnostic Package... | Bundles version, settings, recent log, cache statistics, environment info, and storage paths into a zip. Clicking it first lists **what will go in**, in a small panel. Coordinates, credentials, and usernames are masked; result files are unchecked by default (they may hold project data, so you choose what to include). **Save** then asks where to save it. Attach this to a bug report |
+| Check for Updates... | Asks GitHub's public release page only when you click it, and shows the answer in a small panel. If a newer version exists, you get its number and the URL of its release page (downloading and installing are left to your browser and you). Which versions you hear of follows Include Pre-releases. Follows the Proxy URL |
+| About        | Shows the installed version in a small panel |
 
 ### Notices at startup
 
 When there is something to tell you at startup, a **bar appears above the map** (close it with ×). It shows, for example, a newer version (when Check for Updates at Startup is on), or entries the app did not accept from a translation you added or from a DEM / basemap source file. When there is nothing to say, no bar appears.
 
+### When a long task finishes
+
+When a table calculation that took 10 seconds or more, or a [map cache](#map-cache) download, finishes (or stops) **while the screen is in the background**, Link tells you in two ways. Nothing appears while the screen is in front, and progress along the way is never announced.
+
+- **Window title**: the title shown on the taskbar starts with "✓ Done" ("⚠ Stopped" when it stopped). It goes away when you bring the screen back to the front. This happens whatever the setting below says.
+- **Notification**: only while **Notify When a Long Task Finishes** under ☰ ▸ Display is on (✓, the default) and you have allowed notifications, one Windows notification appears. Clicking it brings the screen to the front.
+
+You are asked for permission once, **the first time a long task starts** after launch. Link opens its screen at a different address each time it starts, so even after you allow it **you are asked again on the next launch**. If you refuse, the item turns off and you are not asked again; turning it back on asks again right away. ⚠️ On a company PC, an organization policy may block notifications (the window title mark still appears).
+
 ### Adding your own UI language
 
-Besides Japanese and English you can **add a translation of your own**. Where you put it depends on which build you have — the **installer build** uses `%APPDATA%\RadioSim\Link\lang`, the **portable build** uses a `lang` folder next to the app. Put `<language-code>.json` there and restart — the language then appears under **Language** in the Settings panel.
+Besides Japanese and English you can **add a translation of your own**. Where you put it depends on which build you have — the **installer build** uses `%APPDATA%\RadioSim\Link\lang`, the **portable build** uses a `lang` folder next to the app. Put `<language-code>.json` there and restart — the language then appears under **Language** in ☰ ▸ Display.
 
 ```json
 {
@@ -274,8 +293,8 @@ Besides Japanese and English you can **add a translation of your own**. Where yo
 
 - `_name` is **the name shown in the language menu**. Write it in the language's own script — someone looking for their language is reading a screen they cannot read yet. Without it the file's code is shown instead.
 - **You do not have to translate everything.** Only the keys you write are replaced; **the rest stay in English**. New keys added in later versions will not break your file.
-- You can get the key list from **Export Translation Template...** in the Settings panel, which writes `_template.json` (every key, with its English value). No save dialog appears: **it writes straight into the location above and opens that folder** (an existing file is not overwritten; the new one gets a name like `_template (2).json`). Edit the values and save it as `<language code>.json` in the same folder to finish. The same keys also live in the source file `core/i18n.py` (<https://github.com/kumahide/radiosim>), but ⚠️ **that file is not part of the binary (exe) distribution** — use the template export instead to check key names.
-- **Keep the placeholders — `{n}`, `{dir}` and friends — exactly as they appear in the English text.** A key whose placeholders differ **is not applied** (it stays English), and at startup you are told what was skipped **grouped by reason** (how many per reason, with up to three examples). ⚠️ **Nothing appears when everything was applied** — silence means "no problems", not "the file was ignored" (whether it loaded is visible under **Language** in the Settings panel). ⚠️ Applying such a translation would crash the app the moment that screen opens; **skipping it is what prevents that**. ⚠️ **The format spec inside a placeholder (the `.2f` in `{n:.2f}`) must match English too** — only the **position** in the sentence is yours to move.
+- You can get the key list from **Export Translation Template...** under ☰ ▸ Settings..., which writes `_template.json` (every key, with its English value). No save dialog appears: **it writes straight into the location above and opens that folder** (an existing file is not overwritten; the new one gets a name like `_template (2).json`). Edit the values and save it as `<language code>.json` in the same folder to finish. The same keys also live in the source file `core/i18n.py` (<https://github.com/kumahide/radiosim>), but ⚠️ **that file is not part of the binary (exe) distribution** — use the template export instead to check key names.
+- **Keep the placeholders — `{n}`, `{dir}` and friends — exactly as they appear in the English text.** A key whose placeholders differ **is not applied** (it stays English), and at startup you are told what was skipped **grouped by reason** (how many per reason, with up to three examples). ⚠️ **Nothing appears when everything was applied** — silence means "no problems", not "the file was ignored" (whether it loaded is visible under **Language** in ☰ ▸ Display). ⚠️ Applying such a translation would crash the app the moment that screen opens; **skipping it is what prevents that**. ⚠️ **The format spec inside a placeholder (the `.2f` in `{n:.2f}`) must match English too** — only the **position** in the sentence is yours to move.
 - **Words that appear in artifacts are out of scope.** This covers KML and CSV, and also **the wording inside the terrain profile and comparison graphs** (axis names, legends, titles, the way units are bracketed) and **the environment types** (Urban / Suburban / Rural / LoS). Artifact wording is a contract with whatever reads the files, so it does not move for the screen's convenience. ⚠️ **These also show on screen with the same wording**: a figure becomes an artifact as soon as you save it, and the environment wording is written into profiles, so the on-screen side cannot be translated on its own.
 - The bundled `ja` / `en` cannot be overridden (a `ja.json` is ignored).
 
@@ -286,12 +305,12 @@ Besides Japanese and English you can **add a translation of your own**. Where yo
 This selects **how coordinates are displayed**. It is not an input mode switch.
 
 - **Input fields accept either notation.** With DMS selected you can still type `34.8, 132.6` (DD), and with DD selected you can still type `34°48'00.0"N, 132°36'00.0"E`. Everything is normalised to decimal degrees before the calculation runs.
-- **When you switch the format or load app settings**, the TX and RX coordinate fields are rewritten in the selected notation. **Moving a pin on the map** also writes the field back in the selected notation. **Input that could not be read stays exactly as you typed it** — that is the signal it was not accepted as a coordinate, so retype it.
-- Coordinates in tables such as Multiple Paths are not rewritten (they are used as typed).
+- **When you switch the format or load app settings**, the TX and RX coordinates of the Base row in Condition Explorer are rewritten in the selected notation. **Placing a point or moving a pin on the map** writes the table cell in the selected notation, in every workspace. **Input that could not be read stays exactly as you typed it** — that is the signal it was not accepted as a coordinate, so retype it.
+- The coordinates of Multiple Paths rows and Relay Path points are not rewritten when you switch the format (they are used as typed).
 
 ### Proxy Settings
 
-If DEM tile retrieval requires an HTTP proxy (e.g. on a corporate network), enter the proxy URL in **Proxy URL** in the Settings panel (e.g. `http://proxy.example.com:8080`). It takes effect as soon as you press Enter or leave the field (no restart needed). Leave it blank to revert to OS proxy settings.
+If DEM tile retrieval requires an HTTP proxy (e.g. on a corporate network), enter the proxy URL in **Proxy URL** under ☰ ▸ Settings... (e.g. `http://proxy.example.com:8080`). It takes effect as soon as you press Enter or leave the field (no restart needed). Leave it blank to revert to OS proxy settings.
 
 > If no proxy is configured and the elevation server is completely unreachable, the run **aborts after a dozen seconds or so** and you are asked to check the proxy settings — it will not quietly finish and hand you flat terrain.
 
@@ -303,7 +322,8 @@ If DEM tile retrieval requires an HTTP proxy (e.g. on a corporate network), ente
 
 There is exactly one map, at the top of the right column, shared by all three workspaces. No separate window opens. The calculation works without the map; the map is a convenience for entering input and looking at results.
 
-- **Path lines and pins**: each item in the workspace's table is drawn as a line from its transmit point to its receive point, colored by its verdict. The item selected in the table is drawn thicker, and clicking a line on the map selects that row in the table. Condition Explorer draws a single line, since every item shares the same path. Once every item is in and the set of coordinates has changed, the map zooms to fit them all (after you have placed points by clicking the map, not while everything is still in view). The points you enter appear as pins before the calculation is done (the selected row's T and R in Multiple Paths, each point's number in Relay Path, the Base row's T and R in Condition Explorer). **Dragging a pin also enters coordinates.** While you drag, only the table cell and the lines ending at that point (the sections before and after it in Relay Path) move, and **the calculation runs once, when you let go** (terrain is fetched again only once the endpoint is settled). To move another row's endpoint in Multiple Paths, select that row first
+- **Path lines and pins**: each item in the workspace's table is drawn as a line from its transmit point to its receive point, colored by its verdict. The item selected in the table is drawn thicker, and clicking a line on the map selects that row in the table. Condition Explorer draws a single line, since every item shares the same path. Once every item is in and the set of coordinates has changed, the map zooms to fit them all (after you have placed points by clicking the map, not while everything is still in view). The points you enter appear as pins before the calculation is done (the selected row's T and R in Multiple Paths, each point's number in Relay Path, the Base row's T and R in Condition Explorer). **Dragging a pin also enters coordinates.** While you drag, only the table cell and the lines ending at that point (the sections before and after it in Relay Path) move, and **the calculation runs once, when you let go** (terrain is fetched again only once the endpoint is settled). To move another row's endpoint in Multiple Paths, select that row first.
+- **Path names and direction in Multiple Paths**: each line carries a badge with its path name (path ID) at its middle, outlined in the verdict colour. When badges overlap, the selected row's badge stays and the others are hidden (zoom in to bring them back). The ends of rows that are not selected also get a small T (transmitter, filled) and R (receiver, hollow), so the direction of each line can be read on the map. Clicking a small T or R selects that row. The saved map image also draws the path-name badge on each line (up to 16 lines) and a filled dot for the transmitter and a hollow one for the receiver
 - **Placing points from the map**: **clicking the map enters coordinates**, and where they go depends on the workspace
   - **Multiple Paths**: with no row selected, a click adds a row with its TX at that spot and selects it. If the selected row's TX or RX coordinate is empty, a left click fills it (TX first, then RX). Once both are set, a click (left or right) opens a menu with "Place TX here", "Place RX here" and "Add a row with TX here". Rows added from the map take the TX and RX antenna heights of the last row in the table
   - **Condition Explorer**: a click fills the TX / RX coordinates of the table's Base row. If one is empty, a left click fills it (TX first, then RX); once both are set, a click (left or right) opens the menu with "Place TX here" and "Place RX here"
@@ -311,7 +331,20 @@ There is exactly one map, at the top of the right column, shared by all three wo
 - **Linked with the profile**: hovering over the profile marks that spot on the map. The other way round, hovering over a line on the map (the line of the item selected in the table) shows that spot on the profile
 - **Basemap**: switched in the box at the top right (pale map, aerial photo, and any basemap added through a declaration file). Your choice is used again at the next start, and the saved map image uses the same background. Attribution that must be shown appears at the bottom right of the map
 
-Fetching the terrain of an area ahead of time (cache management) is not part of Link's screen. Terrain is fetched as the calculation needs it and kept in the cache. To delete the whole cache, use [File](#file) (Delete All Cache...) in the Settings panel.
+### Map cache
+
+Terrain is fetched as the calculation needs it and kept in the disk cache. Where the network is thin, or when you work offline in the field, **you can fetch the terrain of an area ahead of time** with ☰ ▸ File ▸ **Map Cache...**. A small panel opens at the bottom left of the map (you can keep moving the map while it is open).
+
+![The Map Cache panel open at the bottom left of the map: a switch for the overlay with its colour legend, the number of areas visible and how many are cached, and the buttons to download, re-download and delete; on the map, the cached area is painted in colour and outlined in blue](images/shot_map_cache.png)
+
+- **The area is whatever is visible on the map.** There is no tool for drawing an area: move and zoom the map until what you want fits, then press a button.
+- **Target DEM source**: a box for choosing it appears at the top of the panel only when there are two or more DEM sources (the picture above shows the panel with one). Download, re-download, delete and the overlay act on the chosen source.
+- **Show cached areas on the map**: paints what is cached and outlines it in blue. For GSI, 5 m (laser), 5 m (photogrammetry) and 10 m get their own colours. Moving the map repaints it.
+- **Download visible area**: fetches only what is not cached yet. It first shows how many areas it will fetch and roughly how large, and asks you to confirm. **Up to 500 areas at a time** (about 50 km square); above that it refuses without fetching, so zoom in and press again (this keeps a single click from loading the elevation server with a huge area).
+- **Re-download**: fetches the whole visible area again, cached parts included (the cache is ignored). Use it to recompute with fresh tiles.
+- **Delete visible area**: deletes the cached tiles in the visible area. This cannot be undone.
+- One download runs at a time. Progress appears in the panel and **Stop** halts it (what was fetched so far stays). While a download runs, a second download and deleting are not available. Closing the panel does not stop the download; open it again to see the progress or the result.
+- To delete the whole cache, use ☰ ▸ File ▸ **Delete All Cache...**.
 
 ---
 
@@ -319,9 +352,11 @@ Fetching the terrain of an area ahead of time (cache management) is not part of 
 
 ![Multiple Paths screen: the radio and environment fields and the link budget of the row selected in the table in the left column, the verdict in the top bar, the map at upper right, and the terrain profile of the selected row at lower right](images/shot_profile.png)
 
-The **Multiple Paths** workspace opens at startup, with one default path already in its table. To check a single link, edit that row's TX and RX coordinates and antenna heights (Link 1.0 dropped the Single Link workspace; a `.rsproj` saved from it opens as one row of Multiple Paths). **There is no Run button.** When you change a field or the table, the app waits a moment (about 0.3 s) and computes again; the verdict in the top bar, the Link Budget table in the left column and the profile change. This section covers the parts shared by the three workspaces.
+The **Multiple Paths** workspace opens at startup, with one default path already in its table. To check a single link, edit that row's TX and RX coordinates and antenna heights (Link 1.0 dropped the Single Link workspace; a `.rsproj` saved from it opens as one row of Multiple Paths). **There is no Run button.** When you change a field or the table, the app waits a moment (about 0.3 s) and computes again; the verdict in the top bar, the Link Budget table in the left column and the profile change (until a row is selected, the profile's place also says "Results update as you type (there is no Run button)."). This section covers the parts shared by the three workspaces.
 
 ### 1. The input fields in the left column
+
+The left column is titled **Common settings**, to the right of ☰. Its values are the ones the table's blank cells take over (a row's frequency and gains in Multiple Paths, the conditions in Condition Explorer, the sections in Relay Path). A blank cell shows the value it is taking over in faint text, and follows when you change the left column. A cell you have filled in on a row (an override) does not change when you change the left column.
 
 | Group | Fields |
 | --- | --- |
@@ -330,11 +365,12 @@ The **Multiple Paths** workspace opens at startup, with one default path already
 | Details | Diffraction model, terrain resolution, DEM source (shown only when two or more sources can be chosen) |
 
 - The TX / RX coordinates and the antenna heights are not in the left column: the table's rows carry them (the points in Relay Path, the Base row in Condition Explorer). The coordinate cells accept decimal degrees or degrees-minutes-seconds ([Coordinate Format (DD / DMS)](#coordinate-format-dd--dms)). A format example is shown in faint text only while a cell is empty
+- The **environment category** is **your assumption** about the surroundings (it changes the environment loss). "LoS" means open ground; it is not a line-of-sight check computed over the terrain (the field's tooltip says so too)
 - Each field's tooltip gives its range. A value outside it does not go on to the calculation; the top bar shows "Waiting for input" with a one-sentence reason (ranges are in [Input Parameters](#input-parameters))
 - **Vegetation height** is the **average canopy height** applied uniformly along the entire path. In urban areas you may enter a typical building height, but **individual building obstructions are not modeled** (see Known Limitations). It is purely an approximation as a uniform canopy
-- **Terrain resolution** has three levels: High ~4 m px / Medium ~8 m px / Low 20 m spacing. ⚠️ **The level names the size of the pixel the samples are placed on**, not *which elevation data is read* (elevations always come from **the finest layer available**, whichever level you pick). The pixel is 3.3-4.4 m across depending on latitude, hence the "~". **You pick only the level; the app resolves the points.** "High" and "Medium" place a sample at **each edge of every DEM pixel the path crosses**, so the samples are **not evenly spaced** and the count follows from the path's length, bearing and latitude ("Low" alone keeps a 20 m even spacing and, as the *coarse but fast* level, skips pixels). On an extremely long path whose count hits the upper limit, "High" and "Medium" fall back to even spacing too. Default: Medium
+- **Terrain resolution** has three levels: High ~4 m px / Medium ~8 m px / Low 20 m spacing. ⚠️ **The level names the size of the pixel the samples are placed on**, not *which elevation data is read* (elevations always come from **the finest layer available**, whichever level you pick). The pixel is 3.3-4.4 m across depending on latitude, hence the "~". **You pick only the level; the app resolves the points.** "High" and "Medium" place a sample **wherever the path crosses a DEM pixel edge or a line joining pixel centres**, and read the elevation **interpolated** from the surrounding pixels (a 3.x file opened with calculation profile `v1` places them on pixel edges only, without interpolation). Either way the samples are **not evenly spaced** and the count follows from the path's length, bearing and latitude ("Low" alone keeps a 20 m even spacing and, as the *coarse but fast* level, skips pixels). On an extremely long path whose count hits the upper limit, "High" and "Medium" fall back to even spacing too. Default: Medium
 
-The **Link Budget** table under the fields lists, **for the row selected in the table**, the terms from EIRP through total loss, RX level and sensitivity to margin, in the order they are added and subtracted (in all three workspaces; in Condition Explorer it uses the RX antenna gain and sensitivity as that condition overrides them). The **Distance** table below it shows the selected row's **slant distance** (between the two antennas, height difference included) and **horizontal distance** (between the two sites projected onto the ground), in m. FSPL, environment loss, rain loss and gas loss are counted over the slant distance; the profile's horizontal axis uses the horizontal distance. Both tables are empty until a row is selected. While computing, the previous values are drawn faded, to show they are not those of the current input.
+Below the fields, a line divides the left column, and the lower half is titled **Results (selected row)**: the fields above are what you enter, the tables below are what was computed. The **Link Budget** table there lists, **for the row selected in the table**, the terms from EIRP through total loss, RX level and sensitivity to margin, in the order they are added and subtracted (in all three workspaces; in Condition Explorer it uses the RX antenna gain and sensitivity as that condition overrides them). The **Distance** table below it shows the selected row's **slant distance** (between the two antennas, height difference included) and **horizontal distance** (between the two sites projected onto the ground), in m. FSPL, environment loss, rain loss and gas loss are counted over the slant distance; the profile's horizontal axis uses the horizontal distance. Both tables are empty until a row is selected. While computing, the previous values are drawn faded, to show they are not those of the current input. Pointing at the EIRP, free-space path loss (FSPL) and margin rows of the Link Budget shows a short explanation.
 
 ### 2. Fetching terrain and computing
 
@@ -343,15 +379,15 @@ The **Link Budget** table under the fields lists, **for the row selected in the 
 
 When the elevation server cannot be reached, the top bar shows "No terrain" with a one-sentence reason (the app does not quietly compute over flat terrain).
 
-> **Date of the terrain data**: cached tiles are not fetched again, so the terrain acquisition date carried in saved results is not the run date but **the date the tiles the elevations were read from were saved on this PC** (when the path spans several dates, a range from oldest to newest). To recompute with fresh tiles, delete them with Delete All Cache in the Settings panel and let it compute again.
+> **Date of the terrain data**: cached tiles are not fetched again, so the terrain acquisition date carried in saved results is not the run date but **the date the tiles the elevations were read from were saved on this PC** (when the path spans several dates, a range from oldest to newest). To recompute with fresh tiles, use **Re-download** in the [map cache](#map-cache) (that area only) or **Delete All Cache...** under ☰ ▸ File, then let it compute again.
 
 ### 3. The verdict in the top bar
 
-Once every item is in, the bar at the top of the right column (just above the map) shows the overall word (OK / REVIEW / NG / ERROR) and the count for each word. Select a row in the table and it also shows that row's margin at the default assumptions and its spread across the assumptions; on REVIEW it lists the assumptions that would flip the verdict. If any samples had no elevation data and were computed as 0 m (at sea or outside Japan), or fell on invalid DEM pixels, the bar also gives their count. The calculation profile in use (normally `v2`; `v1` when a 3.x file is open) is always shown on the right of the bar. 🔑 **The verdict in the bar is only ever one computed from the input now on screen.** While computing, it shows "Updating the verdict…" with the fetch progress, and no old verdict is left standing.
+The bar at the top of the right column (just above the map) is **the summary of every item in the workspace** (its words are headed "All routes", or "All conditions" in Condition Explorer and "All sections" in Relay Path). Once every item is in, it shows the overall word (OK / REVIEW / NG / ERROR) and the count for each word. Select a row in the table and it also shows that row's margin at the default assumptions and its spread across the assumptions; on REVIEW it lists the assumptions that would flip the verdict. If any samples had no elevation data and were computed as 0 m (at sea or outside Japan), or fell on invalid DEM pixels, the bar also gives their count. The calculation profile in use (normally `v2`; `v1` when a 3.x file is open) is always shown on the right of the bar. 🔑 **The verdict in the bar is only ever one computed from the input now on screen.** While computing, it shows "Updating the verdict…" with the fetch progress, and no old verdict is left standing.
 
 ### 4. The profile
 
-The terrain profile of the row selected in the table is drawn at the bottom right (before a row is selected, a sentence asks you to select one).
+The terrain profile of the row selected in the table is drawn at the bottom right. The left of its heading shows "Selected: (the row's name)" and that row's verdict — it can differ from the word in the top bar (the summary of every item), so look here when comparing. Before a row is selected, it says that results update as you type and asks you to select a row.
 
 | Element | Description |
 | --- | --- |
@@ -363,11 +399,19 @@ The terrain profile of the row selected in the table is drawn at the bottom righ
 
 Hovering over it shows the distance and ground elevation at that spot, and marks the same spot on the map ([Map](#map)).
 
-With "High" and "Medium", terrain samples sit on DEM pixel edges (see "Terrain resolution" above), but the profile (and the KML profile) **collapses the samples belonging to the same pixel to its centre** before joining them, so the outline is smooth. ⚠️ **This is a visual adjustment only** — diffraction loss and the other calculations use the uncollapsed samples, so no values change. "Low" is evenly spaced at 20 m and smooth to begin with, at the price of skipping fine relief.
+With "High" and "Medium", elevations are interpolated (see "Terrain resolution" above), so the profile (and the KML profile) simply joins the samples. When a 3.x file is open (calculation profile `v1`), elevation is a constant step inside each pixel, so the profile **collapses the samples belonging to the same pixel to its centre** before joining them, to keep the outline smooth. ⚠️ **That is a visual adjustment only** — diffraction loss and the other calculations use the uncollapsed samples, so no values change. "Low" is evenly spaced at 20 m and smooth to begin with, at the price of skipping fine relief.
 
-### 5. Carrying your input
+### 5. Screen size and keyboard
 
-The input is **not written back** to `radiosim_conf.json` (it is only read at startup, so you start from the last input of 3.x). To keep your work, use **Save Project As...** at the top of the right column ([Project Files (.rsproj)](#project-files-rsproj)); to take only the conditions from another settings file, use [File](#file) (**Load Parameters...**) in the Settings panel. For saving results, see [Saving — where and what](#saving--where-and-what).
+- **Dividers**: there is a divider between the map and the lower part (the table and the profile), and one between the table and the profile. Drag one, or Tab to it and use the arrow keys, to change the sizes (a minimum width is kept on both sides).
+- **Fixed columns**: in the tables that carry results (Multiple Paths, Compare and Sweep in Condition Explorer, the sections of Relay Path), the first four columns (name, verdict, margin, RX level) stay fixed. When you scroll the table sideways, the name and the results stay in view.
+- **Selecting rows**: Tab into a table (it stops on the selected row, or the first row) and use ↑↓ to select the next row. While you are in a cell, the keys move to the same column's cell in the next row. Just entering a cell selects its row, and the profile follows.
+- **Screen readers**: the table's cells are read as "row name, column name", and the profile as the selected row's name, verdict and distance. The bar's word is read out only when the verdict is settled (the progress counts while computing are not read).
+- Column headings carry their units (for example "Act Margin(dB)", "RX Level(dBm)", "h_tx(m)"). In Condition Explorer the From and To columns are given in the unit of the axis being swept.
+
+### 6. Carrying your input
+
+The input is **not written back** to `radiosim_conf.json` (it is only read at startup, so you start from the last input of 3.x). To keep your work, use **Save Project As...** under ☰ ▸ File ([Project Files (.rsproj)](#project-files-rsproj)); to take only the conditions from another settings file, use **Load Parameters...** in the same [File](#file) menu. For saving results, see [Saving — where and what](#saving--where-and-what).
 
 ---
 
@@ -387,6 +431,7 @@ The radio and environment fields are shared by all three workspaces (the left co
 
 - **+ Add Row**: adds an empty row at the end
 - **× Delete**: deletes the selected row (the last row if none is selected)
+- **Examine in Scenario**: copies the TX point, RX point and antenna heights of the selected row to the Scenario base row and moves to Scenario (it cannot be pressed with no row selected). Frequency, gains, feeder loss and environment class entered only in that row do not go into the base, which keeps the common settings; when the row has them, one sentence above the table says so
 - **Import CSV**: reads a CSV and replaces the table with it. A mistake in the header is shown as one sentence above the table
 
 ⚠️ **A mistake in a row makes only that row ERROR**; the other rows are still computed. The one-sentence reason is carried on the row and appears where the profile is when you select it.
@@ -411,12 +456,12 @@ path02,"34.55, 132.42","34.52, 132.39",20.0,15.0,,,,Sub link,,,,
 
 #### Recording field measurements
 
-If you write receive levels measured on site into the CSV, Link carries them in the table and writes them out unchanged into the results CSV (the table of residuals against measurement appears in the Multiple Paths summary report of RadioSim Pro). **These values can only be recorded at measurement time** — they cannot be added later, so capture them on site whenever you measure.
+If you write receive levels measured on site into the CSV, Link keeps them in the table and in the project file. **They are not used in the calculation and are not written to the results CSV (`summary.csv`)** (the table of residuals against measurement appears in the Multiple Paths summary report of RadioSim Pro). **These values can only be recorded at measurement time** — they cannot be added later, so capture them on site whenever you measure.
 
 - `meas_dbm`: measured receive level (dBm)
 - `meas_method`: `spot` (a single-point reading) or `mean` (spatial average over multiple points). **Spot readings can be off by ±5-10 dB due to multipath**, so mark them as `spot` to keep them distinguishable when the data is later used for statistics
 - `feeder_loss_db`: feed-line loss (cable type, length, and connectors combined, dB)
-- `env_class`: self-assessed environment class (`urban` / `suburban` / `rural` / `los`). This is not visible in the DEM, so it should be judged by someone who saw the site
+- `env_class`: self-assessed environment class (`urban` / `suburban` / `rural` / `los`). This is not visible in the DEM, so it should be judged by someone who saw the site. ⚠️ It is a record for classifying the measurement and **does not change the environment used in the calculation** (the calculation uses the environment in the common settings)
 - Enter the **actual installed height** in `h_tx` / `h_rx` — not the planned/design value
 
 The following also matter but have no CSV column — keep them as separate notes or photos so the measurement's value isn't lost later: date/time and weather, the receiver model and reading unit (dBm / S-meter / raw RSSI) and whether it was calibrated, transmit power and antenna models, and anything along the path the DEM doesn't show (buildings on a ridgeline, tree species/height, etc.).
@@ -471,9 +516,9 @@ Each relay point **receives and then transmits again** (regenerative relay). Tha
 
 ### Waypoints and sections
 
-- Above the tables are the **Path ID** and **Note** fields
+- Above the tables are the **Path ID** and **Note** fields. If you leave the path ID empty, an ID such as `P1-P3` (for three points) is given when the route is calculated or saved (it shows faintly in the field). An ID can use letters, digits, `_` and `-`, up to 12 characters
 - In the **Waypoints** table, enter a name, coordinates (lat, lon) and antenna height (m) for each point. **The first point is the transmitter and the last is the receiver**; the order of the rows is the order of the route
-- **+ Add point** adds a point at the end. **- Remove relay** deletes the selected point (the last one if none is selected) together with the settings of the section coming into it
+- **+ Add point** adds a point at the end. **- Remove relay** deletes the selected relay point (the last relay point if none is selected, or if the transmitter or receiver is selected) together with the settings of the section coming into it. Click a row of the point table, or move into one of its fields, to select that point (the button shows the name of the point it will remove). After a removal the next point moves up and stays selected, so pressing again removes the points in turn. The transmitter and receiver cannot be removed; to change them, edit their fields
 - Coordinates accept **either decimal degrees or degrees/minutes/seconds**. **Height belongs to the point only** — a relay has one antenna, so it must not be possible to enter one value as "RX height of the previous section" and another as "TX height of the next section"
 - The **Section Settings** table lets you override **frequency, TX gain and RX gain per section**. A blank cell inherits the common settings (the left column). This is for relays whose receive and transmit antennas differ
 - Up to 9 points (7 relays, 8 sections)
@@ -492,7 +537,7 @@ When a waypoint is malformed (unreadable coordinates and the like), no section i
 
 ## Project Files (.rsproj)
 
-Bundles **the whole input set into one file** so you can pick the work up later. Use **Save Project As... / Open Project...** at the top of the right column (to the right of the workspace switch). Whichever workspace you are in, the inputs of all four are handled together.
+Bundles **the whole input set into one file** so you can pick the work up later. Use **Save Project As...** (Ctrl+S) / **Open Project...** (Ctrl+O) under ☰ ▸ File. Whichever workspace you are in, the inputs of all three are handled together.
 
 ### What is included
 
@@ -744,16 +789,16 @@ Link does not write to a results folder (`results/`). Each time you press a save
 
 | Tool | Where it is | What it writes (default name) |
 | --- | --- | --- |
-| **Open Project...** / **Save Project As...** | Top of the right column (from any workspace) | `.rsproj` (default name made from the project name) → [Project Files (.rsproj)](#project-files-rsproj) |
+| **Open Project...** / **Save Project As...** | ☰ ▸ File (from any workspace) | `.rsproj` (default name made from the project name) → [Project Files (.rsproj)](#project-files-rsproj) |
 | **Save Results CSV** | Right end of the table tools | Multiple Paths: `summary.csv` (a single link is one row); Relay Path: `hops.csv`; Condition Explorer: `scenario.csv` (columns in the output contract below) |
 | **Save KML** | Right end of the Multiple Paths table tools | `summary.kml` of every row (colored by verdict). Relay Path and Condition Explorer have no KML |
 | **Save selected row KML** | Right end of the Multiple Paths table tools | `path.kml` of the row selected in the table (terrain, line of sight, Fresnel zone and obstructed span in 3D). Not for a row that could not be computed (ERROR) or before a row is selected; a sentence says so |
-| **Save Map Image** | Top of the right column | `map.png` (north up, lines in verdict colors; not saved when the background tiles cannot be fetched) |
-| **Save Profile Image** | Top of the right column | `profile.png` (the on-screen profile, with the verdict word, a one-line margin summary and a legend added) |
+| **Save Map Image** | ☰ ▸ File | `map.png` (north up, lines in verdict colors; not saved when the background tiles cannot be fetched) |
+| **Save Profile Image** | ☰ ▸ File | `profile.png` (the on-screen profile, with the verdict word, a one-line margin summary and a legend added) |
 
 - **CSV, KML and the map image can be saved once the results for the input now on screen are complete.** While computing, while waiting for input, or before every row is in, nothing is saved and the message area shows "The results are not complete yet. Save after the calculation finishes." For the profile image in the other workspaces, select a row first.
 - Just before saving, input you were typing is sent first, so that what is saved matches the values you see on screen.
-- The diagnostic package (ZIP) is saved from [Help](#help) in the Settings panel.
+- The diagnostic package (ZIP) is saved from [Help](#help) in the ☰ menu.
 
 > **About A4 reports**: the print reports (`report.html`, `summary.html`, `report_all.html` and so on), and the "Notes on handling this result" section, the sensitivity range and the measured-residuals table at their foot, are **RadioSim Pro reports** and are not part of Link. Link shows the spread from varying the assumptions, and on REVIEW the assumptions that would flip the verdict, in the top bar (→ [Accuracy Statement](#accuracy-statement)). For how to read reports saved by 3.x, see the 3.x manual.
 
@@ -835,7 +880,7 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 | `note` | — | The note from the input CSV (free text) |
 | `error` | — | Why it failed; empty for a path that succeeded |
 | `f1_depth_x` | ×F1 | F1 intrusion depth — how many F1 radii the obstruction reaches into the zone (**not capped**). When `f1_pct` reads 100, `1.00` means *exactly* full obstruction while `2.50` means it reaches 2.5 F1 radii past the line of sight |
-| `samples` | points | How many terrain samples were taken for this link. It is **derived per row** from the resolution level and the path, so it differs from row to row within one CSV. Note that on "high" and "medium" the samples are **not evenly spaced** (they sit on DEM pixel edges, except when the count hits the upper limit; "low" keeps a 20 m even spacing), so **the individual spacings cannot be derived from this count** (only the average spacing can be approximated, as `horiz_m ÷ (samples − 1)`); the pixel size that actually applies is stated in the report's handling notes |
+| `samples` | points | How many terrain samples were taken for this link. It is **derived per row** from the resolution level and the path, so it differs from row to row within one CSV. Note that on "high" and "medium" the samples are **not evenly spaced** (they sit where the path crosses a DEM pixel edge or a line joining pixel centres — pixel edges only under `v1` — except when the count hits the upper limit; "low" keeps a 20 m even spacing), so **the individual spacings cannot be derived from this count** (only the average spacing can be approximated, as `horiz_m ÷ (samples − 1)`); the pixel size that actually applies is stated in the report's handling notes |
 | `horiz_m` | m | Horizontal distance between the two ends (integer). `slant_m` includes the antenna-height and elevation difference, so use this column — not `slant_m` — when you want the effective spacing (`horiz_m ÷ (samples − 1)` is still only an approximation for resolution levels whose samples are not evenly spaced) |
 | `dem_fail_pct` | % | Share of terrain samples where the DEM fetch failed because of a network problem or an unexpected error (such as a tile that could not be decoded) (**not capped**). Legitimate sea-level (0 m) values and points where GSI simply has no data (404 — sea, outside Japan) are not counted |
 | `calc_profile` | — | Calculation profile ID (`v2` is the Link 1.0 calculation method, `v1` the 3.9.x one). Empty on rows whose input could not be resolved |
@@ -913,6 +958,8 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 
 #### `terrain_profile.csv` (Single Mode — **one row per terrain sample**)
 
+⚠️ **The RadioSim Link screen does not save this file** (the CSV for a single link is one row of the multi-path `summary.csv`).
+
 | Column | Unit | Meaning |
 | --- | --- | --- |
 | `Distance_m` | m | Horizontal distance from the TX site (0.1 m resolution) |
@@ -923,7 +970,7 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 
 ⚠️ **The row count is exactly the number of terrain samples taken for that run** (derived from the resolution level and the path).
 
-⚠️ **"High" and "medium" produce a staircase** (unless the count hits the upper limit on an extremely long path, where they fall back to even spacing). Elevation is constant inside one DEM pixel, so each pixel the path crosses contributes **two rows — where the path enters it and where it leaves**. Distances are written at 0.1 m resolution, so **two neighbouring rows can show the same distance** (a different elevation on the second one is the pixel boundary). "Low" stays evenly spaced.
+⚠️ **Under calculation profile `v1`, "high" and "medium" produce a staircase** (unless the count hits the upper limit on an extremely long path, where they fall back to even spacing). Under `v1` elevation is constant inside one DEM pixel, so each pixel the path crosses contributes **two rows — where the path enters it and where it leaves**. Distances are written at 0.1 m resolution, so **two neighbouring rows can show the same distance** (a different elevation on the second one is the pixel boundary). `v2` interpolates elevations, so there is no staircase (and the spacing is still uneven). "Low" stays evenly spaced.
 
 ---
 
@@ -949,7 +996,7 @@ Anything left unticked stays on this PC and is picked up again by the next insta
 1. Confirm the app is not running.
 2. Delete the entire extracted folder.
 
-The portable build keeps settings, cache, and results inside the extracted folder, so deleting the folder is a complete uninstall (and it writes nothing to the registry).
+The portable build keeps settings, cache and logs inside the extracted folder, so deleting the folder is enough to uninstall it (and it writes nothing to the registry). ⚠️ Saved results, reports and project files are wherever you chose to save them; anything saved outside the extracted folder stays after the folder is deleted (delete it separately if you no longer need it).
 
 ---
 
@@ -959,7 +1006,7 @@ The portable build keeps settings, cache, and results inside the extracted folde
 
 - DEM horizontal resolution (5–10 m for the built-in GSI DEM; a DEM source you add may be coarser) is the hard ceiling for accuracy; individual building obstructions are not modeled
 - The Bullington method is an approximation for multiple obstacles. The calculations are not calibrated against measurements, so no error range (±N dB) can be given. **The combined loss of several overlapping obstacles has not been checked against measurements or a reference implementation**
-- 🔴 **Diffraction loss can come out too high or too low, and there is no way to tell in advance which paths are trustworthy.** Version 3.0 replaced the diffraction model with the **Bullington equivalent knife edge (ITU-R P.526 4.5.1)**, removing two defects: the divergence that drove mountain paths to hundreds or thousands of dB, and a **discontinuity that moved the result by 84 dB when vegetation height or antenna height changed by 1 m** (raising an antenna by 1 m made the diffraction loss 84 dB worse). **The possibility of being wrong has not gone away**: (1) the combined loss has only been placed alongside two structurally different methods (Epstein-Peterson and the previous custom implementation) to check its order of magnitude — it has **not been checked against measurements or a reference implementation**; (2) **where two or more ridges are well separated the result reads low** (a known property of this method, accepted by the standard that defines it); (3) on a single hill it now reads **higher** than before, by the standard correction term; (4) **a finer terrain resolution raises the diffraction loss** (up to +407% from the 20 m "low" step to the pixel-edge "high" step); note that sampling *within* "high" no longer has a step size to tune - DEM elevations are constant inside a pixel, so placing the samples on the pixel edges removes that degree of freedom entirely (measured: 27.02 dB at 210 pixel-edge samples against a converged 27.014 dB at 250 000 samples); (5) the **spherical-earth term is not included**, so a **long, flat path with low antennas beyond the radio horizon** (over sea or tidal flats) can read low — none of the 26 representative paths of the 3.0-era corpus met that condition (the links added since have not been checked for it), but **the product does not check for it**. ⚠️ **Neither the amount of relief nor the Fresnel blockage tells you which paths are affected** — relief is not a predictor. ⚠️ **Fresnel blockage is capped at 100% on screen and in the CSV** even though the internal raw value goes above it, so the percentage will not warn you.
+- 🔴 **Diffraction loss can come out too high or too low, and there is no way to tell in advance which paths are trustworthy.** Version 3.0 replaced the diffraction model with the **Bullington equivalent knife edge (ITU-R P.526 4.5.1)**, removing two defects: the divergence that drove mountain paths to hundreds or thousands of dB, and a **discontinuity that moved the result by 84 dB when vegetation height or antenna height changed by 1 m** (raising an antenna by 1 m made the diffraction loss 84 dB worse). **The possibility of being wrong has not gone away**: (1) the combined loss has only been placed alongside two structurally different methods (Epstein-Peterson and the previous custom implementation) to check its order of magnitude — it has **not been checked against measurements or a reference implementation**; (2) **where two or more ridges are well separated the result reads low** (a known property of this method, accepted by the standard that defines it); (3) on a single hill it now reads **higher** than before, by the standard correction term; (4) **a finer terrain resolution raises the diffraction loss** (measured with the 3.x method: up to +407% from the 20 m "low" step to the pixel-edge "high" step); under the 3.x method (calculation profile `v1`), sampling *within* "high" no longer has a step size to tune - `v1` elevations are constant inside a pixel, so placing the samples on the pixel edges removes that degree of freedom entirely (measured: 27.02 dB at 210 pixel-edge samples against a converged 27.014 dB at 250 000 samples); the Link 1.0 method (`v2`) interpolates elevations, and this convergence has not been checked for it; (5) the **spherical-earth term is not included**, so a **long, flat path with low antennas beyond the radio horizon** (over sea or tidal flats) can read low — none of the 26 representative paths of the 3.0-era corpus met that condition (the links added since have not been checked for it), but **the product does not check for it**. ⚠️ **Neither the amount of relief nor the Fresnel blockage tells you which paths are affected** — relief is not a predictor. ⚠️ **Fresnel blockage is capped at 100% on screen and in the CSV** even though the internal raw value goes above it, so the percentage will not warn you.
 - 🛡 **What you can do about it**: switch "Diffraction Model" to `Single`, compute the path again, and compare the two numbers. **Where they differ substantially, do not trust the default (Bullington) value** — the verdict may read NG, but **you cannot tell from these numbers whether that NG is correct**. ⚠️ **This does not tell you which one is right.** A large gap means the result **depends heavily on the choice of model** — that is the diagnosis. **A small gap does not guarantee accuracy either**, since neither value has been checked against measurements or a reference implementation. ⚠️ `Single` does not represent the combined loss of several obstacles (it looks at one point only) and does not apply the standard correction term, so it **comes out lower than Bullington**. ⚠️ How that relates to the true value is equally unknown — it does not mean `Single` is the safer side
 - The vegetation model is empirical; species, density, and seasonal variation are not accounted for
 - Environmental loss coefficients are empirical; suitability for specific regions is not guaranteed
@@ -986,7 +1033,7 @@ The portable build keeps settings, cache, and results inside the extracted folde
 
 Please report bugs and feature requests via [GitHub Issues](https://github.com/kumahide/radiosim/issues).
 
-**Attach the zip created by "Save Diagnostic Package..." in the Settings panel.** It bundles the version, settings, recent log, cache statistics, environment info, and storage paths; coordinates, credentials, and usernames in paths are masked automatically (see [Help](#help)). Result files are unchecked by default, so you choose whether to include project data.
+**Attach the zip created by "Save Diagnostic Package..." under ☰ ▸ Help.** It bundles the version, settings, recent log, cache statistics, environment info, and storage paths; coordinates, credentials, and usernames in paths are masked automatically (see [Help](#help)). Result files are unchecked by default, so you choose whether to include project data.
 
 ---
 

@@ -42,7 +42,8 @@ import {
   pytestCacheKey, isCachedPass, recordPass, recordFinish,
   markStart, lastRunWasCut, lastDurationMs,
 } from "./pytest-cache.mjs";
-import { movedThisTurn, recordBaseline } from "./turn-baseline.mjs";
+import { baselineAt, movedThisTurn, recordBaseline } from "./turn-baseline.mjs";
+import { transcriptDirs, writersSince, writtenOnlyByOthers } from "./turn-writers.mjs";
 
 const MAX_OUT = 2500; // cap pytest output fed back to Claude
 const MAX_ITEMS = 25; // cap linter findings fed back to Claude
@@ -421,6 +422,20 @@ async function main() {
     moved = movedThisTurn(cwd, session, allPaths);
   } catch {
     moved = null;
+  }
+  // I-254: 動いたもののうち、この番に**別の会話だけ**が Write/Edit で書いたものも外す
+  // （共有の作業ツリーで、別の会話がこちらの番の最中に書いた書きかけで止めない）。
+  // 記録が読めなければ何も外さない（turn-writers.mjs）。
+  if (moved && moved.size) {
+    try {
+      const at = baselineAt(cwd, session);
+      if (at) {
+        const writers = writersSince(cwd, at, transcriptDirs(input.transcript_path));
+        for (const p of [...moved]) if (writtenOnlyByOthers(writers, session, p)) moved.delete(p);
+      }
+    } catch {
+      /* 外さない＝多く見る側 */
+    }
   }
   if (moved) {
     entries = entries.filter((e) => moved.has(e.path));

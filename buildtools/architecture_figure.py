@@ -140,10 +140,10 @@ BANDS: list[Band] = [
                 ]]),
             ],
             [
-                Card(("「設定」の枠と知らせ", "Settings panel and notices"), [[
-                    ("settings.py", "「設定」の枠の項目", "Settings panel items"),
+                Card(("メニュー（☰）と知らせ", "Menu (☰) and notices"), [[
+                    ("settings.py", "メニューの項目", "menu items"),
                     ("support.py", "更新の確認・診断パッケージ", "update check, diagnostics"),
-                    ("docs.py", "説明書を開く", "open the documentation"),
+                    ("docs.py", "ドキュメントを開く", "open the documentation"),
                     ("notices.py", "起動時の知らせ", "startup notices"),
                 ]]),
                 Notes([

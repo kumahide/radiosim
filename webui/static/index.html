@@ -2,18 +2,29 @@
 <html>
 <head>
 <meta charset="utf-8">
+<meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RadioSim Link</title>
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-ws="batch">
-<!-- 「設定」の枠（I-257）＝中身はサーバーの `settings` から組む -->
+<!-- 「設定…」の枠（I-257・I-268 で通信だけに）と、メニューの項目の確認・結果の枠（I-268）＝中身はサーバーの `settings` から組む -->
 <dialog id="settings"></dialog>
+<dialog id="task"></dialog>
 <main>
   <!-- 入力の列は画面の上端から下端まで（I-266）＝帯は右の列の頭だけにかかる -->
   <aside id="inputs">
+    <!-- 左上の ☰ メニュー（I-268）＝ファイル・表示・設定…・ヘルプの入口はここ 1 つ -->
+    <div id="menubar">
+      <button id="menu-btn" type="button" aria-haspopup="menu" aria-expanded="false">&#x2630;</button>
+      <div id="menu" class="menu-list" role="menu" hidden></div>
+      <!-- 左の列は表の空欄が引き継ぐ値（I-259）＝☰ と同じ行で名乗る（990px の高さを食わない） -->
+      <h2 id="form-title" data-label="common_settings"></h2>
+    </div>
     <div id="form"></div>
+    <!-- ここから下は計算の結果（選んだ行の値）＝上の「共通設定」と同じ形の見出しで区切る（入力と取り違えない） -->
+    <h2 id="results-title" data-label="results"></h2>
     <section id="budget">
       <h2 data-label="budget"></h2>
       <table id="breakdown" class="readout"></table>
@@ -25,29 +36,33 @@
   </aside>
   <section id="view">
     <header id="band" data-kind="computing">
+      <!-- 作業面の語と件数が全体の集計だと名乗る（I-259） -->
+      <span id="band-all"></span>
       <span id="band-word"></span>
       <span id="band-detail"></span>
       <span id="band-range"></span>
       <span id="band-profile"></span>
       <img id="brand" src="brand.svg" alt="RadioSim Link">
-      <button id="settings-btn" type="button">&#x2699;</button>
       <span id="band-flipped"></span>
       <span id="band-notes"></span>
       <!-- この結果の前提（B-393）＝畳んで件数だけ・開くと帳票と同じ字を 1 行ずつ -->
       <details id="band-scope" hidden><summary></summary><ul></ul></details>
+      <!-- 判定が決まったときだけ読み上げる 1 文（I-260）＝計算中の件数の刻みは言わない・目には見えない -->
+      <span id="band-say" class="sr-only" role="status" aria-live="polite"></span>
     </header>
     <!-- 起動時の知らせ（I-256）＝外部の訳・地形と背景の定義の却下・更新の知らせ -->
     <div id="notices" role="status"></div>
     <div id="topbar">
       <nav id="tabs" role="tablist"></nav>
-      <!-- `.rsproj` の開く・保存（どの面からでも）＝字は保存の警告と開けない理由 -->
+      <!-- ファイルの操作の結果の 1 文（保存した名前・保存の警告・開けない理由）＝操作は ☰ と表の道具（I-268） -->
       <div id="proj">
         <span id="proj-note"></span>
-        <span id="proj-tools"></span>
         <input id="proj-file" type="file" accept=".rsproj" hidden>
       </div>
     </div>
     <div id="map"></div>
+    <!-- 仕切り（I-260）＝つかんで動かすか、焦点を当てて矢印キーで。地図と下の段・表と断面図の 2 本 -->
+    <div id="split-lower" class="split" role="separator" aria-orientation="horizontal" tabindex="0" data-aria="split_lower"></div>
     <div id="lower">
       <!-- 作業面の表＝左。右は選んだ行の断面図 -->
       <div id="sheet">
@@ -56,14 +71,20 @@
         <div id="sheet-body"></div>
         <input id="csv-file" type="file" accept=".csv,text/csv" hidden>
       </div>
+      <div id="split-sheet" class="split" role="separator" aria-orientation="vertical" tabindex="0" data-aria="split_sheet"></div>
       <div id="profile">
+        <!-- 断面図は選んだ行の名前と判定を名乗る（I-259＝帯の全体の集計と取り違えない）＝凡例と同じ行 -->
+        <div id="profile-head">
+        <span id="profile-title"></span>
         <ul id="legend">
           <li class="terrain" data-label="legend_terrain"></li>
           <li class="vegetation" data-label="legend_vegetation"></li>
           <li class="los" data-label="legend_los"></li>
           <li class="fresnel" data-label="legend_fresnel"></li>
         </ul>
-        <canvas id="profile-canvas"></canvas>
+        </div>
+        <!-- 読み上げ（I-260）＝絵の代わりに選んだ行の名前・判定・距離と、数値のある表の名前を言う -->
+        <canvas id="profile-canvas" role="img"></canvas>
       </div>
     </div>
   </section>

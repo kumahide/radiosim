@@ -497,6 +497,10 @@ DEFAULT_CONFIG: dict[str, str] = {
     # は利用者が選んだ値、既定の `""` は「いまの版で決まる」（正式なら正式だけ）。
     # 読み方は `core/update_check.py` の `want_prerelease`。
     "update_check_prerelease": "",
+    # 長い処理の終わりの通知（I-236）＝画面が裏にいるときだけブラウザの通知を出すか。既定は
+    # `"on"`（許可は起動して初めての長い処理で 1 回だけ聞く）。断ったら画面が `"off"` を送る。
+    # 窓の題の「✓ 完了」はこの値によらず出す。
+    "notify_done": "on",
 }
 
 
@@ -756,7 +760,7 @@ def save_config(config: dict[str, str], path: str = CONFIG_FILE) -> bool:
 # ------------------------------------------------------------
 APP_KEYS: frozenset[str] = frozenset(
     {"theme", "lang", "proxy_url", "coord_format", "basemap_layer",
-     "update_check_auto", "update_check_last", "update_check_prerelease"})
+     "update_check_auto", "update_check_last", "update_check_prerelease", "notify_done"})
 SIM_KEYS: frozenset[str] = frozenset(DEFAULT_CONFIG) - APP_KEYS
 
 

@@ -22,6 +22,11 @@ function applyLabels() {
   document.querySelectorAll("[data-label]").forEach((el) => {
     el.textContent = labels[el.dataset.label] || "";
   });
+  // 字を持たない部品（仕切り＝I-260）は読み上げ名と、指したときの説明に
+  document.querySelectorAll("[data-aria]").forEach((el) => {
+    el.setAttribute("aria-label", labels[el.dataset.aria] || "");
+    el.title = labels[el.dataset.aria] || "";
+  });
 }
 
 // ---- 入力の列（サーバーの `form()` を並べる） ------------------------------
@@ -87,6 +92,7 @@ function buildReadout(id, rows) {
     unit.className = "unit";
     unit.textContent = r.unit;
     tr.append(th, td, unit);
+    if (r.tip) tr.title = r.tip;                       // 主な数値の短い説明（I-261）
     table.appendChild(tr);
   });
 }
@@ -109,6 +115,17 @@ function showRowReadouts() {
   for (const id of ["budget", "distance"]) document.getElementById(id).dataset.stale = fresh ? "" : "1";
   fillReadout("breakdown", it || {});
   fillReadout("distances", it || {});
+  showProfileTitle(it);
+}
+
+// 断面図の頭＝選んだ行の名前と判定（I-259＝帯の全体の集計と取り違えない）。選ぶ前は空
+function showProfileTitle(it) {
+  const title = document.getElementById("profile-title");
+  if (!it) { title.replaceChildren(); return; }
+  const name = el("span", { textContent: fmt(labels.profile_selected || "{name}", { name: it.label || "" }) });
+  const chip = el("span", { className: "chip", textContent: it.word || "" });
+  chip.dataset.word = it.word || "";
+  title.replaceChildren(name, chip);
 }
 
 // ---- 見出し ---------------------------------------------------------------
@@ -121,6 +138,9 @@ function showHeadline(h) {
   const detail = document.getElementById("band-detail");
   band.dataset.kind = h.kind;
   band.dataset.word = h.kind === "sheet" ? h.overall || "" : h.word || "";
+  // 作業面の語と件数は全体の集計＝その面の名乗りを前に（I-259）。計算中も同じ面の集計
+  const all = h.kind === "sheet" || h.kind === "computing" ? labels[`band_all_${h.workspace || workspace}`] : "";
+  document.getElementById("band-all").textContent = all || "";
   if (h.kind === "sheet") {
     // 作業面＝全件そろえば全体の語と語ごとの件数（0 件も言う）・途中は進み具合
     word.textContent = h.overall || fmt(labels.sheet_progress || "", { done: h.done, total: h.total });
@@ -144,6 +164,162 @@ function showHeadline(h) {
   }
   showBandExtras();
   showRowReadouts();
+  showLink();
+  sayBand();
+}
+
+// 判定の読み上げ（I-260）＝帯の語が決まったとき（全件そろった・誤り・つながらない）だけ、帯の字を
+// 1 文にして `#band-say`（`aria-live`）へ。計算中と途中の件数の刻みは言わない・同じ文は繰り返さない
+function sayBand() {
+  const band = document.getElementById("band");
+  const kind = band.dataset.kind;
+  if (kind === "computing" || (kind === "sheet" && !band.dataset.word)) return;
+  const say = bandText();
+  const box = document.getElementById("band-say");
+  if (box.textContent !== say) box.textContent = say;
+}
+
+// 帯の字を 1 文に（読み上げと、終わりの通知の本文＝I-236）
+function bandText() {
+  const text = (id) => [...document.getElementById(id).childNodes].map((n) => n.textContent.trim()).filter(Boolean);
+  return [...text("band-all"), ...text("band-word"), ...text("band-detail")].join(" ");
+}
+
+// ---- 長い処理の終わりの知らせ（I-236） ----------------------------------------------
+// 2026-12-06 経営者の選択＝表の計算（地形の取得を含む）は 10 秒以上かかったときだけ・地図のキャッシュは
+// 取得の終わりと失敗。画面が前にあるときは何も出さない（`document.hidden` のときだけ）。
+// - 窓の題（タスクバーの字）の頭に「✓ 完了」（失敗は「⚠ 停止」）＝許可によらず出し、前に戻ったら消す。
+// - ブラウザの通知＝設定 `notify_done` が入で、許可があるときだけ。許可は起動して初めての長い処理で、画面が
+//   前にあれば 1 回だけ聞く（Link は起動ごとにポートが変わる＝ブラウザの許可は起動をまたいで残らない）。
+//   断ったら設定を切に送る（以後は聞かない・☰ の「表示」で入れ直せる）。途中の進み具合では出さない。
+const LONG_MS = 10000;
+const longTask = { since: 0, timer: null, seen: false, asked: false, mark: "" };
+let appSettings = null;                          // 設定の今の値（`buildSettings` が置く）
+let sendSetting = null;                          // 設定を 1 つ送る口（同上）
+const baseTitle = document.title;
+
+function notifyWanted() {
+  return !!(appSettings && appSettings.values.notify_done) && "Notification" in window;
+}
+
+// 許可を聞く＝画面が前にあり、まだ決まっていない（`default`）ときに起動ごと 1 回だけ。
+// `force`＝☰ で入れ直した（押した手で聞く＝設定の返事を待たない）
+async function askNotify(force) {
+  if (!("Notification" in window) || document.hidden || Notification.permission !== "default") return;
+  if (!force && (longTask.asked || !notifyWanted())) return;
+  longTask.asked = true;
+  let got;
+  try { got = await Notification.requestPermission(); } catch (e) { return; }
+  if (got === "denied" && sendSetting) sendSetting("notify_done", false);
+}
+
+// 長い処理が終わった＝裏にいれば窓の題に印を付け、許可があれば通知を 1 回出す
+function tellDone(ok, text, detail) {
+  if (!document.hidden) return;
+  longTask.mark = (ok ? labels.title_done : labels.title_failed) || "";
+  document.title = `${longTask.mark} ${baseTitle}`;
+  if (!notifyWanted() || Notification.permission !== "granted") return;
+  // 出せない環境（例外）は題の印だけ
+  try {
+    const n = new Notification(text || baseTitle, { body: detail || "", tag: "radiosim-link-done" });
+    n.onclick = () => { window.focus(); n.close(); };
+  } catch (e) {
+    return;
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (longTask.mark) {
+    longTask.mark = "";
+    document.title = baseTitle;
+  }
+  if (longTask.seen) askNotify(false);           // 裏にいる間に長くなった処理＝前に戻ったときに聞く
+});
+
+// 表の計算＝見出しで計算中かを読む（全件そろう・誤りで止まる＝終わり）。10 秒を越えたら許可を聞く
+function watchSheetTask(h) {
+  const busy = h.kind === "computing" || (h.kind === "sheet" && h.done !== h.total);
+  if (busy) {
+    if (!longTask.since) {
+      longTask.since = Date.now();
+      longTask.timer = setTimeout(() => { longTask.seen = true; askNotify(false); }, LONG_MS);
+    }
+    return;
+  }
+  if (!longTask.since) return;
+  const took = Date.now() - longTask.since;
+  longTask.since = 0;
+  clearTimeout(longTask.timer);
+  if (took < LONG_MS) return;
+  const ok = h.kind === "sheet";
+  tellDone(ok, ok ? labels.notify_sheet_done : labels.notify_sheet_failed, bandText());
+}
+
+// ---- 画面と計算の処理のつながり（B-388） -----------------------------------------
+// 不変条件「画面の判定はいま画面に出ている入力から計算したもの。そうでない間は『計算中』か『不明』」。
+// 受け取り（`poll`）が落ちている間・入力が届いていない間は、帯を「不明」と理由の 1 文にし、
+// 表・断面図・内訳を薄くする（前の結果のまま有効に見せない）。届かなかった入力は 2 秒ごとに送り直す。
+const RETRY_MS = 2000;
+const link = { recv: false, send: "" };    // send＝"" | "down" | 断られた理由の 1 文
+
+function linkReason() {
+  const join = (a, b) => (/。$/.test(a) ? a + b : `${a} ${b}`);   // 日本語の文の間に空白を入れない
+  if (link.recv) return join(labels.link_down || "", labels.link_stale || "");
+  if (link.send === "down") return join(labels.link_unsent || "", labels.link_stale || "");
+  return link.send;
+}
+
+function setLink(kind, value) {
+  if (link[kind] === value) return;
+  link[kind] = value;
+  if (headline) showHeadline(headline);    // 戻ったら今の見出しで描き直す・落ちたら上書きする
+}
+
+// 帯を描いた最後に上書きする（送りだけ落ちている間も `poll` の成功で帯が戻らないように）
+function showLink() {
+  const why = linkReason();
+  document.getElementById("band").dataset.link = why ? "lost" : "";
+  if (!why) return;
+  const band = document.getElementById("band");
+  band.dataset.kind = "link";
+  band.dataset.word = "";
+  document.getElementById("band-word").textContent = labels.link_word || "";
+  document.getElementById("band-detail").textContent = why;
+  for (const id of ["band-all", "band-range", "band-flipped", "band-notes"]) document.getElementById(id).textContent = "";
+  showBandScope([]);
+  for (const id of ["sheet", "profile", "budget", "distance"]) document.getElementById(id).dataset.stale = "1";
+  drawSheetLines();
+}
+
+// サーバーへの POST＝つながらなければ `ok: false` と「つながっていません」の 1 文を返す応答の代わり
+// （呼び手はいつもの `!r.ok` の道で 1 文を出す＝ブラウザの英語の例外を画面に出さない）
+async function post(url, body) {
+  try {
+    return await fetch(url, { method: "POST", headers: HEAD, body: JSON.stringify(body || {}) });
+  } catch (e) {
+    const message = labels.link_down || String(e);
+    return { ok: false, status: 0, json: async () => ({ message, error: message }) };
+  }
+}
+
+// 送っている最中の入力の送り（`flush`・`flushSheet`・`sendWorkspace`）＝保存の前に待つ（B-410）
+const sending = new Set();
+function track(promise) {
+  sending.add(promise);
+  const done = () => { sending.delete(promise); };
+  promise.then(done, done);
+  return promise;
+}
+
+// 入力を送る＝"ok"・"down"（届かない＝呼び手が送り直す）・"rejected"（断られた＝理由を帯に出し、送り直さない）
+async function sendInputs(body) {
+  const r = await post("/api/inputs", body);
+  if (r.ok) { setLink("send", ""); return "ok"; }
+  if (r.status === 0 || r.status >= 500) { setLink("send", "down"); return "down"; }
+  const d = await r.json().catch(() => ({}));
+  setLink("send", fmt(labels.link_rejected || "", { why: d.message || d.error || String(r.status) }));
+  return "rejected";
 }
 
 // 帯の判定の事情＝余裕度の幅・裏返る前提・0 m の点数（字はサーバーが帳票と同じ形で作る）と計算方式。
@@ -241,6 +417,16 @@ function showInputs(inputs) {
     const key = el.dataset.key || el.dataset.base;
     if (document.activeElement !== el && !(key in pending)) el.value = inputs[key] || "";
   });
+  showInherited();
+}
+
+// 表の空欄の薄字と条件探索のベース行の読むだけの値＝共通設定の今の値（I-259）。`data-inherit` は入力の集合の鍵
+function showInherited() {
+  document.querySelectorAll("#sheet-body [data-inherit]").forEach((e) => {
+    const v = current[e.dataset.inherit] || "";
+    if (e.tagName === "INPUT") e.placeholder = v;
+    else e.textContent = e.choice ? e.choice(v) : v;
+  });
 }
 
 // ---- 地図 -----------------------------------------------------------------
@@ -279,6 +465,7 @@ function initMap(basemap) {
     icon: L.divIcon({ className: "", iconSize: [10, 10], iconAnchor: [5, 5], html: '<div class="cursor"></div>' }),
   }).addTo(map);
   sheetLayer = L.layerGroup().addTo(map);
+  map.on("zoomend", declutterNames);       // 寄せると札の間が開く＝隠した札を数え直す（B-397）
   // 作業面を変えると下の段の高さが変わる＝地図と断面図の両方を見張る
   const resized = new ResizeObserver(() => { map.invalidateSize(); drawProfile(); });
   resized.observe(document.getElementById("map"));
@@ -477,6 +664,8 @@ function drawProfile() {
   const fg = getComputedStyle(document.body).color;
   const muted = cssColor("color");
   g.font = '12px "Segoe UI", "Yu Gothic UI", sans-serif';
+  // 凡例は描く層だけ＝植生高 0 m なら「植生」を出さない（B-392）
+  document.querySelector("#legend .vegetation").hidden = !(profile && profile.veg_h);
   if (!profile) {
     g.fillStyle = muted;
     g.textAlign = "center";
@@ -484,10 +673,20 @@ function drawProfile() {
     // 選んだ行が ERROR なら、断面の代わりにその 1 文（表では行の `title` にしか出ない）
     const it = selected !== null ? sheetItems[selected] : null;
     const why = it && it.word === "ERROR" && it.message;
-    g.fillText((why || (pick ? labels.pick_row : labels.profile_later)) || "", w / 2, h / 2);
+    // 行を選ぶ前は「入力すると自動で計算」を先に（I-261＝初めての人が実行ボタンを探さない）
+    const lines = why ? [why] : pick ? [labels.auto_calc, labels.pick_row] : [labels.profile_later];
+    const said = lines.filter(Boolean);
+    said.forEach((t, i) => g.fillText(t, w / 2, h / 2 + (i - (said.length - 1) / 2) * 20));
+    canvas.setAttribute("aria-label", said.join(" "));  // 絵の代わりの 1 文＝描いた字と同じ（I-260）
     return;
   }
   const p = profile;
+  // 絵の代わりの 1 文（I-260）＝選んだ行の名前・判定・距離と、数値の載っている左の表の名前
+  const shown = (selected !== null && sheetItems[selected]) || {};
+  canvas.setAttribute("aria-label", fmt(labels.profile_alt || "", {
+    name: shown.label || "", word: shown.word || "", km: ((p.rx[0] || 0) / 1000).toFixed(2),
+    budget: labels.budget || "", distance: labels.distance || "",
+  }));
   const xMax = p.rx[0] || 1;
   const [lo, hi] = profileExtent(p);
   const px = (d) => PAD.l + (d / xMax) * (w - PAD.l - PAD.r);
@@ -526,16 +725,36 @@ function drawProfile() {
     g.fill();
   };
   const gr = (i) => (p.ground[i] === null ? lo : p.ground[i]);
+  const top = (i) => gr(i) + (p.veg_h || 0);
   area(gr, () => lo, cssColor("--pf-terrain"));
-  if (p.veg_h) area((i) => gr(i) + p.veg_h, gr, cssColor("--pf-vegetation"));
+  if (p.veg_h) area(top, gr, cssColor("--pf-vegetation"));
 
-  // 第 1 フレネルゾーン（標本の位置で ±F1）と見通し線
+  // 第 1 フレネルゾーン（標本の位置で ±F1）と見通し線。塗りは地表（と植生）より上だけ＝
+  // 地形の茶に水色を重ねると植生の緑に見える（B-392）。地形に食い込む所は縁の線で見せる
+  const zone = () => {
+    g.beginPath();
+    p.d.forEach((d, i) => (i ? g.lineTo(px(d), py(p.los[i] + p.f1[i])) : g.moveTo(px(d), py(p.los[i] + p.f1[i]))));
+    for (let i = p.d.length - 1; i >= 0; i--) g.lineTo(px(p.d[i]), py(p.los[i] - p.f1[i]));
+    g.closePath();
+  };
+  g.save();
+  const last = p.ground_d.length - 1;
   g.beginPath();
-  p.d.forEach((d, i) => (i ? g.lineTo(px(d), py(p.los[i] + p.f1[i])) : g.moveTo(px(d), py(p.los[i] + p.f1[i]))));
-  for (let i = p.d.length - 1; i >= 0; i--) g.lineTo(px(p.d[i]), py(p.los[i] - p.f1[i]));
+  g.moveTo(0, py(top(0)));
+  p.ground_d.forEach((d, i) => g.lineTo(px(d), py(top(i))));
+  g.lineTo(w, py(top(last)));
+  g.lineTo(w, 0);
+  g.lineTo(0, 0);
   g.closePath();
+  g.clip();
+  zone();
   g.fillStyle = cssColor("--pf-fresnel");
   g.fill();
+  g.restore();
+  zone();
+  g.strokeStyle = cssColor("--pf-fresnel-edge");
+  g.lineWidth = 1;
+  g.stroke();
   g.beginPath();
   g.setLineDash([6, 4]);
   g.strokeStyle = cssColor("--pf-los");
@@ -594,6 +813,7 @@ hookProfile();
 
 // ---- 作業面（ステージ10c）＝切り替え・面の表・地図の全経路・行の断面図 ------------
 let spec = null;                           // サーバーの `sheet_spec()`
+let sheetExports = [];                     // 外から足した成果物（`webui/addons.py`・13a）＝Lite は空
 let workspace = "batch";
 let current = {};                          // 入力の集合（ベースの行と区間の薄字）
 let sheets = null;                         // 面の入力＝画面で直した写し（送る元）
@@ -606,6 +826,8 @@ let calcProfile = null;                    // 開いたファイルの計算方�
 let sheetItems = [];                       // 直近の作業面の結果（表と地図）
 let sheetItemsWs = null;
 let selected = null;                       // 選んだ行（件の番号）
+// 中継の点の表で選んだ点（点の番号・B-399）＝描き直しの外に持つ（点を足す・消す・ポーリングで描き直しても残る）
+let focusPoint = null;
 let profileFor = null;                     // 手元の断面の "版:件"
 let sheetLayer = null;
 let fittedSig = "";
@@ -623,6 +845,33 @@ function button(text, onClick, disabled) {
   const b = el("button", { type: "button", textContent: text || "", disabled: !!disabled });
   b.addEventListener("click", onClick);
   return b;
+}
+
+// 対象を名乗るボタン（B-389）＝`target()` が `{at, name}` か null（対象が無い＝押せない）。削除と
+// 「条件探索で調べる」（I-270）。選び直し・地点の欄へ入る・欄を打つたびに `refreshDelete()` で名乗り直す
+let targetButtons = [];
+const refreshDelete = () => targetButtons.forEach((f) => f());
+function targetButton(label, target, act) {
+  const b = button(label, () => {
+    const t = target();
+    if (t) act(t.at);
+  });
+  const refresh = () => {
+    const t = target();
+    b.textContent = t ? fmt(labels.del_target || "{label} ({name})", { label: label || "", name: t.name }) : label || "";
+    b.disabled = !t;
+  };
+  targetButtons.push(refresh);
+  refresh();
+  return b;
+}
+const deleteButton = targetButton;
+
+// 共通設定を引き継ぐ欄＝空欄の薄字は共通設定の今の値（`showInherited` が追う・I-259）
+function inheritInput(obj, key, inputKey) {
+  const i = cellInput(obj, key, "num", current[inputKey] || "");
+  i.dataset.inherit = inputKey;
+  return i;
 }
 
 // 表の欄＝打ったら面の入力を丸ごと送る（300ms 待つ）
@@ -652,16 +901,21 @@ function td(child, cls) {
   return c;
 }
 
-function gridTable(heads) {
-  const table = el("table", { className: "grid" });
+// `pinned`＝先頭の 4 列（名前と結果の 3 列）を横に送っても左に残す表（I-260・`withResults` の表）
+function gridTable(heads, pinned) {
+  const table = el("table", { className: pinned ? "grid pinned" : "grid" });
   table.append(el("thead", {}, [el("tr", {}, heads.map((h) => el("th", { textContent: h || "" })))]));
   const body = el("tbody");
   table.append(body);
   return [table, body];
 }
 
+// 列見出しの単位（I-259）＝語の後ろに括弧で（列の字 `col_freq` の「周波数(MHz)」と同じ形）
+const withUnit = (label, unit) => (unit ? `${label || ""}(${unit})` : label || "");
+const axisUnit = (key) => (spec && spec.units && spec.units[key]) || "";
+
 // 結果の 3 列（判定・マージン・受信レベル）は名前の列のすぐ右＝入力の列が多くても横に送らずに見える
-const resultHeads = () => [labels.col_verdict, labels.margin, labels.p_rx];
+const resultHeads = () => [labels.col_verdict, withUnit(labels.margin, "dB"), withUnit(labels.p_rx, "dBm")];
 const withResults = (heads) => heads.slice(0, 1).concat(resultHeads(), heads.slice(1));
 
 // 結果の 3 列を持つ行（先頭の欄＝名前の後ろに差す）＝件の番号で結果を差す
@@ -669,31 +923,105 @@ function itemRow(item, cells) {
   const results = ["word result", "num result", "num result"].map((c) => td(undefined, c));
   const tr = el("tr", {}, cells.slice(0, 1).concat(results, cells.slice(1)));
   tr.dataset.item = String(item);
-  tr.addEventListener("click", () => selectRow(item));
+  tr.tabIndex = -1;                        // 行そのものにも焦点が当たる（上下キーで選ぶ・I-260＝`markRows`）
+  // 押しても、Tab で行の欄に入っても選ぶ（キーボードでも断面図が追う・I-260）。同じ行なら選び直さない
+  const pick = () => { if (selected !== item) selectRow(item); };
+  tr.addEventListener("click", pick);
+  tr.addEventListener("focusin", pick);
   return tr;
 }
 
+// 選んだ行の印と、Tab で入る行（選んだ行・無ければ先頭の 1 行だけ＝行ごとに Tab を止めない・I-260）
+function markRows() {
+  const rows = [...document.querySelectorAll("#sheet-body tr[data-item]")];
+  const any = rows.some((tr) => Number(tr.dataset.item) === selected);
+  rows.forEach((tr, k) => {
+    const me = Number(tr.dataset.item) === selected;
+    tr.setAttribute("aria-selected", String(me));
+    tr.tabIndex = me || (!any && k === 0) ? 0 : -1;
+  });
+}
+
+// 上下キーで隣の行へ（I-260）＝行に焦点があれば行を、欄にあれば隣の行の同じ列の欄へ（焦点が入ると選ぶ）。
+// 選択式の欄は上下で値を替えるので動かさない
+function onSheetKey(ev) {
+  if ((ev.key !== "ArrowUp" && ev.key !== "ArrowDown") || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+  const t = ev.target;
+  const tr = t.closest && t.closest("tr[data-item]");
+  if (!tr || t.tagName === "SELECT") return;
+  const rows = [...tr.closest("table").querySelectorAll("tr[data-item]")];
+  const next = rows[rows.indexOf(tr) + (ev.key === "ArrowUp" ? -1 : 1)];
+  if (!next) return;
+  ev.preventDefault();
+  const cell = t === tr ? null : next.cells[t.closest("td").cellIndex];
+  const field = cell && cell.querySelector("input, select");
+  if (field) { field.focus(); return; }
+  selectRow(Number(next.dataset.item));
+  next.focus();
+}
+
+// 名前と結果の 3 列の左の位置＝見出しの幅を測って表の変数へ（`style.css` の `.grid.pinned`・I-260）
+function pinColumns() {
+  document.querySelectorAll("#sheet-body table.pinned").forEach((t) => {
+    const heads = t.tHead.rows[0].cells;
+    let x = 0;
+    for (let k = 1; k < 4 && k < heads.length; k++) {
+      x += heads[k - 1].getBoundingClientRect().width;
+      t.style.setProperty(`--pin${k}`, `${x}px`);
+    }
+  });
+}
+
+// 表の欄の読み上げ名＝「行名・列名」（I-260）。行名は先頭の欄の字（打つ欄ならその値・空なら行の番号）
+function labelRow(tr) {
+  const table = tr.closest("table");
+  const heads = [...table.tHead.rows[0].cells].map((th) => th.textContent);
+  const first = tr.cells[0];
+  const box = first && first.querySelector("input");
+  const k = [...tr.parentElement.rows].indexOf(tr);
+  const row = (box ? box.value.trim() : first ? first.textContent.trim() : "") || tr.dataset.fallback || String(k + 1);
+  [...tr.cells].forEach((c, i) => {
+    c.querySelectorAll("input, select").forEach((f) => {
+      f.setAttribute("aria-label", fmt(labels.cell_label || "{row} {col}", { row, col: heads[i] || "" }));
+    });
+  });
+}
+
+function labelCells() {
+  document.querySelectorAll("#sheet-body table.grid tbody tr").forEach(labelRow);
+}
+
 function markDirty(delay) {
+  refreshDelete();                         // 名前や ID の欄を打ったら、削除のボタンの名乗りも替える
   dirty.add(workspace);
   if (sheetTimer) clearTimeout(sheetTimer);
   sheetTimer = setTimeout(flushSheet, delay);
 }
 
-async function flushSheet() {
+function flushSheet() { return track(sendSheets()); }
+
+async function sendSheets() {
   sheetTimer = null;
   const body = {};
   dirty.forEach((name) => { body[name] = sheets[name]; });
   dirty.clear();
   inflight++;
   try {
-    await postInputs({ sheets: body });
+    // 届かなければ面を送りかけへ戻して送り直す（今の写しを送る＝待つ間の打ち直しも載る・B-388）
+    if (await sendInputs({ sheets: body }) === "down") Object.keys(body).forEach((name) => dirty.add(name));
   } finally {
     inflight--;
   }
+  if (dirty.size && !sheetTimer) sheetTimer = setTimeout(flushSheet, RETRY_MS);
 }
 
-function postInputs(body) {
-  return fetch("/api/inputs", { method: "POST", headers: HEAD, body: JSON.stringify(body) });
+// 面の切り替えを送る＝届くまで送り直す（その間はポーリングの古い面で戻さない）
+function sendWorkspace(key) {
+  wsPending++;
+  track(sendInputs({ workspace: key })).then((got) => {
+    if (got !== "down" || key !== workspace) { wsPending--; return; }
+    setTimeout(() => { wsPending--; if (key === workspace) sendWorkspace(key); }, RETRY_MS);
+  });
 }
 
 function sheetBusy() {
@@ -717,15 +1045,19 @@ function buildTabs() {
   spec.workspaces.forEach((w) => {
     const b = button(w.label, () => {
       if (w.key === workspace) return;
+      wsNote = null;                       // 人が面を替えたら、前の面へ移したときの知らせは消す
       setWorkspace(w.key);
-      wsPending++;                         // 送り終えるまでポーリングの古い面で戻さない
-      postInputs({ workspace: w.key }).finally(() => { wsPending--; });
+      sendWorkspace(w.key);                // 送り終えるまでポーリングの古い面で戻さない
     });
     b.setAttribute("role", "tab");
     b.dataset.ws = w.key;
     nav.append(b);
   });
 }
+
+// 面を移したときの知らせ（I-270）＝`{ws, text}`。ポーリングの返事の行き違いで面が一度戻っても、
+// その面へ戻ったときにまた出す（人がタブで面を替えるまで持つ）
+let wsNote = null;
 
 function setWorkspace(key) {
   const changed = key !== workspace;
@@ -737,11 +1069,12 @@ function setWorkspace(key) {
   if (!changed) return;
   if (map) map.closePopup();                       // 地点を置くメニューの置き先は面ごとに違う
   selected = null;
+  focusPoint = null;
   profile = null;
   profileFor = null;
   hoverFrac = null;
   if (key !== sheetItemsWs) sheetItems = [];
-  document.getElementById("sheet-note").textContent = "";
+  document.getElementById("sheet-note").textContent = wsNote && wsNote.ws === key ? wsNote.text : "";
   renderSheet();
   drawSheetLines();
   drawProfile();
@@ -754,6 +1087,7 @@ function renderSheet() {
   const body = document.getElementById("sheet-body");
   tools.replaceChildren();
   body.replaceChildren();
+  targetButtons = [];
   if (!spec || !sheets) return;
   if (workspace === "batch") renderBatch(tools, body);
   else if (workspace === "scenario") renderScenario(tools, body);
@@ -762,7 +1096,47 @@ function renderSheet() {
   // KML は複数経路だけ＝全件の `summary.kml` と、選んだ行の詳しい `path.kml`（I-263＝1 回線の面で
   // 保存できた形を残す）。中継・条件探索は旧画面にも無い
   if (workspace === "batch") tools.append(button(labels.save_kml, saveSheetKml), button(labels.save_path_kml, saveRowKml));
+  // 外から足した成果物（`webui/addons.py`・13a）＝この面のものだけ右端に。何も足されていなければ何も出ない
+  sheetExports.filter((x) => x.workspaces.includes(workspace))
+    .forEach((x) => tools.append(button(x.label, (ev) => saveSheetExport(x, ev.currentTarget))));
+  labelCells();
   showSheetResults(headline);
+}
+
+// 複数経路の空欄が共通設定を引き継ぐ列（`batch._parse_csv_row` の `_opt_float`＝空なら共通設定）
+const BATCH_INHERIT = ["freq", "gain_tx", "gain_rx"];
+
+// 行の名前＝ID か、空なら行の番号（削除・条件探索のボタンが名乗る）
+const batchRowName = (rows, at) => String(rows[at].id || "").trim() || String(at + 1);
+
+// 行だけが持てる値（`core.batch_csv_schema` の任意列）のうち条件探索のベースへ写さないもの＝計算の値を
+// 替えるのは `freq`・`gain_tx`・`gain_rx`。`feeder_loss_db`・`env_class` は実測の記録で計算を変えない
+// （`core.residuals` が分類に使うだけ）が、写さないことは同じなので一緒に知らせる
+const ROW_OVERRIDES = ["freq", "gain_tx", "gain_rx", "feeder_loss_db", "env_class"];
+
+// 選んだ行を条件探索で調べる（I-270・経営者「端点と高さだけ渡す」）＝行の送信点・受信点・空中線高を
+// 条件探索のベース（入力の集合の `start`・`end`・`h_tx`・`h_rx`）へ写し、面を条件探索へ移す。
+// 行だけの上書きはベースに入れない（ベースは共通設定＝ほかの面の計算を変えない）＝あれば 1 文で知らせる。
+// 空の欄は写さない（ベースの今の値を残す）
+function rowToScenario(at) {
+  const row = sheets.batch[at];
+  const changes = {};
+  spec.base_ends.forEach((c) => {
+    const v = String(row[c.key] || "").trim();
+    if (v) changes[c.key] = v;
+  });
+  const rest = ROW_OVERRIDES.filter((k) => String(row[k] || "").trim())
+    .map((k) => (spec.row_overrides || {})[k] || k);
+  const name = batchRowName(sheets.batch, at);
+  Object.assign(pending, changes);
+  showInputs(Object.assign({}, current, changes));   // 返事を待たずにベース行へ（`placeEnd` と同じ）
+  if (timer) clearTimeout(timer);
+  flush();
+  const sep = labels.list_sep || ", ";
+  const restText = rest.length ? fmt(labels.to_scenario_rest || "", { cols: rest.join(sep) }) : "";
+  wsNote = { ws: "scenario", text: fmt(labels.to_scenario_done || "", { name, rest: restText }).trim() };
+  setWorkspace("scenario");
+  sendWorkspace("scenario");
 }
 
 // 複数経路＝行の追加・削除（選んだ行・無ければ末尾）・CSV の読み込み
@@ -774,36 +1148,108 @@ function renderBatch(tools, body) {
       renderSheet();
       markDirty(0);
     }),
-    button(labels.del_row, () => {
-      rows.splice(selected !== null && selected < rows.length ? selected : rows.length - 1, 1);
+    deleteButton(labels.del_row, () => {
+      if (!rows.length) return null;
+      const at = selected !== null && selected < rows.length ? selected : rows.length - 1;
+      return { at, name: batchRowName(rows, at) };
+    }, (at) => {
+      rows.splice(at, 1);
       selected = null;
       renderSheet();
       markDirty(0);
-    }, !rows.length),
+    }),
+    el("span", { className: "sep" }),
+    // 選んだ行だけ（選んでいなければ押せない＝末尾の行へは落とさない）
+    targetButton(labels.to_scenario, () => (selected !== null && selected < rows.length
+      ? { at: selected, name: batchRowName(rows, selected) } : null), rowToScenario),
     el("span", { className: "sep" }),
     button(labels.import_csv, () => document.getElementById("csv-file").click()),
   );
   const cols = spec.batch;
-  const [table, tbody] = gridTable(withResults(cols.map((c) => c.label)));
+  const [table, tbody] = gridTable(withResults(cols.map((c) => c.label)), true);
   rows.forEach((r, i) => {
     tbody.append(itemRow(i, cols.map((c) => {
+      if (BATCH_INHERIT.includes(c.key)) return td(inheritInput(r, c.key, c.key));
       const cls = c.key === "start" || c.key === "end" ? "coord" : c.key === "note" || c.key === "id" ? "text" : "num";
       return td(cellInput(r, c.key, cls, c.hint));
     })));
   });
-  body.append(table);
+  body.append(el("div", { className: "hint", textContent: labels.hint_inherit || "" }), table);
 }
 
 async function importCsv(file) {
   const note = document.getElementById("sheet-note");
   note.className = "";
   note.textContent = "";
-  const r = await fetch("/api/batch_csv", { method: "POST", headers: HEAD, body: JSON.stringify({ text: await file.text() }) });
+  const r = await post("/api/batch_csv", { text: await file.text() });
   if (!r.ok) {
     const e = await r.json().catch(() => ({}));
     note.textContent = e.message || e.error || String(r.status);   // 見出しの誤りは表の上に出す
   }
 }
+
+// ---- 仕切り（I-260）＝地図と下の段の高さ・表と断面図の幅を変える ------------------------------
+// 値は割合で `style` に書く（窓の大きさが変わっても比が残る）。どちらの側も最低 SPLIT_MIN px は残す。
+// つかんで動かすか、焦点を当てて矢印キーで 1 段 SPLIT_STEP %。地図と断面図は ResizeObserver が描き直す
+const SPLIT_MIN = 140;
+const SPLIT_STEP = 4;
+
+function makeSplit(bar, target, vertical) {
+  // vertical＝上下に動かす（地図と下の段）。全体＝地図＋下の段の高さ／下の段の幅
+  const whole = () => (vertical
+    ? document.getElementById("map").offsetHeight + target.offsetHeight
+    : target.parentElement.clientWidth);
+  const size = () => (vertical ? target.offsetHeight : target.offsetWidth);
+  const set = (px) => {
+    const all = whole();
+    if (all <= 2 * SPLIT_MIN) return;
+    const v = Math.min(Math.max(px, SPLIT_MIN), all - SPLIT_MIN);
+    // 割合の元は箱の親＝下の段の高さは右の列（帯と切り替えの行を含む）・表の幅は下の段
+    const base = vertical ? target.parentElement.clientHeight : target.parentElement.clientWidth;
+    if (vertical) target.style.height = `${(100 * v) / base}%`;
+    else target.style.flexBasis = `${(100 * v) / base}%`;
+    bar.setAttribute("aria-valuenow", String(Math.round((100 * v) / all)));
+  };
+  bar.setAttribute("aria-valuemin", "0");
+  bar.setAttribute("aria-valuemax", "100");
+  bar.setAttribute("aria-controls", target.id);
+  bar.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    bar.setPointerCapture(ev.pointerId);
+    bar.dataset.drag = "1";
+    const from = vertical ? ev.clientY : ev.clientX;
+    const start = size();
+    const move = (e) => set(start + (vertical ? from - e.clientY : (e.clientX - from)));
+    const stop = () => {
+      delete bar.dataset.drag;
+      bar.removeEventListener("pointermove", move);
+      bar.removeEventListener("pointerup", stop);
+      bar.removeEventListener("pointercancel", stop);
+    };
+    bar.addEventListener("pointermove", move);
+    bar.addEventListener("pointerup", stop);
+    bar.addEventListener("pointercancel", stop);
+  });
+  // 下の段は上へ動かすと広がる＝上キーで広げる。表は右へ動かすと広がる＝右キーで広げる
+  const keys = vertical ? { ArrowUp: 1, ArrowDown: -1 } : { ArrowRight: 1, ArrowLeft: -1 };
+  bar.addEventListener("keydown", (ev) => {
+    if (!(ev.key in keys)) return;
+    ev.preventDefault();
+    set(size() + (keys[ev.key] * SPLIT_STEP * whole()) / 100);
+  });
+  bar.setAttribute("aria-valuenow", String(Math.round((100 * size()) / (whole() || 1))));
+}
+
+makeSplit(document.getElementById("split-lower"), document.getElementById("lower"), true);
+makeSplit(document.getElementById("split-sheet"), document.getElementById("sheet"), false);
+
+// 表のキーボード（I-260）＝上下キーで行を移る。先頭の欄（名前・ID）を打ったらその行の読み上げ名を替える
+document.getElementById("sheet-body").addEventListener("keydown", onSheetKey);
+document.getElementById("sheet-body").addEventListener("input", (ev) => {
+  const c = ev.target.closest("td");
+  if (c && c.cellIndex === 0) labelRow(c.parentElement);
+});
 
 document.getElementById("csv-file").addEventListener("change", (ev) => {
   const f = ev.target.files[0];
@@ -842,40 +1288,56 @@ function renderScenario(tools, body) {
     tools.append(
       button(labels.add_cond, () => { sc.compare.push({}); renderSheet(); markDirty(0); },
         sc.compare.length >= spec.limits.compare),
-      button(labels.del_cond, () => {
+      // ベース（件 0）は消さない＝選んだのがベースなら末尾の条件
+      deleteButton(labels.del_cond, () => {
+        if (!sc.compare.length) return null;
         const at = selected !== null && selected >= 1 && selected <= sc.compare.length ? selected - 1 : sc.compare.length - 1;
+        return { at, name: fmt(labels.cond_n || "{n}", { n: at + 1 }) };
+      }, (at) => {
         sc.compare.splice(at, 1);
         selected = null;
         renderSheet();
         markDirty(0);
-      }, !sc.compare.length),
+      }),
     );
     const cols = spec.compare;
-    const [table, tbody] = gridTable(withResults([""].concat(coords.map((c) => c.label), cols.map((c) => c.label))));
+    const [table, tbody] = gridTable(withResults([""].concat(coords.map((c) => c.label),
+      cols.map((c) => withUnit(c.label, axisUnit(c.key))))), true);
     const choice = (c, v) => ((c.options || []).find(([k]) => k === v) || [v, v])[1];
+    // ベースの読むだけの値＝共通設定の今の値（左の列を替えたら追う）
+    const readOnly = (c) => {
+      const cell = td(choice(c, current[c.input] || ""), "num");
+      cell.dataset.inherit = c.input;
+      cell.choice = (v) => choice(c, v);
+      return cell;
+    };
     // ベース＝送信・受信座標と空中線高は打つ欄（条件は空中線高だけ上書きでき、座標は全条件で同じ）
     const base = itemRow(0, [td(labels.base, "name")].concat(coords.map(baseCell), cols.map((c) => (
-      endOf(c.input) ? baseCell(endOf(c.input)) : td(choice(c, current[c.input] || ""), "num")))));
+      endOf(c.input) ? baseCell(endOf(c.input)) : readOnly(c)))));
     base.className = "base";
     tbody.append(base);
     sc.compare.forEach((cond, i) => {
       tbody.append(itemRow(i + 1, [td(fmt(labels.cond_n || "", { n: i + 1 }), "name")].concat(coords.map(() => td()), cols.map((c) => td(
-        c.options ? cellSelect(cond, c.key, c.options, true) : cellInput(cond, c.key, "num", current[c.input] || ""),
+        c.options ? cellSelect(cond, c.key, c.options, true) : inheritInput(cond, c.key, c.input),
       )))));
     });
     body.append(table);
   } else {
     const sw = sc.sweep;
+    const unit = axisUnit(sw.axis);       // 開始・終了は振る軸の単位（I-259）
+    // 軸を替えたら描き直す＝表の見出しと開始・終了の単位を新しい軸に（送るのは `cellSelect` の口）
+    const axisPick = cellSelect(sw, "axis", spec.sweep_axes, false);
+    axisPick.addEventListener("change", renderSheet);
     tools.append(
-      el("label", {}, [labels.axis || "", cellSelect(sw, "axis", spec.sweep_axes, false)]),
-      el("label", {}, [labels.from || "", cellInput(sw, "from", "num")]),
-      el("label", {}, [labels.to || "", cellInput(sw, "to", "num")]),
+      el("label", {}, [labels.axis || "", axisPick]),
+      el("label", {}, [withUnit(labels.from, unit), cellInput(sw, "from", "num")]),
+      el("label", {}, [withUnit(labels.to, unit), cellInput(sw, "to", "num")]),
       el("label", {}, [labels.points || "", cellInput(sw, "points", "num")]),
     );
     tools.querySelectorAll("input").forEach((i) => { i.style.width = "64px"; });
     const axis = (spec.sweep_axes.find(([k]) => k === sw.axis) || ["", ""])[1];
     // 先頭の tbody＝ベース行（端点と空中線高を打つ・件ではない＝結果の列は空）。掃引の行は次の tbody
-    const [table, tbody] = gridTable(withResults([axis]).concat(ends.map((c) => c.label)));
+    const [table, tbody] = gridTable(withResults([withUnit(axis, unit)]).concat(ends.map((c) => c.label)), true);
     const base = el("tr", { className: "base" }, [td(labels.base, "name")].concat(resultHeads().map(() => td()), ends.map(baseCell)));
     tbody.append(base);
     table.append(el("tbody", { id: "sweep-rows" }));
@@ -902,34 +1364,55 @@ function syncHops(mh) {
 function renderMultihop(tools, body) {
   const mh = sheets.multihop;
   const pts = mh.waypoints;
-  let focusPoint = null;
+  const name = (i) => (pts[i] && pts[i].name.trim()) || `P${i + 1}`;
+  const isRelay = (i) => i !== null && i >= 1 && i <= pts.length - 2;
   tools.append(
-    el("label", {}, [labels.route_id || "", cellInput(mh, "path_id", "text")]),
+    // 空なら計算・保存で `P1-P{点の数}` が付く＝薄字で見せる（`sheets.auto_path_id` と同じ字）
+    el("label", {}, [labels.route_id || "", cellInput(mh, "path_id", "text", `P1-P${pts.length}`)]),
     el("label", {}, [labels.note || "", cellInput(mh, "note", "text")]),
     el("span", { className: "sep" }),
     button(labels.add_point, () => { pts.push({ name: "", coord: "", h: "" }); syncHops(mh); renderSheet(); markDirty(0); },
       pts.length >= spec.limits.waypoints),
-    button(labels.del_point, () => {
-      const at = focusPoint !== null ? focusPoint : pts.length - 1;
+    // 消すのは中継点だけ（B-389）＝先頭（送信点）と末尾（受信点）は消さない。点の表で選んだ点（行を押すか
+    // 欄に入る・B-399）が中継点ならそれ、無ければ（または端点なら）末尾の中継点。端点を替えるときは欄を書き換える
+    deleteButton(labels.del_point, () => {
+      if (pts.length < 3) return null;
+      const at = isRelay(focusPoint) ? focusPoint : pts.length - 2;
+      return { at, name: name(at) };
+    }, (at) => {
       pts.splice(at, 1);
       mh.hop_rf.splice(Math.max(0, Math.min(at - 1, mh.hop_rf.length - 1)), 1);
       syncHops(mh);
       selected = null;
+      // 選んでいた点を消したら、同じ位置へ詰めてきた点を選ぶ（受信点なら 1 つ前）＝続けて消せる
+      if (focusPoint === at && !isRelay(at)) focusPoint = isRelay(at - 1) ? at - 1 : null;
+      else if (focusPoint !== null && focusPoint > at) focusPoint -= 1;   // 受信点を選んでいた＝受信点のまま
       renderSheet();
       markDirty(0);
-    }, !pts.length),
+    }),
   );
   const [ptable, pbody] = gridTable(spec.waypoints.map((c) => c.label));
+  ptable.classList.add("points");
+  // 点の行を押すか欄に入ると選ぶ（区間の表の行と同じ印＝`aria-selected`）。区間の表の選びとは別
+  const markPoints = () => [...pbody.children].forEach((tr, k) => tr.setAttribute("aria-selected", String(k === focusPoint)));
   pts.forEach((p, i) => {
     const tr = el("tr", {}, spec.waypoints.map((c) => td(cellInput(p, c.key, c.key === "coord" ? "coord" : c.key === "h" ? "num" : "text"))));
-    tr.addEventListener("focusin", () => { focusPoint = i; });
+    const pick = () => {
+      if (focusPoint === i) return;
+      focusPoint = i;
+      markPoints();
+      refreshDelete();
+    };
+    tr.addEventListener("click", pick);
+    tr.addEventListener("focusin", pick);
+    tr.dataset.fallback = `P${i + 1}`;         // 名前が空の点の読み上げ名（区間の名前と同じ）
     pbody.append(tr);
   });
-  const name = (i) => (pts[i] && pts[i].name.trim()) || `P${i + 1}`;
-  const [htable, hbody] = gridTable(withResults([labels.section].concat(spec.hops.map((c) => c.label))));
+  markPoints();
+  const [htable, hbody] = gridTable(withResults([labels.section].concat(spec.hops.map((c) => c.label))), true);
   mh.hop_rf.forEach((hop, i) => {
     hbody.append(itemRow(i, [td(`${name(i)} → ${name(i + 1)}`, "name")].concat(
-      spec.hops.map((c) => td(cellInput(hop, c.key, "num", current[c.key] || ""))))));
+      spec.hops.map((c) => td(inheritInput(hop, c.key, c.key))))));
   });
   body.append(el("h3", { textContent: labels.waypoints || "" }), ptable,
     el("h3", { textContent: labels.hops || "" }), el("div", { id: "hint", className: "hint", textContent: labels.hint_inherit || "" }), htable);
@@ -953,8 +1436,9 @@ function showSheetResults(h) {
     m.textContent = it && "margin" in it ? dB(it.margin) : "";
     p.textContent = it && "p_rx" in it ? dB(it.p_rx) : "";
     tr.title = (it && it.message) || "";
-    tr.setAttribute("aria-selected", String(i === selected));
   });
+  markRows();
+  pinColumns();                             // 結果の字で列の幅が変わる
   drawSheetLines(fresh && h.done === h.total);
 }
 
@@ -1003,7 +1487,7 @@ function draftPins() {
 
 function makeDraftPin([at, text, write]) {
   const marker = L.marker(at, {
-    draggable: true, keyboard: false,
+    draggable: true, keyboard: false, zIndexOffset: 1000,   // 選んでいない行の小さい T・R より上
     icon: L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11], html: `<div class="pin draft">${text}</div>` }),
   }).addTo(sheetLayer);
   // 動かしている間は欄と線が一緒に動き、離したときに 1 回だけ送る（地形の取得は端点が決まったときだけ）。
@@ -1034,7 +1518,48 @@ function makeDraftPin([at, text, write]) {
   });
 }
 
+// 複数経路の選んでいない行の端の小さい T・R（I-271）＝押すとその行を選ぶ（選んだ行は動かせる大きいピン）
+function addEndMarks(it, i) {
+  [[it.tx, "T", ""], [it.rx, "R", " rx"]].forEach(([at, text, cls]) => {
+    const mark = L.marker(at, {
+      keyboard: false, bubblingMouseEvents: false,
+      icon: L.divIcon({ className: "", iconSize: [16, 16], iconAnchor: [8, 8], html: `<div class="pin mini${cls}">${text}</div>` }),
+    }).addTo(sheetLayer);
+    mark.on("click", () => selectRow(i));
+  });
+}
+
+// 線の中ほどの経路名の札（B-397＝旧画面の I-001 の札）。複数経路だけ＝中継は地点の番号のピン・
+// 条件探索は 1 本で名前が要らない
+function addPathName(line, it, word) {
+  line.bindTooltip(escapeHtml(it.label), { permanent: true, direction: "center", className: "path-label", opacity: 1 });
+  const tip = line.getTooltip().getElement();
+  if (tip) tip.style.borderColor = verdictColor(word);
+}
+
+// 札が重なったら後のものを隠す（選んだ行の札が先・ほかは表の順）＝線が多くても地図が字で埋まらない。
+// 寄せると広がって出てくる（`zoomend` で数え直す）
+function declutterNames() {
+  if (!sheetLayer) return;
+  const tips = [];
+  sheetLayer.eachLayer((layer) => {
+    const tip = layer.getTooltip && layer.getTooltip();
+    const elm = tip && tip.getElement();
+    if (elm) tips.push([layer.item === selected ? -1 : layer.item, elm]);
+  });
+  tips.sort((a, b) => a[0] - b[0]);
+  const kept = [];
+  tips.forEach(([, elm]) => {
+    elm.classList.remove("hidden");
+    const r = elm.getBoundingClientRect();
+    const hit = kept.some((k) => r.left < k.right && k.left < r.right && r.top < k.bottom && k.top < r.bottom);
+    if (hit) elm.classList.add("hidden");
+    else kept.push(r);
+  });
+}
+
 // 地図＝各件の送信→受信を語の色で・選んだ件を太く。全件そろって座標の組が変われば全体へ合わせる
+// 複数経路は各線に経路名の札（B-397）と、選んでいない行の端に小さい T・R（I-271）
 // ピンを動かしている間は描き直さない（つかんでいるピンを消さない）
 function drawSheetLines(complete) {
   if (!sheetLayer || dragging) return;
@@ -1055,6 +1580,10 @@ function drawSheetLines(complete) {
     }).addTo(sheetLayer);
     line.item = i;                         // ピンを動かすとき、どの件の線かを見分ける
     line.on("click", () => selectRow(i));
+    if (workspace === "batch") {
+      if (it.label) addPathName(line, it, word);
+      if (i !== selected) addEndMarks(it, i);
+    }
     if (i === selected) {
       line.on("mousemove", onPathHover);
       line.on("mouseout", () => setHover(null));
@@ -1066,6 +1595,7 @@ function drawSheetLines(complete) {
     fittedSig = sig;
     if (shouldFit(L.latLngBounds(bounds))) map.fitBounds(L.latLngBounds(bounds), { padding: [40, 40], maxZoom: 15 });
   }
+  declutterNames();
 }
 
 function selectRow(i) {
@@ -1073,13 +1603,12 @@ function selectRow(i) {
   profile = null;
   profileFor = null;
   hoverFrac = null;
-  document.querySelectorAll("#sheet-body tr[data-item]").forEach((tr) => {
-    tr.setAttribute("aria-selected", String(Number(tr.dataset.item) === i));
-  });
+  markRows();
   drawSheetLines();
   showProfile(headline);
   showRowReadouts();
   showBandExtras();
+  refreshDelete();
 }
 
 // 選んだ行の断面図＝その件が今の版で済んでいれば 1 回だけ取る（版が変われば取り直す）
@@ -1089,8 +1618,19 @@ async function fetchRowProfile(h) {
   const key = `${h.version}:${selected}`;
   if (profileFor === key) return;
   profileFor = key;
-  const r = await fetch(`/api/profile?v=${h.version}&item=${selected}`, { headers: HEAD });
+  let r;
+  try {
+    r = await fetch(`/api/profile?v=${h.version}&item=${selected}`, { headers: HEAD });
+  } catch (e) {
+    r = { ok: false, status: 0 };
+  }
   if (profileFor !== key) return;                         // 待つ間に選び直した
+  if (r.status === 0 || r.status >= 500) {
+    // 届かない＝取れなかった印を消して 2 秒後に取り直す（同じ版のまま取り直さないことが無いように・B-388）
+    profileFor = null;
+    setTimeout(() => { if (headline === h) fetchRowProfile(h); }, RETRY_MS);
+    return;
+  }
   profile = r.ok ? (await r.json()).profile : null;
   document.getElementById("profile").dataset.stale = headline.version === h.version ? "" : "1";
   drawProfile();
@@ -1123,11 +1663,16 @@ async function setFavicon() {
 }
 setFavicon();
 
-async function flush() {
+function flush() { return track(sendPending()); }
+
+async function sendPending() {
   timer = null;
   const changes = Object.assign({}, pending);
   Object.keys(pending).forEach((k) => delete pending[k]);
-  await fetch("/api/inputs", { method: "POST", headers: HEAD, body: JSON.stringify({ changes }) });
+  if (await sendInputs({ changes }) !== "down") return;
+  // 届かなければ送りかけへ戻す（待つ間に打ち直した値は上書きしない）・2 秒後に送り直す（B-388）
+  Object.keys(changes).forEach((k) => { if (!(k in pending)) pending[k] = changes[k]; });
+  if (!timer) timer = setTimeout(flush, RETRY_MS);
 }
 
 function onEdit(ev) {
@@ -1150,10 +1695,18 @@ function projNote(text, isErr) {
 
 const PROJ_TYPES = () => [{ description: labels.proj_filetype, accept: { "application/json": [".rsproj"] } }];
 
-// 打ちかけ（300ms 待ち）を先に送る＝保存する中身を画面に見えている値にそろえる
+// 打ちかけ（300ms 待ち）を先に送り、送っている最中の送りも届くまで待つ＝保存する中身を画面に
+// 見えている値にそろえる（B-410）。届かなかった（送り直しを待っている）ものが残れば知らせの欄に
+// 赤で 1 文を出して false＝呼び手は保存へ進まない
 async function flushAll() {
-  if (timer) { clearTimeout(timer); await flush(); }
-  if (sheetTimer) { clearTimeout(sheetTimer); await flushSheet(); }
+  if (timer) { clearTimeout(timer); flush(); }
+  if (sheetTimer) { clearTimeout(sheetTimer); flushSheet(); }
+  while (sending.size) await Promise.allSettled([...sending]);
+  if (timer || sheetTimer || dirty.size || Object.keys(pending).length || wsPending) {
+    projNote(labels.save_unsent || "", true);
+    return false;
+  }
+  return true;
 }
 
 // 選んだ場所へ 1 つ書く（Edge の `showSaveFilePicker`・無ければダウンロード）。書いた名前を返す。
@@ -1180,17 +1733,64 @@ async function saveTextFile(data, name, types, mime, onError) {
   }
 }
 
+// 作るのに時間がかかるもの（サーバーが図を焼く）＝**先に**保存先を選ばせてから作って書く。
+// `showSaveFilePicker` は押してから数秒しか窓を出せない＝作るのを待ってから出すと
+// 「Must be handling a user gesture」で断られる（13a・経営者の Edge で帳票が保存できなかった）。
+// `produce()` は中身（文字列か Blob）を返す。失敗なら知らせの欄に自分で出して null を返す。
+// 選んだのに作れなかったときは、選んだ時点でできた空のファイルを消す（中身のあるファイルは触らない）
+async function pickThenSave(name, types, mime, produce) {
+  if (!window.showSaveFilePicker) {
+    const data = await produce();
+    return data === null ? null : saveTextFile(data, name, types, mime);
+  }
+  let h;
+  try {
+    h = await window.showSaveFilePicker({ suggestedName: name, types });
+  } catch (e) {
+    if (e && e.name === "AbortError") return null;     // 選ぶ画面を閉じた＝何もしない
+    projNote(e && e.message ? e.message : String(e), true);
+    return null;
+  }
+  const data = await produce();
+  try {
+    if (data === null) {
+      if ((await h.getFile()).size === 0 && h.remove) await h.remove();
+      return null;
+    }
+    const w = await h.createWritable();
+    await w.write(data);
+    await w.close();
+    return h.name;
+  } catch (e) {
+    if (data !== null) projNote(e && e.message ? e.message : String(e), true);
+    return null;
+  }
+}
+
 async function saveProject() {
   projNote("");
-  await flushAll();
-  const r = await fetch("/api/project/save", { method: "POST", headers: HEAD, body: "{}" });
-  if (!r.ok) { projNote(String(r.status), true); return; }
+  if (!(await flushAll())) return;
+  const r = await post("/api/project/save");
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    projNote(e.message || e.error || String(r.status), true);
+    return;
+  }
   const d = await r.json();
-  const name = await saveTextFile(d.text, d.name, PROJ_TYPES(), "application/json");
-  if (name === null) return;
-  // 保存した旨（ファイル名）と、保存しなかった節の警告を 1 行に
-  const warn = (d.warnings || []).join(" ");
-  projNote([labels.proj_saved.replace("{path}", name).replace(/\s*\n\s*/g, " "), warn].filter(Boolean).join(" "), !!warn);
+  const warnings = d.warnings || [];
+  const write = async () => {
+    const name = await saveTextFile(d.text, d.name, PROJ_TYPES(), "application/json");
+    if (name === null) return;
+    // 保存した旨（ファイル名）と、保存しなかったものの警告を 1 行に（全文は欄の title にも）
+    const warn = warnings.join(" ");
+    projNote([labels.proj_saved.replace("{path}", name).replace(/\s*\n\s*/g, " "), warn].filter(Boolean).join(" "), !!warn);
+  };
+  if (!warnings.length) { await write(); return; }
+  // 保存されないものがあれば、ファイルを選ぶ前に枠で全文を見せて選ばせる（B-390）
+  showTask(labels.save_project, [
+    el("div", { textContent: d.confirm }),
+    ...warnings.map((w) => el("div", { className: "warn", textContent: w })),
+  ], [button(d.cancel, () => task.dlg.close()), button(d.go, () => { task.dlg.close(); write(); })]);
 }
 
 // 作業面の結果の CSV（出力契約の `summary.csv`／`scenario.csv`／`hops.csv`）＝中身はサーバーが作る。
@@ -1202,8 +1802,8 @@ const KML_TYPES = [{ description: "KML", accept: { "application/vnd.google-earth
 // 作業面の成果物を 1 つ保存する（CSV・KML 共通）＝中身はサーバーが作る
 async function saveSheetFile(url, types, mime, body) {
   projNote("");
-  await flushAll();
-  const r = await fetch(url, { method: "POST", headers: HEAD, body: JSON.stringify(body || {}) });
+  if (!(await flushAll())) return;
+  const r = await post(url, body);
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { projNote(d.message || d.error || String(r.status), true); return; }
   const name = await saveTextFile(d.text, d.name, types, mime);
@@ -1220,19 +1820,47 @@ function saveRowKml() {
   return saveSheetFile("/api/sheet/kml", KML_TYPES, "application/vnd.google-earth.kml+xml", { item: selected });
 }
 
+// 外から足した成果物（`webui/addons.py`・13a）を 1 つ保存する。作るのに時間がかかる（図を焼く）
+// ＝先に保存先を選ばせ（`pickThenSave`）、作っている間はボタンを止めて知らせの欄に 1 文（二度押しで 2 本作らない）
+async function saveSheetExport(x, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    projNote("");
+    const types = [{ description: x.description, accept: { [x.mime]: [x.suffix] } }];
+    const name = await pickThenSave((x.filenames || {})[workspace] || x.key + x.suffix, types, x.mime, async () => {
+      if (!(await flushAll())) return null;
+      projNote(labels.export_busy || "");
+      const r = await post("/api/sheet/export", { key: x.key });
+      const d = await r.json().catch(() => ({}));
+      projNote("");
+      if (!r.ok) { projNote(d.message || d.error || String(r.status), true); return null; }
+      return d.text;
+    });
+    if (name !== null) projNote(labels.file_saved.replace("{path}", name));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 // ---- 画面の画像（10d）＝地図と断面図を別々に（2026-11-08 経営者） --------------------
 const PNG_TYPES = [{ description: "PNG", accept: { "image/png": [".png"] } }];
 const ZIP_TYPES = [{ description: "ZIP", accept: { "application/zip": [".zip"] } }];
 
 // 地図＝帳票と同じ絵をサーバーが焼く（Leaflet の絵はタイルの canvas が無く PNG にできない）
+// ＝タイルを取りに行くので時間がかかり得る＝先に保存先を選ばせる（`pickThenSave`）
 async function saveMapPng() {
   projNote("");
-  await flushAll();
-  const r = await fetch("/api/image/map", { method: "POST", headers: HEAD, body: "{}" });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) { projNote(d.message || d.error || String(r.status), true); return; }
-  const bytes = Uint8Array.from(atob(d.png), (c) => c.charCodeAt(0));
-  const name = await saveTextFile(new Blob([bytes], { type: "image/png" }), d.name, PNG_TYPES, "image/png");
+  // 選んだ件はいまの値を取っておく＝保存先を選んでいる間に選び直しても、押したときの 1 本を描く
+  const item = selected;
+  const name = await pickThenSave("map.png", PNG_TYPES, "image/png", async () => {
+    if (!(await flushAll())) return null;
+    // 選んだ件を渡す＝条件探索の 1 本を画面と同じ語で描く（B-391）
+    const r = await post("/api/image/map", item !== null ? { item } : {});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { projNote(d.message || d.error || String(r.status), true); return null; }
+    const bytes = Uint8Array.from(atob(d.png), (c) => c.charCodeAt(0));
+    return new Blob([bytes], { type: "image/png" });
+  });
   if (name !== null) projNote(labels.file_saved.replace("{path}", name));
 }
 
@@ -1245,7 +1873,9 @@ function profileCaption() {
   const it = selected === null || !fresh ? null : sheetItems[selected];
   if (!it) return null;
   const m = "margin" in it ? `  ${labels.margin || ""} ${dB(it.margin)} dB` : "";
-  return [`${it.label}  ${it.word}${m}`, it.word];
+  // 計算方式を名乗る（B-394＝画像だけを渡されても v1 の OK と v2 の OK を見分けられる）
+  const p = calcProfile ? `  ${fmt(labels.calc_profile || "", { id: calcProfile })}` : "";
+  return [`${it.label}  ${it.word}${m}${p}`, it.word];
 }
 
 // 断面図＝画面の canvas に、上の 1 行（語と余裕度＋凡例）を足して PNG に（ホバーの線は描かない）
@@ -1277,6 +1907,7 @@ async function saveProfilePng() {
   let x = out.width / dpr - PAD.r;
   [["legend_fresnel", "--pf-fresnel"], ["legend_los", "--pf-los"],
     ["legend_vegetation", "--pf-vegetation"], ["legend_terrain", "--pf-terrain"]].forEach(([k, c]) => {
+    if (k === "legend_vegetation" && !profile.veg_h) return;
     const t = labels[k] || "";
     x -= g.measureText(t).width;
     g.fillStyle = getComputedStyle(document.body).color;
@@ -1284,6 +1915,11 @@ async function saveProfilePng() {
     x -= 16;
     g.fillStyle = cssColor(c);
     g.fillRect(x, 8, 11, 11);
+    if (k === "legend_fresnel") {
+      g.strokeStyle = cssColor("--pf-fresnel-edge");
+      g.lineWidth = 1;
+      g.strokeRect(x + 0.5, 8.5, 10, 10);
+    }
     x -= 14;
   });
   const blob = await new Promise((done) => out.toBlob(done, "image/png"));
@@ -1299,7 +1935,7 @@ async function openProjectText(text) {
   Object.keys(pending).forEach((k) => delete pending[k]);
   if (sheetTimer) { clearTimeout(sheetTimer); sheetTimer = null; }
   dirty.clear();
-  const r = await fetch("/api/project/open", { method: "POST", headers: HEAD, body: JSON.stringify({ text }) });
+  const r = await post("/api/project/open", { text });
   if (!r.ok) {
     const e = await r.json().catch(() => ({}));
     projNote(e.message || e.error || String(r.status), true);
@@ -1326,16 +1962,6 @@ document.getElementById("proj-file").addEventListener("change", async (ev) => {
   ev.target.value = "";
   if (f) await openProjectText(await f.text());
 });
-
-function buildProjTools() {
-  // 結果の CSV・KML は表の道具が持つ（選んだ行の `path.kml` も＝I-263）
-  document.getElementById("proj-tools").replaceChildren(
-    button(labels.open_project, openProject),
-    button(labels.save_project, saveProject),
-    button(labels.save_map_png, saveMapPng),
-    button(labels.save_profile_png, saveProfilePng),
-  );
-}
 
 // ---- テーマ・「設定」の枠・起動時の知らせ（I-257・I-256） ---------------------
 // テーマ＝`<html data-theme>` を明暗のどちらかに決める（暗色の値は CSS の 1 か所だけ）。
@@ -1405,26 +2031,234 @@ function buildBaseSwitch(st, name, send) {
   baseSwitch.addTo(map);
 }
 
+// ---- 「地図のキャッシュ」の枠（I-267） ------------------------------------------------
+// 2026-12-06 経営者の選択「いま見えている範囲で（推奨）」＝範囲は地図にいま見えている範囲。
+// 枠はモードレス（地図の左下の部品）＝開いたまま地図を動かして範囲を決める。取得済みの範囲の
+// 重ねは `moveend` で聞き直す（世代で古い答えを捨てる＝B-270）。閉じたら重ねも消す。
+// 取得は裏で 1 本＝枠を閉じても続き、開き直すと進み具合（終わっていれば結果の 1 文）が出る。
+let cachePanel = null;                     // 開いている枠の外箱
+let cacheOpening = false;
+
+async function cachePost(url, body) {
+  const r = await post(url, body);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.message || d.error || String(r.status));
+  return d;
+}
+
+async function openMapCache(title) {
+  if (cachePanel) { cachePanel.focus(); return; }
+  if (!map || cacheOpening) return;
+  cacheOpening = true;
+  let f;
+  try {
+    f = await cachePost("/api/cache/form");
+  } catch (e) {
+    showTask(title);
+    task.err.textContent = String((e && e.message) || e);
+    return;
+  } finally {
+    cacheOpening = false;
+  }
+  const text = (e) => String((e && e.message) || e);
+  const err = el("div", { className: "err", role: "alert" });
+  const note = el("div", { className: "note", role: "status" });
+  const visible = el("div", { className: "hint" });
+  const layer = L.layerGroup().addTo(map);
+  const pick = f.sources.length
+    ? el("select", {}, f.sources.map((s) => el("option", { value: s.id, textContent: s.label })))
+    : null;
+  if (pick && f.sources.some((s) => s.id === current.dem_source)) pick.value = current.dem_source;
+  const source = () => (pick ? pick.value : null);
+  const showOverlay = el("input", { type: "checkbox", checked: true });
+  const legend = el("div", { className: "legend" }, f.legend.map((g) => el("span", {}, [
+    el("i", { style: `background:${g.color}` }), el("span", { textContent: g.label })])));
+  const area = () => {
+    const b = map.getBounds();
+    return { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() };
+  };
+  let gen = 0;
+  const refresh = async () => {
+    const g = ++gen;
+    legend.hidden = !showOverlay.checked || (source() || f.legend_source) !== f.legend_source;
+    try {
+      const d = await cachePost("/api/cache/overlay", { bounds: area(), zoom: map.getZoom(), source: source() });
+      if (g !== gen) return;                       // 地図がまた動いた・閉じた
+      visible.textContent = d.text;
+      layer.clearLayers();
+      if (!showOverlay.checked) return;
+      d.cells.forEach((c) => L.rectangle(c.bounds, { stroke: false, fillColor: c.color, fillOpacity: 0.35,
+        interactive: false }).addTo(layer));
+      d.outline.forEach((loop) => L.polygon(loop, { color: f.outline_color, weight: 2, fill: false,
+        interactive: false }).addTo(layer));
+    } catch (e) {
+      if (g === gen) err.textContent = text(e);
+    }
+  };
+  const confirmBox = el("div", { className: "confirm", hidden: true });
+  const clear = () => {
+    err.textContent = "";
+    note.textContent = "";
+    confirmBox.hidden = true;
+    confirmBox.replaceChildren();
+  };
+  const bFetch = button(f.fetch, () => ask("fetch"));
+  const bRefetch = button(f.refetch, () => ask("refetch"));
+  const bDelete = button(f.delete, () => ask("delete"));
+  const bStop = button(f.cancel_job, () => cachePost("/api/cache/cancel").catch((e) => { err.textContent = text(e); }));
+  bStop.hidden = true;
+  const setBusy = (busy) => {
+    [bFetch, bRefetch, bDelete].forEach((b) => { b.disabled = busy; });
+    if (pick) pick.disabled = busy;
+    bStop.hidden = !busy;
+  };
+  let timer = null;
+  const watch = async () => {
+    timer = null;
+    let d;
+    try {
+      d = await cachePost("/api/cache/progress");
+    } catch (e) {
+      err.textContent = text(e);
+      setBusy(false);
+      return;
+    }
+    if (!cachePanel) return;
+    setBusy(d.running);
+    if (d.running) {
+      note.textContent = d.text;
+      timer = setTimeout(watch, 500);
+      return;
+    }
+    if (d.message || d.error) {                    // 終わった 1 文（1 度だけ来る）
+      note.textContent = d.message || "";
+      err.textContent = d.error || "";
+      refresh();
+      // 裏にいれば窓の題と通知で知らせる（I-236）。枠を閉じている間に終わった分は開いたときに出る＝前にいる
+      tellDone(!d.error, d.error ? labels.notify_cache_failed : labels.notify_cache_done, d.error || d.message);
+    }
+  };
+  // 確かめた時の範囲で進める（OK を押す前に地図が動いても、確かめた範囲の数のとおりに）
+  const run = async (action, body) => {
+    clear();
+    try {
+      if (action === "delete") {
+        note.textContent = (await cachePost("/api/cache/delete_area", body)).message;
+        refresh();
+        return;
+      }
+      await cachePost("/api/cache/start", body);
+    } catch (e) {
+      err.textContent = text(e);
+      return;
+    }
+    longTask.seen = true;                          // 取得は長い処理＝OK を押した手で通知の許可を聞く（I-236）
+    askNotify(false);
+    setBusy(true);
+    watch();
+  };
+  const ask = async (action) => {
+    clear();
+    const body = { action, bounds: area(), source: source() };
+    let d;
+    try {
+      d = await cachePost("/api/cache/ask", body);
+    } catch (e) {
+      err.textContent = text(e);
+      return;
+    }
+    if (d.message) {
+      note.textContent = d.message;
+      return;
+    }
+    confirmBox.replaceChildren(el("div", { className: "msg", textContent: d.confirm }),
+      el("div", { className: "actions" }, [button(f.cancel, clear), button(f.ok, () => run(action, body))]));
+    confirmBox.hidden = false;
+  };
+  const close = () => {
+    gen += 1;
+    if (timer) clearTimeout(timer);
+    map.off("moveend", refresh);
+    layer.remove();
+    ctl.remove();
+    cachePanel = null;
+  };
+  const head = el("h3", { textContent: f.title });
+  const box = el("div", { className: "leaflet-bar cache-panel", tabIndex: -1 }, [
+    head,
+    el("div", { className: "hint", textContent: f.hint }),
+    ...(pick ? [el("label", {}, [el("span", { textContent: f.source_label }), pick])] : []),
+    el("label", { className: "check" }, [showOverlay, el("span", { textContent: f.overlay })]),
+    legend,
+    visible,
+    el("div", { className: "buttons" }, [bFetch, bRefetch, bDelete, bStop]),
+    confirmBox,
+    err,
+    note,
+    el("div", { className: "actions" }, [button(f.close, close)]),
+  ]);
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", f.title);
+  box.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") { ev.stopPropagation(); close(); }
+  });
+  L.DomEvent.disableClickPropagation(box);
+  L.DomEvent.disableScrollPropagation(box);
+  const ctl = L.control({ position: "bottomleft" });
+  ctl.onAdd = () => box;
+  ctl.addTo(map);
+  cachePanel = box;
+  if (pick) pick.addEventListener("change", () => { clear(); refresh(); });
+  showOverlay.addEventListener("change", refresh);
+  map.on("moveend", refresh);
+  refresh();
+  watch();                                         // 閉じている間に走っていた・終わっていた取得
+  box.focus();
+}
+
+// ---- 「設定…」の枠・メニューの項目の枠（I-257・I-268） ------------------------------
+// ☰ の項目のうち、確かめてから進むもの（キャッシュの削除・診断）と結果の 1 文（読込・更新の確認・
+// バージョン情報）は `#task` の枠に出す＝見出しは押した項目の字。「設定…」の枠は通信と訳のひな形だけ。
+const task = {
+  dlg: document.getElementById("task"),
+  err: el("div", { className: "err", role: "alert" }),
+  note: el("div", { className: "note", role: "status" }),
+  close: "OK",
+};
+
+// 枠を開く（開いていれば中身だけ替える）。`actions` を渡さなければ「OK」で閉じるだけ
+function showTask(title, children, actions) {
+  task.err.textContent = "";
+  task.note.textContent = "";
+  task.dlg.replaceChildren(
+    el("h2", { textContent: String(title).replace(/\s*(\.\.\.|…)$/, "") }),   // 項目の「…」は見出しに持ち込まない
+    el("div", { className: "body" }, children || []),
+    task.err,
+    task.note,
+    el("div", { className: "actions" }, actions || [button(task.close, () => task.dlg.close())]),
+  );
+  if (!task.dlg.open) task.dlg.showModal();
+}
+
 function buildSettings(st) {
   applyTheme(st.values.theme);
   coordFormat = st.values.coord_format || "dd";
   const L = st.labels;
-  const open = document.getElementById("settings-btn");
-  open.title = L.title;
-  open.setAttribute("aria-label", L.title);
+  task.close = L.close;
   const dlg = document.getElementById("settings");
   const err = el("div", { className: "err", role: "alert" });
-  // 1 つ替えるたびに保存＝通れば true。失敗の字は `fail` へ（無ければ枠の下）
+  // 1 つ替えるたびに保存＝通れば true。失敗の字は `fail` へ（無ければ「設定…」の枠の下）
   const send = async (key, value, fail) => {
     err.textContent = "";
     try {
-      const r = await fetch("/api/settings", { method: "POST", headers: HEAD, body: JSON.stringify({ key, value }) });
+      const r = await post("/api/settings", { key, value });
       const body = await r.json();
       if (!r.ok) throw new Error(body.error || String(r.status));
       if (body.reload) {
         location.reload();
         return true;
       }
+      st.values = body.settings.values;              // メニューの ✓ を今の値に
       applyTheme(body.settings.values.theme);
       if (body.basemap) setBasemap(body.basemap);
       if (key === "coord_format") {
@@ -1439,17 +2273,12 @@ function buildSettings(st) {
       return false;
     }
   };
+  appSettings = st;                                // 終わりの知らせが読む・断ったら切を送る（I-236）
+  sendSetting = (key, value) => send(key, value, () => {});
   buildBaseSwitch(st, L.basemap_layer, send);
-  // 「表示」「通信」は 2 列の格子＝左に語・右に欄（`label.field` は格子へ子を出すだけ）。
-  // 語の無い行（ひな形のボタン・注記・チェック）は右の列にそろえる
+  // 「通信」は 2 列の格子＝左に語・右に欄（`label.field` は格子へ子を出すだけ）。
+  // 語の無い行（注記・チェック）は右の列にそろえる
   const field = (text, control) => el("label", { className: "field" }, [el("span", { textContent: text }), control]);
-  const choice = (key) => {
-    const s = el("select");
-    st.choices[key].forEach(([v, t]) => s.append(el("option", { value: v, textContent: t })));
-    s.value = st.values[key];
-    s.addEventListener("change", () => send(key, s.value));
-    return field(L[key], s);
-  };
   const check = (key) => {
     const c = el("input", { type: "checkbox", checked: !!st.values[key] });
     c.addEventListener("change", () => send(key, c.checked));
@@ -1457,40 +2286,40 @@ function buildSettings(st) {
   };
   const proxy = el("input", { type: "text", value: st.values.proxy_url || "", spellcheck: false, autocomplete: "off" });
   proxy.addEventListener("change", () => send("proxy_url", proxy.value));
-  // 「ファイル」の口（I-257 の C）＝結果の 1 文は `note`・失敗は `err`（どちらも枠の下）
   const note = el("div", { className: "note", role: "status" });
-  const call = async (url, body) => {
-    err.textContent = "";
-    note.textContent = "";
+  // メニューの項目の口＝結果の 1 文と失敗は `#task` の枠に（見出しは押した項目の字）
+  const call = async (title, url, body) => {
     try {
-      const r = await fetch(url, { method: "POST", headers: HEAD, body: JSON.stringify(body || {}) });
+      const r = await post(url, body);
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.message || d.error || String(r.status));
       return d;
     } catch (e) {
-      err.textContent = String((e && e.message) || e);
+      showTask(title);
+      task.err.textContent = String((e && e.message) || e);
       return null;
     }
   };
-  const say = (d) => { if (d && d.message) note.textContent = d.message; };
-  const loadFile = async (url) => {
+  const say = (title, d) => {
+    if (!d || !d.message) return;
+    showTask(title);
+    task.note.textContent = d.message;
+  };
+  const loadFile = async (title, url) => {
     const text = await pickJsonText();
     if (text === null) return;
-    const d = await call(url, { text });
+    const d = await call(title, url, { text });
     if (!d) return;
     if (d.reload) { location.reload(); return; }
-    if (d.settings) {                              // アプリ設定＝枠を今の値で組み直す
+    if (d.settings) {                              // アプリ設定＝枠とメニューを今の値で組み直す
       buildSettings(d.settings);
       setBasemap(d.basemap);
       reformatCoords();
-      document.getElementById("settings").querySelector(".note").textContent = d.message;
-      return;
     }
-    say(d);
+    say(title, d);
   };
-  const confirmBox = el("div", { className: "confirm", hidden: true });
-  const askDelete = async () => {
-    const d = await call("/api/cache/breakdown");
+  const askDelete = async (title) => {
+    const d = await call(title, "/api/cache/breakdown");
     if (!d) return;
     const picks = d.sources.map((s) => {
       const c = el("input", { type: "checkbox", checked: true });
@@ -1499,26 +2328,21 @@ function buildSettings(st) {
     });
     const base = d.basemap === null ? null : el("input", { type: "checkbox", checked: true });
     const done = async () => {
-      confirmBox.hidden = true;
       const ids = d.sources.length ? picks.map((p) => p.querySelector("input"))
         .filter((c) => c.checked).map((c) => c.dataset.id) : null;
-      say(await call("/api/cache/delete", { sources: ids, basemap: base ? base.checked : true }));
+      const r = await call(title, "/api/cache/delete", { sources: ids, basemap: base ? base.checked : true });
+      if (r) say(title, r);
     };
-    confirmBox.replaceChildren(
+    showTask(title, [
       el("div", { textContent: d.confirm }),
       ...picks,
       ...(base ? [el("label", { className: "check" }, [base, el("span", { textContent: d.basemap })])] : []),
-      el("div", { className: "actions" }, [
-        button(d.cancel, () => { confirmBox.hidden = true; }), button(d.ok, done)]),
-    );
-    confirmBox.hidden = false;
+    ], [button(d.cancel, () => task.dlg.close()), button(d.ok, done)]);
   };
-  // 「ヘルプ」の口（I-257 の D）＝診断は保存の前に何が入るかを見せて選ばせる
+  // 診断は保存の前に何が入るかを見せて選ばせる（I-257 の D）
   // （環境事実は既定でチェック・結果は既定でチェックなし＝案件の座標が入る）
-  const diagBox = el("div", { className: "confirm diag", hidden: true });
-  const askDiagnostics = async () => {
-    confirmBox.hidden = true;
-    const d = await call("/api/help/diagnostics");
+  const askDiagnostics = async (title) => {
+    const d = await call(title, "/api/help/diagnostics");
     if (!d) return;
     const pick = (value, text, on) => {
       const c = el("input", { type: "checkbox", checked: on });
@@ -1530,68 +2354,266 @@ function buildSettings(st) {
     const chosen = (picks) => picks.map((p) => p.querySelector("input"))
       .filter((c) => c.checked).map((c) => c.dataset.id);
     const save = async () => {
-      const z = await call("/api/help/diagnostics/zip", { facts: chosen(facts), results: chosen(results) });
+      const z = await call(title, "/api/help/diagnostics/zip", { facts: chosen(facts), results: chosen(results) });
       if (!z) return;
       const bytes = Uint8Array.from(atob(z.zip), (c) => c.charCodeAt(0));
       const name = await saveTextFile(new Blob([bytes], { type: "application/zip" }), d.name, ZIP_TYPES,
-        "application/zip", (text) => { err.textContent = text; });
+        "application/zip", (text) => { task.err.textContent = text; });
       if (name === null) return;
-      diagBox.hidden = true;
-      note.textContent = d.saved.replace("{path}", name);
+      showTask(title);
+      task.note.textContent = d.saved.replace("{path}", name);
     };
-    diagBox.replaceChildren(
+    showTask(title, [
       el("div", { textContent: d.intro }),
       el("h4", { textContent: d.facts_group }),
       ...facts,
       el("h4", { textContent: d.results_group }),
       el("div", { className: "hint", textContent: d.results_hint }),
       results.length ? el("div", { className: "list" }, results) : el("div", { className: "hint", textContent: d.no_results }),
-      el("div", { className: "actions" }, [
-        button(d.cancel, () => { diagBox.hidden = true; }), button(d.save, save)]),
-    );
-    diagBox.hidden = false;
+    ], [button(d.cancel, () => task.dlg.close()), button(d.save, save)]);
+    task.dlg.querySelector(".body").classList.add("diag");
   };
-  const checkUpdates = async (b) => {
-    b.disabled = true;                              // 待つ間は二度押しさせない
-    try { say(await call("/api/help/check_updates")); } finally { b.disabled = false; }
+  // 更新の確認は待つ＝枠を先に開いて「…」を出し、二度押しさせない
+  let checking = false;
+  const checkUpdates = async () => {
+    if (checking) return;
+    checking = true;
+    showTask(L.check_updates);
+    task.note.textContent = "…";
+    try { say(L.check_updates, await call(L.check_updates, "/api/help/check_updates")); } finally { checking = false; }
   };
-  const updatesBtn = button(L.check_updates, () => checkUpdates(updatesBtn));
+  const about = () => {
+    showTask(L.about);
+    task.note.textContent = L.about_text;
+  };
+  // 「設定…」の枠＝通信と、言語の訳のひな形
+  const template = button(L.lang_template, async () => {
+    err.textContent = "";
+    note.textContent = "";
+    try {
+      const r = await post("/api/lang_template");
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.message || d.error || String(r.status));
+      note.textContent = d.message || "";
+    } catch (e) {
+      err.textContent = String((e && e.message) || e);
+    }
+  });
   dlg.replaceChildren(
     el("h2", { textContent: L.title }),
     el("div", { className: "set-grid" }, [
-      el("h3", { textContent: L.display }),
-      choice("lang"),
-      el("div", { className: "under" }, [
-        button(L.lang_template, async () => say(await call("/api/lang_template")))]),
-      choice("theme"),
-      choice("coord_format"),
       el("h3", { textContent: L.network }),
       field(L.proxy_url, proxy),
       el("div", { className: "hint under", textContent: L.proxy_hint }),
       check("update_check_auto"),
       check("update_check_prerelease"),
+      el("h3", { textContent: L.lang }),
+      el("div", { className: "under" }, [template]),
     ]),
-    // 「ファイル」「ヘルプ」のボタンは同じ幅の 2 列に並べる
-    el("h3", { textContent: L.file }),
-    el("div", { className: "buttons" }, [
-      button(L.load_sim, () => loadFile("/api/settings/load_sim")),
-      button(L.load_app, () => loadFile("/api/settings/load_app")),
-      button(L.delete_cache, () => { diagBox.hidden = true; askDelete(); }),
-    ]),
-    confirmBox,
-    el("h3", { textContent: L.help }),
-    el("div", { className: "buttons" }, [
-      button(L.open_docs, () => call("/api/help/docs")),
-      button(L.diagnostics, askDiagnostics),
-      updatesBtn,
-      button(L.about, () => { err.textContent = ""; note.textContent = L.about_text; }),
-    ]),
-    diagBox,
     err,
     note,
     el("div", { className: "actions" }, [button(L.close, () => dlg.close())]),
   );
+  const openSettings = () => {
+    err.textContent = "";
+    note.textContent = "";
+    dlg.showModal();
+  };
+  // メニューの「表示」＝選ぶ項目（✓ は今の値）。失敗の字は `#task` の枠に
+  const radios = (key) => st.choices[key].map(([v, t]) => ({
+    text: t,
+    checked: st.values[key] === v,
+    run: () => send(key, v, (text) => { showTask(L[key]); task.err.textContent = text; }),
+  }));
+  buildMenu(L.menu, () => [
+    { text: L.file, sub: [
+      { text: labels.open_project, run: openProject, keys: "Ctrl+O" },
+      { text: labels.save_project, run: saveProject, keys: "Ctrl+S" },
+      "sep",
+      { text: labels.save_map_png, run: saveMapPng },
+      { text: labels.save_profile_png, run: saveProfilePng },
+      "sep",
+      { text: L.load_sim, run: () => loadFile(L.load_sim, "/api/settings/load_sim") },
+      { text: L.load_app, run: () => loadFile(L.load_app, "/api/settings/load_app") },
+      "sep",
+      { text: L.map_cache, run: () => openMapCache(L.map_cache) },
+      { text: L.delete_cache, run: () => askDelete(L.delete_cache) },
+    ] },
+    { text: L.view, sub: [
+      { text: L.lang, sub: radios("lang") },
+      { text: L.theme, sub: radios("theme") },
+      { text: L.coord_format, sub: radios("coord_format") },
+      "sep",
+      // 入れ直したときは押した手で許可を聞く（I-236）
+      { text: L.notify_done, checked: !!st.values.notify_done, toggle: true, run: () => {
+        const on = !st.values.notify_done;
+        send("notify_done", on, (text) => { showTask(L.notify_done); task.err.textContent = text; });
+        if (on) askNotify(true);
+      } },
+    ] },
+    { text: L.settings_item, run: openSettings },
+    { text: L.help, sub: [
+      { text: L.open_docs, run: () => call(L.open_docs, "/api/help/docs") },
+      { text: L.diagnostics, run: () => askDiagnostics(L.diagnostics) },
+      { text: L.check_updates, run: checkUpdates },
+      { text: L.about, run: about },
+    ] },
+  ]);
 }
+
+// ---- 左上の ☰ メニュー（I-268） -------------------------------------------------
+// 2026-12-06 経営者の選択「入れ子のメニュー」＝☰ を押すと「ファイル ▸・表示 ▸・設定…・ヘルプ ▸」、
+// 項目に乗せる（または → キー）と右へ子のメニューが開く。項目は data で組む＝
+//   { text, run, keys }（押すと閉じて run）／{ text, sub: [...] }（子のメニュー）／
+//   { text, checked, run }（選ぶ項目＝✓）／{ text, checked, toggle: true, run }（入り切り＝✓）／"sep"（区切り）
+// キー＝↑↓ で動く・→ と Enter で子を開く・← と Esc で 1 段戻る・Tab と外の押下で全部閉じる。
+let menuOf = () => [];
+const menuBtn = document.getElementById("menu-btn");
+const menuRoot = document.getElementById("menu");
+
+function menuButtons(list) {
+  return [...list.children].map((c) => c.querySelector(":scope > .menu-item")).filter(Boolean);
+}
+
+function closeSub(entry) {
+  const sub = entry.querySelector(":scope > .menu-list");
+  if (!sub || sub.hidden) return;
+  sub.querySelectorAll(".menu-entry").forEach(closeSub);
+  sub.hidden = true;
+  entry.querySelector(":scope > .menu-item").setAttribute("aria-expanded", "false");
+}
+
+function openSub(entry) {
+  const list = entry.parentElement;
+  [...list.children].forEach((c) => { if (c !== entry && c.classList.contains("menu-entry")) closeSub(c); });
+  const sub = entry.querySelector(":scope > .menu-list");
+  if (!sub) return null;
+  // 列（`#inputs`）は巻く箱＝子は画面に固定で置き、項目の右に出す（列の幅で切られない）
+  const r = entry.getBoundingClientRect();
+  sub.style.left = `${r.right - 2}px`;
+  sub.style.top = `${r.top - 4}px`;
+  sub.hidden = false;
+  const h = sub.offsetHeight;
+  if (r.top - 4 + h > window.innerHeight) sub.style.top = `${Math.max(0, window.innerHeight - h - 4)}px`;
+  entry.querySelector(":scope > .menu-item").setAttribute("aria-expanded", "true");
+  return sub;
+}
+
+function menuList(items, list) {
+  items.forEach((it) => {
+    if (it === "sep") {
+      list.append(el("div", { className: "sep", role: "separator" }));
+      return;
+    }
+    const radio = it.checked !== undefined;
+    const b = el("button", { type: "button", className: "menu-item", tabIndex: -1 }, [
+      el("span", { className: "mark", textContent: it.checked ? "✓" : "" }),
+      el("span", { className: "text", textContent: it.text || "" }),
+      el("span", { className: it.sub ? "keys arrow" : "keys", textContent: it.sub ? "▸" : (it.keys || "") }),
+    ]);
+    b.setAttribute("role", it.toggle ? "menuitemcheckbox" : radio ? "menuitemradio" : "menuitem");
+    if (radio) b.setAttribute("aria-checked", it.checked ? "true" : "false");
+    if (it.keys) b.setAttribute("aria-keyshortcuts", it.keys.replace("Ctrl", "Control"));
+    const entry = el("div", { className: "menu-entry" }, [b]);
+    if (it.sub) {
+      b.setAttribute("aria-haspopup", "menu");
+      b.setAttribute("aria-expanded", "false");
+      const sub = el("div", { className: "menu-list", role: "menu", hidden: true });
+      sub.setAttribute("aria-label", it.text || "");
+      menuList(it.sub, sub);
+      entry.append(sub);
+      b.addEventListener("click", () => {
+        const s = openSub(entry);
+        if (s) menuButtons(s)[0].focus();
+      });
+    } else {
+      b.addEventListener("click", () => {
+        closeMenu(false);
+        it.run();
+      });
+    }
+    // 乗せたら兄弟の子を閉じ、子のある項目は子を開く（キーで動いた場所も同じ）
+    b.addEventListener("mouseenter", () => {
+      b.focus();
+      if (it.sub) openSub(entry);
+      else [...list.children].forEach((c) => { if (c.classList.contains("menu-entry")) closeSub(c); });
+    });
+    list.append(entry);
+  });
+}
+
+function openMenu() {
+  menuRoot.replaceChildren();
+  menuList(menuOf(), menuRoot);
+  const r = menuBtn.getBoundingClientRect();
+  menuRoot.style.left = `${r.left}px`;
+  menuRoot.style.top = `${r.bottom + 2}px`;
+  menuRoot.hidden = false;
+  menuBtn.setAttribute("aria-expanded", "true");
+  menuButtons(menuRoot)[0].focus();
+}
+
+function closeMenu(focusButton) {
+  if (menuRoot.hidden) return;
+  menuRoot.hidden = true;
+  menuRoot.replaceChildren();
+  menuBtn.setAttribute("aria-expanded", "false");
+  if (focusButton) menuBtn.focus();
+}
+
+function buildMenu(name, items) {
+  menuOf = items;
+  menuBtn.title = name;
+  menuBtn.setAttribute("aria-label", name);
+  menuRoot.setAttribute("aria-label", name);
+  if (!menuRoot.hidden) closeMenu(false);          // 字が替わった（言語・読込）＝開き直してもらう
+}
+
+menuBtn.addEventListener("click", () => { if (menuRoot.hidden) openMenu(); else closeMenu(true); });
+menuRoot.addEventListener("keydown", (ev) => {
+  const b = ev.target.closest(".menu-item");
+  if (!b) return;
+  const entry = b.parentElement;
+  const list = entry.parentElement;
+  const buttons = menuButtons(list);
+  const i = buttons.indexOf(b);
+  const parentEntry = list === menuRoot ? null : list.parentElement;
+  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+    const n = buttons.length;
+    buttons[(i + (ev.key === "ArrowDown" ? 1 : n - 1)) % n].focus();
+  } else if (ev.key === "Home" || ev.key === "End") {
+    buttons[ev.key === "Home" ? 0 : buttons.length - 1].focus();
+  } else if (ev.key === "ArrowRight" && b.getAttribute("aria-haspopup")) {
+    const s = openSub(entry);
+    if (s) menuButtons(s)[0].focus();
+  } else if ((ev.key === "ArrowLeft" || ev.key === "Escape") && parentEntry) {
+    closeSub(parentEntry);
+    parentEntry.querySelector(":scope > .menu-item").focus();
+  } else if (ev.key === "Escape") {
+    closeMenu(true);
+  } else if (ev.key === "Tab") {
+    closeMenu(false);
+    return;                                        // 次の欄へは素直に動かす
+  } else {
+    return;
+  }
+  ev.preventDefault();
+  ev.stopPropagation();
+});
+window.addEventListener("resize", () => closeMenu(false));
+document.addEventListener("pointerdown", (ev) => {
+  if (!menuRoot.hidden && !ev.target.closest("#menubar")) closeMenu(false);
+});
+// 近道（I-268 のクラス点検②）＝プロジェクトの開く・保存。枠が開いている間は効かせない
+document.addEventListener("keydown", (ev) => {
+  if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey) return;
+  const key = ev.key.toLowerCase();
+  if (key !== "o" && key !== "s") return;
+  ev.preventDefault();
+  if (document.querySelector("dialog[open]")) return;
+  closeMenu(false);
+  if (key === "o") openProject(); else saveProject();
+});
 
 // 設定の JSON を 1 つ選んで本文を返す（選ぶ画面を閉じたら null）。無い環境は `<input type=file>`
 const JSON_TYPES = [{ description: "JSON", accept: { "application/json": [".json"] } }];
@@ -1612,10 +2634,6 @@ async function pickJsonText() {
     throw e;
   }
 }
-document.getElementById("settings-btn").addEventListener("click", () => {
-  const dlg = document.getElementById("settings");
-  if (dlg.childElementCount) dlg.showModal();
-});
 
 // 知らせ＝サーバーは起動 1 回ぶんを全部返す。閉じた印はこのページだけが持つ。
 const dismissed = new Set();
@@ -1640,18 +2658,19 @@ function showNotices(list) {
 async function poll() {
   for (;;) {
     try {
-      const r = await fetch(`/api/state?after=${revision}`, { headers: HEAD });
+      // サーバーは 20 秒で返す＝30 秒返らなければ固まったと見なす（黙って待ち続けない・B-388）
+      const r = await fetch(`/api/state?after=${revision}`, { headers: HEAD, signal: AbortSignal.timeout(30000) });
       if (!r.ok) throw new Error(String(r.status));
       const s = await r.json();
       if (s.labels) {
         labels = s.labels;
         applyLabels();
-        buildProjTools();
         buildForm(s.form || []);
         buildReadout("breakdown", s.breakdown || []);
         buildReadout("distances", s.distances || []);
         if (Number.isInteger(s.db_digits)) dbDigits = s.db_digits;
         if (!map) initMap(s.basemap || { id: "pale" });
+        sheetExports = s.sheet_exports || [];       // 面を並べる前に（道具の列が読む・13a）
         if (s.sheet_spec) {
           spec = s.sheet_spec;
           buildTabs();
@@ -1664,8 +2683,11 @@ async function poll() {
       if (!wsPending) setWorkspace(s.workspace || "batch");
       showInputs(s.inputs);
       calcProfile = s.calc_profile || null;
+      link.recv = false;                   // 帯はすぐ下の `showHeadline` で描く
       showHeadline(s.headline);
+      watchSheetTask(s.headline);          // 長い計算の終わりの知らせ（I-236）
     } catch (e) {
+      setLink("recv", true);               // 黙って待たない＝帯を「不明」にして 1 秒ごとにつなぎ直す（B-388）
       await new Promise((ok) => setTimeout(ok, 1000));
     }
   }
