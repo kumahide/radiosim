@@ -124,9 +124,22 @@ class Window:
 
 
 def open_window(edge: str, url: str, profile_dir: str) -> Window:
-    """アプリの窓を起こすだけ（待たない）＝サーバーが応え始める前に起こしてよい（接続は待ち行列で待つ）。"""
+    """アプリの窓を起こすだけ（待たない）＝サーバーが応え始める前に起こしてよい（接続は待ち行列で待つ）。
+
+    窓が見えたら前へ出す（B-413＝インストーラの「起動する」から起こすと、起こす側が前に
+    いないので Windows が前に出させず、裏で開いて灰色のまま描かれないことがあった）。
+    """
     os.makedirs(profile_dir, exist_ok=True)
-    return Window(subprocess.Popen(edge_command(edge, url, profile_dir)))
+    return _open_forward(edge_command(edge, url, profile_dir), profile_dir, "app-window-forward")
+
+
+def _open_forward(cmd: "list[str]", profile_dir: str, name: str) -> Window:
+    """Edge を起こし、裏のスレッドで新しく見えたそのプロファイルの窓を前へ出す。"""
+    before = {hwnd for hwnd, _ in top_windows()}
+    win = Window(subprocess.Popen(cmd))
+    threading.Thread(target=bring_forward, args=(win.proc, before, profile_dir), daemon=True,
+                     name=name).start()
+    return win
 
 
 def open_doc_window(edge: str, url: str, profile_dir: str) -> Window:
@@ -140,19 +153,18 @@ def open_doc_window(edge: str, url: str, profile_dir: str) -> Window:
     """
     docs = doc_profile(profile_dir)
     os.makedirs(docs, exist_ok=True)
-    before = {hwnd for hwnd, _ in top_windows()}
-    win = Window(subprocess.Popen(edge_command(edge, url, docs, maximized=False, bounds=side_bounds())))
-    threading.Thread(target=bring_forward, args=(win.proc, before, docs), daemon=True,
-                     name="doc-window-forward").start()
-    return win
+    return _open_forward(edge_command(edge, url, docs, maximized=False, bounds=side_bounds()),
+                         docs, "doc-window-forward")
 
 
-# ── 文書の窓を前へ出す（B-404・B-412）────────────────────────────────────────
+# ── 窓を前へ出す（B-404・B-412・B-413）────────────────────────────────────────
 # 文書の窓を起こすのは裏のサーバー（前にいないプロセス）なので、Windows は新しい窓を前に
-# 出させず、アプリの窓の裏で開いた。窓が見えたら、前面の窓の入力につないで前へ出す。
-# ⚠️ 文書の Edge が既に開いていると、起こした親はすぐ終わり、窓はその Edge へ渡される。
-# その Edge は前の起動（アプリを閉じても文書の窓は残る）が起こしたこともある＝pid では
-# 見分けられない。**文書のプロファイルで動く Edge か**をコマンドラインで見分ける（B-412）。
+# 出させず、アプリの窓の裏で開いた。アプリの窓も、前にいないプロセス（インストーラの
+# 「起動する」）から起こされると同じく裏で開く（B-413）。窓が見えたら、前面の窓の入力に
+# つないで前へ出す。
+# ⚠️ そのプロファイルの Edge が既に開いていると、起こした親はすぐ終わり、窓はその Edge へ
+# 渡される。その Edge は前の起動（アプリを閉じても文書の窓は残る）が起こしたこともある＝pid
+# では見分けられない。**そのプロファイルで動く Edge か**をコマンドラインで見分ける（B-412）。
 
 _EDGE_CLASS = "Chrome_WidgetWin_1"
 _FORWARD_S = 10.0
@@ -236,10 +248,10 @@ def top_windows() -> "list[tuple[int, int]]":
 
 
 def new_window(windows: "list[tuple[int, int]]", before: "set[int]",
-               is_doc: "Callable[[int], bool]") -> "int | None":
-    """起こす前に無かった窓のうち、文書の Edge（起こした親か、渡された先）のもの＝いちばん前の 1 つ。"""
+               ours: "Callable[[int], bool]") -> "int | None":
+    """起こす前に無かった窓のうち、起こした Edge（起こした親か、渡された先）のもの＝いちばん前の 1 つ。"""
     for hwnd, pid in windows:
-        if hwnd not in before and is_doc(pid):
+        if hwnd not in before and ours(pid):
             return hwnd
     return None
 
@@ -271,9 +283,9 @@ def raise_window(hwnd: int) -> bool:
 
 def bring_forward(proc: "subprocess.Popen[bytes]", before: "set[int]", profile_dir: str,
                   timeout: float = _FORWARD_S) -> "int | None":
-    """起こした文書の窓が見えるまで待ち、前へ出す。出した窓（見つからなければ None）。
+    """起こした窓が見えるまで待ち、前へ出す。出した窓（見つからなければ None）。
 
-    窓の持ち主は、起こした親か、文書のプロファイル（`profile_dir`）で開いている Edge
+    窓の持ち主は、起こした親か、そのプロファイル（`profile_dir`）で開いている Edge
     （起こした親が窓を渡した先＝前の起動が起こしたものでもよい・B-412）。
     """
     pid = getattr(proc, "pid", None)
@@ -281,14 +293,14 @@ def bring_forward(proc: "subprocess.Popen[bytes]", before: "set[int]", profile_d
         return None
     seen: "dict[int, bool]" = {pid: True}
 
-    def is_doc(p: int) -> bool:
+    def ours(p: int) -> bool:
         if p not in seen:
             seen[p] = runs_profile(command_line(p), profile_dir)
         return seen[p]
 
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        hwnd = new_window(top_windows(), before, is_doc)
+        hwnd = new_window(top_windows(), before, ours)
         if hwnd is not None:
             raise_window(hwnd)
             return hwnd

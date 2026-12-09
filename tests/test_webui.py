@@ -1437,6 +1437,36 @@ def test_the_document_window_is_brought_forward(monkeypatch, tmp_path):
     assert edge.bring_forward(HandedOff(), {1, 2}, docs, timeout=0.3) is None and raised == [3, 5]
 
 
+def test_the_app_window_is_brought_forward_too(monkeypatch, tmp_path):
+    """B-413＝インストーラの「起動する」は前にいないプロセスから起こす＝アプリの窓も裏で開き、
+    灰色のまま描かれなかった。アプリの窓も、起こす前の窓を覚えて、アプリのプロファイルの
+    新しい窓を前へ出す（文書の窓のプロファイルとは分ける）。"""
+    from webui import edge
+    import threading as th
+    calls, done = [], th.Event()
+
+    class FakePopen:
+        pid = 300
+
+        def __init__(self, args):
+            self.args = args
+
+    def fake_forward(proc, before, profile_dir):
+        calls.append((proc.pid, before, profile_dir))
+        done.set()
+
+    monkeypatch.setattr(edge.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(edge, "top_windows", lambda: [(1, 100), (2, 200)])
+    monkeypatch.setattr(edge, "bring_forward", fake_forward)
+    app = str(tmp_path / "edge_profile")
+    win = edge.open_window("msedge.exe", "http://127.0.0.1:1/#k", app)
+    assert done.wait(5) and calls == [(300, {1, 2}, app)]
+    assert f"--user-data-dir={app}" in win.proc.args and "--start-maximized" in win.proc.args
+    done.clear()
+    edge.open_doc_window("msedge.exe", "http://127.0.0.1:1/docs/a.html", app)
+    assert done.wait(5) and calls[1] == (300, {1, 2}, app + "_docs")
+
+
 def test_a_profile_is_told_from_the_command_line(tmp_path):
     """B-412＝文書の Edge の見分け。引用符・大文字小文字・頭が同じ別のプロファイル。"""
     from webui import edge
