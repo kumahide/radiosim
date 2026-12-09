@@ -1419,9 +1419,16 @@ def test_the_document_window_is_brought_forward(monkeypatch, tmp_path):
              700: '"msedge.exe" --profile-directory=Default'}
     monkeypatch.setattr(edge, "command_line", lambda pid: lines.get(pid, ""))
     raised = []
+
+    def fake_raise(hwnd):
+        raised.append(hwnd)
+        return True
+
     monkeypatch.setattr(edge, "top_windows", lambda: before + [(3, 300)])
-    monkeypatch.setattr(edge, "raise_window", raised.append)
-    assert edge.bring_forward(Proc(), {1, 2}, docs, timeout=1.0) == 3 and raised == [3]
+    monkeypatch.setattr(edge, "raise_window", fake_raise)
+    monkeypatch.setattr(edge, "foreground", lambda: raised[-1] if raised else 1)
+    monkeypatch.setattr(edge, "describe", str)
+    assert edge.bring_forward(Proc(), {1, 2}, docs, timeout=1.0, keep=0.2) == 3 and raised == [3]
 
     class HandedOff(Proc):                               # 2 つ目から＝親はすぐ終わり、窓は開いている文書の Edge に出る
         pid = 400
@@ -1432,9 +1439,9 @@ def test_the_document_window_is_brought_forward(monkeypatch, tmp_path):
     # B-412＝渡した先は前の起動が起こした文書の Edge（pid 500）でもよい＝コマンドラインで見分ける。
     # アプリの窓の Edge（600・プロファイルの名前の頭が同じ）と利用者の Edge（700）の新しい窓は出さない
     monkeypatch.setattr(edge, "top_windows", lambda: before + [(4, 600), (6, 700), (5, 500)])
-    assert edge.bring_forward(HandedOff(), {1, 2, 3}, docs, timeout=1.0) == 5 and raised == [3, 5]
+    assert edge.bring_forward(HandedOff(), {1, 2, 3}, docs, timeout=1.0, keep=0.2) == 5 and raised == [3, 5]
     monkeypatch.setattr(edge, "top_windows", lambda: before + [(4, 600), (6, 700)])
-    assert edge.bring_forward(HandedOff(), {1, 2}, docs, timeout=0.3) is None and raised == [3, 5]
+    assert edge.bring_forward(HandedOff(), {1, 2}, docs, timeout=0.3, keep=0.2) is None and raised == [3, 5]
 
 
 def test_the_app_window_is_brought_forward_too(monkeypatch, tmp_path):
@@ -1462,9 +1469,39 @@ def test_the_app_window_is_brought_forward_too(monkeypatch, tmp_path):
     win = edge.open_window("msedge.exe", "http://127.0.0.1:1/#k", app)
     assert done.wait(5) and calls == [(300, {1, 2}, app)]
     assert f"--user-data-dir={app}" in win.proc.args and "--start-maximized" in win.proc.args
+    # 裏で開いた窓が灰色のまま描かれない＝Edge の隠れの判定を切る
+    assert "--disable-features=CalculateNativeWinOcclusion" in win.proc.args
     done.clear()
     edge.open_doc_window("msedge.exe", "http://127.0.0.1:1/docs/a.html", app)
     assert done.wait(5) and calls[1] == (300, {1, 2}, app + "_docs")
+
+
+def test_the_window_is_raised_again_when_the_front_moves_away(monkeypatch):
+    """B-413＝起こした直後は、起こした側（インストーラ）の窓の閉じなどで前面が動く。見張りの
+    あいだ前面がほかへ移ったら出し直す（回数は限る）。出来事はログに残す。"""
+    from webui import edge
+    front = [7]                                          # いまの前面（7＝インストーラの窓）
+    raised = []
+
+    def fake_raise(hwnd):
+        raised.append(hwnd)
+        front[0] = hwnd
+        if len(raised) == 1:                             # 1 回目の直後に前面を奪われる
+            front[0] = 8
+        return True
+
+    monkeypatch.setattr(edge, "raise_window", fake_raise)
+    monkeypatch.setattr(edge, "foreground", lambda: front[0])
+    monkeypatch.setattr(edge, "describe", str)
+    events = edge.keep_forward(3, keep=0.4)
+    assert raised == [3, 3] and front[0] == 3
+    assert events[0].endswith("from 7 -> ok") and "from 8" in events[1] and events[-1].endswith("yes")
+    # 出し直しは回数を限る＝利用者がほかの窓へ移ったのを奪い続けない
+    raised.clear()
+    monkeypatch.setattr(edge, "raise_window", lambda h: raised.append(h) or False)
+    front[0] = 8
+    events = edge.keep_forward(3, keep=0.6, tries=2)
+    assert raised == [3, 3] and events[-1].startswith("front at 0.6s: no")
 
 
 def test_a_profile_is_told_from_the_command_line(tmp_path):

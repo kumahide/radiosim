@@ -13,6 +13,7 @@ Edge を**専用プロファイルのアプリモード**で開き、閉じた�
 
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 import socket
@@ -22,6 +23,7 @@ import time
 from typing import Callable
 
 _HANDOFF_S = 3.0
+_NO_OCCLUSION = "--disable-features=CalculateNativeWinOcclusion"
 _EDGE_REL = os.path.join("Microsoft", "Edge", "Application", "msedge.exe")
 _APP_PATHS = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"
 
@@ -55,12 +57,16 @@ def edge_command(edge: str, url: str, profile_dir: str, maximized: bool = True,
 
     `bounds`＝`(x, y, 幅, 高さ)`（DIP）。⚠️ 効くのは、その Edge が新しく立ち上がるときだけ
     （開いている Edge へ渡すと無視される＝B-400）。
+
+    `_NO_OCCLUSION`＝Edge が「ほかの窓に隠れている」と見て描くのを止める仕掛けを切る（B-413＝
+    裏で開いた窓が、前に来ても灰色のまま描かれず、動かすと描かれた）。
     """
     place = ([f"--window-position={bounds[0]},{bounds[1]}", f"--window-size={bounds[2]},{bounds[3]}"]
              if bounds else [])
     return [
         edge, f"--app={url}", f"--user-data-dir={profile_dir}",
         "--no-first-run", "--no-default-browser-check", "--disable-sync",
+        _NO_OCCLUSION,
     ] + (["--start-maximized"] if maximized else []) + place
 
 
@@ -168,6 +174,8 @@ def open_doc_window(edge: str, url: str, profile_dir: str) -> Window:
 
 _EDGE_CLASS = "Chrome_WidgetWin_1"
 _FORWARD_S = 10.0
+_KEEP_S = 3.0                                          # 前へ出した後に見張る長さ（B-413）
+_TRIES = 3
 
 
 def command_line(pid: int) -> str:
@@ -275,14 +283,69 @@ def raise_window(hwnd: int) -> bool:
         if user32.IsIconic(target):
             user32.ShowWindow(target, 9)                 # SW_RESTORE
         user32.BringWindowToTop(target)
-        return bool(user32.SetForegroundWindow(target))
+        if user32.SetForegroundWindow(target):
+            return True
+        user32.SwitchToThisWindow(target, True)          # 断られたら Alt+Tab と同じ口で（B-413）
+        return foreground() == hwnd
     finally:
         if attached:
             user32.AttachThreadInput(me, fg_tid, False)
 
 
+def foreground() -> int:
+    """いま前面の窓（無い・Windows の外は 0）。"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32                    # type: ignore[attr-defined]
+    except (ImportError, AttributeError, OSError):
+        return 0
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    return int(user32.GetForegroundWindow() or 0)
+
+
+def describe(hwnd: int) -> str:
+    """ログ用の窓の名札＝`クラス名/pid`（前面が無ければ `none`）。"""
+    if not hwnd:
+        return "none"
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32                    # type: ignore[attr-defined]
+    except (ImportError, AttributeError, OSError):
+        return str(hwnd)
+    buf = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(wintypes.HWND(hwnd), buf, len(buf))
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+    return f"{buf.value}/{pid.value}"
+
+
+def keep_forward(hwnd: int, keep: float = _KEEP_S, tries: int = _TRIES) -> "list[str]":
+    """窓を前へ出し、`keep` 秒のあいだ見張る＝前面がほかへ移ったら出し直す（`tries` 回まで）。
+
+    B-413＝起こした直後は、起こした側（インストーラ）の窓の閉じなどで前面が動く。1 回出して
+    終わりにしない。返り値＝ログに残す出来事（いつ・どこから・出せたか）。
+    """
+    events: "list[str]" = []
+    start = time.monotonic()
+    done = 0
+    while True:
+        now = time.monotonic() - start
+        fg = foreground()
+        if fg != hwnd and done < tries:
+            done += 1
+            ok = raise_window(hwnd)
+            events.append(f"{now:.1f}s from {describe(fg)} -> {'ok' if ok else 'refused'}")
+        if now >= keep:
+            break
+        time.sleep(0.1)
+    events.append(f"front at {keep:.1f}s: {'yes' if foreground() == hwnd else 'no (' + describe(foreground()) + ')'}")
+    return events
+
+
 def bring_forward(proc: "subprocess.Popen[bytes]", before: "set[int]", profile_dir: str,
-                  timeout: float = _FORWARD_S) -> "int | None":
+                  timeout: float = _FORWARD_S, keep: float = _KEEP_S) -> "int | None":
     """起こした窓が見えるまで待ち、前へ出す。出した窓（見つからなければ None）。
 
     窓の持ち主は、起こした親か、そのプロファイル（`profile_dir`）で開いている Edge
@@ -298,13 +361,18 @@ def bring_forward(proc: "subprocess.Popen[bytes]", before: "set[int]", profile_d
             seen[p] = runs_profile(command_line(p), profile_dir)
         return seen[p]
 
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    log = logging.getLogger("radiosim")
+    start = time.monotonic()
+    while time.monotonic() - start < timeout:
         hwnd = new_window(top_windows(), before, ours)
         if hwnd is not None:
-            raise_window(hwnd)
+            seen_at = time.monotonic() - start
+            events = keep_forward(hwnd, keep)
+            log.info("window forward (%s): seen at %.1fs; %s", os.path.basename(profile_dir),
+                     seen_at, "; ".join(events))
             return hwnd
         time.sleep(0.1)
+    log.info("window forward (%s): no new window in %.0fs", os.path.basename(profile_dir), timeout)
     return None
 
 
