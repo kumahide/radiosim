@@ -1402,9 +1402,10 @@ def test_the_document_window_is_brought_forward(monkeypatch, tmp_path):
     新しく見えた文書の Edge の窓を前へ出す（2 つ目からは開いている文書の Edge へ渡される）。"""
     from webui import edge
     before = [(1, 100), (2, 200)]                        # 前からあった窓（アプリの窓など）
-    assert edge.new_window(before + [(3, 300)], {1, 2}, {300}) == 3
-    assert edge.new_window(before + [(3, 999)], {1, 2}, {300}) is None     # ほかの Edge の窓
-    assert edge.new_window(before, {1, 2}, {100}) is None                  # 前からある窓は出さない
+    is_300 = {300}.__contains__
+    assert edge.new_window(before + [(3, 300)], {1, 2}, is_300) == 3
+    assert edge.new_window(before + [(3, 999)], {1, 2}, is_300) is None    # ほかの Edge の窓
+    assert edge.new_window(before, {1, 2}, {100}.__contains__) is None     # 前からある窓は出さない
 
     class Proc:
         pid = 300
@@ -1412,22 +1413,51 @@ def test_the_document_window_is_brought_forward(monkeypatch, tmp_path):
         def poll(self):
             return None
 
+    docs = str(tmp_path / "edge_profile_docs")
+    lines = {500: f'"msedge.exe" --app=http://x "--user-data-dir={docs}" --no-first-run',
+             600: f'"msedge.exe" --app=http://x --user-data-dir={tmp_path / "edge_profile"} --no-first-run',
+             700: '"msedge.exe" --profile-directory=Default'}
+    monkeypatch.setattr(edge, "command_line", lambda pid: lines.get(pid, ""))
     raised = []
     monkeypatch.setattr(edge, "top_windows", lambda: before + [(3, 300)])
     monkeypatch.setattr(edge, "raise_window", raised.append)
-    monkeypatch.setattr(edge, "_doc_pid", None)
-    assert edge.bring_forward(Proc(), {1, 2}, timeout=1.0) == 3 and raised == [3]
-    assert edge._doc_pid == 300
+    assert edge.bring_forward(Proc(), {1, 2}, docs, timeout=1.0) == 3 and raised == [3]
 
-    class HandedOff(Proc):                               # 2 つ目＝親はすぐ終わり、窓は pid 300 の側に出る
+    class HandedOff(Proc):                               # 2 つ目から＝親はすぐ終わり、窓は開いている文書の Edge に出る
         pid = 400
 
         def poll(self):
             return 0
 
-    monkeypatch.setattr(edge, "top_windows", lambda: before + [(3, 300), (5, 300)])
-    assert edge.bring_forward(HandedOff(), {1, 2, 3}, timeout=1.0) == 5 and raised == [3, 5]
-    assert edge._doc_pid == 300
+    # B-412＝渡した先は前の起動が起こした文書の Edge（pid 500）でもよい＝コマンドラインで見分ける。
+    # アプリの窓の Edge（600・プロファイルの名前の頭が同じ）と利用者の Edge（700）の新しい窓は出さない
+    monkeypatch.setattr(edge, "top_windows", lambda: before + [(4, 600), (6, 700), (5, 500)])
+    assert edge.bring_forward(HandedOff(), {1, 2, 3}, docs, timeout=1.0) == 5 and raised == [3, 5]
+    monkeypatch.setattr(edge, "top_windows", lambda: before + [(4, 600), (6, 700)])
+    assert edge.bring_forward(HandedOff(), {1, 2}, docs, timeout=0.3) is None and raised == [3, 5]
+
+
+def test_a_profile_is_told_from_the_command_line(tmp_path):
+    """B-412＝文書の Edge の見分け。引用符・大文字小文字・頭が同じ別のプロファイル。"""
+    from webui import edge
+    docs = str(tmp_path / "edge_profile_docs")
+    assert edge.runs_profile(f'msedge.exe "--user-data-dir={docs}" --no-first-run', docs)
+    assert edge.runs_profile(f"msedge.exe --user-data-dir={docs}", docs)
+    assert not edge.runs_profile(f"msedge.exe --user-data-dir={docs}_old", docs)
+    assert not edge.runs_profile(f"msedge.exe --user-data-dir={tmp_path / 'edge_profile'} x", docs)
+    assert not edge.runs_profile("", docs)
+    if os.name == "nt":
+        assert edge.runs_profile(f"msedge.exe --user-data-dir={docs.upper()} x", docs)
+
+
+def test_the_command_line_of_this_process_can_be_read():
+    """B-412＝`command_line` が本物のプロセスで読める（Windows の外は空）。"""
+    from webui import edge
+    got = edge.command_line(os.getpid())
+    if os.name == "nt":
+        assert "python" in got.lower() and "pytest" in got.lower()
+    else:
+        assert got == ""
 
 
 def test_the_document_page_asks_not_to_be_translated():

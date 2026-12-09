@@ -19,6 +19,7 @@ import socket
 import subprocess
 import threading
 import time
+from typing import Callable
 
 _HANDOFF_S = 3.0
 _EDGE_REL = os.path.join("Microsoft", "Edge", "Application", "msedge.exe")
@@ -141,18 +142,72 @@ def open_doc_window(edge: str, url: str, profile_dir: str) -> Window:
     os.makedirs(docs, exist_ok=True)
     before = {hwnd for hwnd, _ in top_windows()}
     win = Window(subprocess.Popen(edge_command(edge, url, docs, maximized=False, bounds=side_bounds())))
-    threading.Thread(target=bring_forward, args=(win.proc, before), daemon=True,
+    threading.Thread(target=bring_forward, args=(win.proc, before, docs), daemon=True,
                      name="doc-window-forward").start()
     return win
 
 
-# ── 文書の窓を前へ出す（B-404）──────────────────────────────────────────────
+# ── 文書の窓を前へ出す（B-404・B-412）────────────────────────────────────────
 # 文書の窓を起こすのは裏のサーバー（前にいないプロセス）なので、Windows は新しい窓を前に
 # 出させず、アプリの窓の裏で開いた。窓が見えたら、前面の窓の入力につないで前へ出す。
+# ⚠️ 文書の Edge が既に開いていると、起こした親はすぐ終わり、窓はその Edge へ渡される。
+# その Edge は前の起動（アプリを閉じても文書の窓は残る）が起こしたこともある＝pid では
+# 見分けられない。**文書のプロファイルで動く Edge か**をコマンドラインで見分ける（B-412）。
 
 _EDGE_CLASS = "Chrome_WidgetWin_1"
 _FORWARD_S = 10.0
-_doc_pid: "int | None" = None                            # 文書の窓の Edge＝2 つ目からはここへ渡される
+
+
+def command_line(pid: int) -> str:
+    """プロセスのコマンドライン。取れなければ空（Windows の外・権限が無い・もう無い）。
+
+    `NtQueryInformationProcess` の `ProcessCommandLineInformation`（60・Windows 8.1 から）。
+    """
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.windll.kernel32                # type: ignore[attr-defined]
+        ntdll = ctypes.windll.ntdll                      # type: ignore[attr-defined]
+    except (ImportError, AttributeError, OSError):
+        return ""
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    ntdll.NtQueryInformationProcess.restype = ctypes.c_long
+    handle = kernel32.OpenProcess(0x1000, False, pid)    # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    try:
+        size = ctypes.c_ulong(0)
+        ntdll.NtQueryInformationProcess(wintypes.HANDLE(handle), 60, None, 0, ctypes.byref(size))
+        if not size.value:
+            return ""
+        buf = ctypes.create_string_buffer(size.value)
+        if ntdll.NtQueryInformationProcess(wintypes.HANDLE(handle), 60, buf, size, ctypes.byref(size)) != 0:
+            return ""
+
+        class _Text(ctypes.Structure):                   # UNICODE_STRING（字は buf の中を指す）
+            _fields_ = [("length", ctypes.c_ushort), ("maximum", ctypes.c_ushort), ("buffer", ctypes.c_void_p)]
+
+        text = _Text.from_buffer(buf)
+        return ctypes.wstring_at(text.buffer, text.length // 2) if text.buffer else ""
+    finally:
+        kernel32.CloseHandle(wintypes.HANDLE(handle))
+
+
+def runs_profile(cmd: str, profile_dir: str) -> bool:
+    """コマンドラインがこのプロファイルの Edge か（大文字小文字と `/` `\\` の違いは見ない）。
+
+    ⚠️ アプリの窓のプロファイル（`edge_profile`）は文書の（`edge_profile_docs`）の頭と同じ
+    ＝引数の終わり（空白・引用符・行末）まで見る。
+    """
+    flag = f"--user-data-dir={os.path.normcase(os.path.normpath(profile_dir))}"
+    text = os.path.normcase(cmd)
+    i = text.find(flag)
+    while i >= 0:
+        end = i + len(flag)
+        if end == len(text) or text[end] in ' "':
+            return True
+        i = text.find(flag, end)
+    return False
 
 
 def top_windows() -> "list[tuple[int, int]]":
@@ -180,10 +235,11 @@ def top_windows() -> "list[tuple[int, int]]":
     return found
 
 
-def new_window(windows: "list[tuple[int, int]]", before: "set[int]", pids: "set[int]") -> "int | None":
+def new_window(windows: "list[tuple[int, int]]", before: "set[int]",
+               is_doc: "Callable[[int], bool]") -> "int | None":
     """起こす前に無かった窓のうち、文書の Edge（起こした親か、渡された先）のもの＝いちばん前の 1 つ。"""
     for hwnd, pid in windows:
-        if hwnd not in before and pid in pids:
+        if hwnd not in before and is_doc(pid):
             return hwnd
     return None
 
@@ -213,22 +269,27 @@ def raise_window(hwnd: int) -> bool:
             user32.AttachThreadInput(me, fg_tid, False)
 
 
-def bring_forward(proc: "subprocess.Popen[bytes]", before: "set[int]", timeout: float = _FORWARD_S) -> "int | None":
+def bring_forward(proc: "subprocess.Popen[bytes]", before: "set[int]", profile_dir: str,
+                  timeout: float = _FORWARD_S) -> "int | None":
     """起こした文書の窓が見えるまで待ち、前へ出す。出した窓（見つからなければ None）。
 
-    2 つ目からは、起こした親はすぐ終わり、窓は開いている文書の Edge へ渡される＝そちらの窓も探す。
+    窓の持ち主は、起こした親か、文書のプロファイル（`profile_dir`）で開いている Edge
+    （起こした親が窓を渡した先＝前の起動が起こしたものでもよい・B-412）。
     """
-    global _doc_pid
     pid = getattr(proc, "pid", None)
     if pid is None:
         return None
+    seen: "dict[int, bool]" = {pid: True}
+
+    def is_doc(p: int) -> bool:
+        if p not in seen:
+            seen[p] = runs_profile(command_line(p), profile_dir)
+        return seen[p]
+
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        pids = {pid} | ({_doc_pid} if _doc_pid else set())
-        hwnd = new_window(top_windows(), before, pids)
+        hwnd = new_window(top_windows(), before, is_doc)
         if hwnd is not None:
-            if proc.poll() is None:
-                _doc_pid = pid
             raise_window(hwnd)
             return hwnd
         time.sleep(0.1)
