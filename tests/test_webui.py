@@ -21,6 +21,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 
 import pytest
 
@@ -778,6 +779,38 @@ def test_the_api_needs_the_token(web):
     assert _request(web, "GET", "/api/state")[0] == 403
     assert _request(web, "GET", "/api/state", token="wrong")[0] == 403
     assert _request(web, "POST", "/api/inputs", body={"changes": {}})[0] == 403
+
+
+def test_a_denied_post_is_answered_before_the_close(web):
+    """断る口も本文を読み切ってから閉じる（B-411）。受け口に本文が残ったまま閉じると、Windows は
+    リセットを送り、送り手が 403 を読む前に `WinError 10053/10054` で切られる。"""
+    data = b" " * (900 * 1024)                           # 上限 1 MiB の内＝送り終える前に断られる大きさ
+    for _ in range(5):
+        conn = http.client.HTTPConnection("127.0.0.1", web.port, timeout=10)
+        conn.request("POST", "/api/inputs", body=data,
+                     headers={"Host": f"127.0.0.1:{web.port}", "Content-Type": "application/json"})
+        time.sleep(0.05)                                 # 断った側が閉じてから応答を読む
+        resp = conn.getresponse()
+        assert resp.status == 403
+        resp.read()
+        conn.close()
+
+
+def test_an_unread_body_is_not_taken_for_the_next_request(web):
+    """本文を使わない口でも読み捨てる＝同じ接続の次の要求が本文の残りと取り違えられない（B-411 のクラス）。
+    `/api/bye` も同じ口を通るが、呼ぶと 2 秒後にサーバーが終わるのでここでは知らないパスで確かめる。"""
+    conn = http.client.HTTPConnection("127.0.0.1", web.port, timeout=10)
+    headers = {"Host": f"127.0.0.1:{web.port}", "X-Token": web.token,
+               "Content-Type": "application/json"}
+    conn.request("POST", "/api/nope", body=b'{"x": 1}', headers=headers)
+    resp = conn.getresponse()
+    resp.read()
+    assert resp.status == 404
+    conn.request("GET", "/api/state?after=0", headers=headers)   # 0＝待たずに今の状態
+    resp = conn.getresponse()
+    assert resp.status == 200
+    resp.read()
+    conn.close()
 
 
 def test_the_first_state_carries_the_labels(web):

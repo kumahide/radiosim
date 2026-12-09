@@ -664,6 +664,7 @@ def _make_handler(app: WebServer) -> type:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         server_version = "RadioSim"
+        _raw: "bytes | None" = None                      # その要求の本文＝`do_POST` の頭で読む
 
         def log_message(self, format: str, *args: Any) -> None:   # noqa: A002
             logger.debug("webui: " + format, *args)
@@ -683,22 +684,35 @@ def _make_handler(app: WebServer) -> type:
                        "application/json; charset=utf-8")
 
         def _deny(self) -> None:
-            self.close_connection = True                 # 読まずに断った本文を次の要求と取り違えない
+            self.close_connection = True                 # 断った相手とは続けない
             self._send(403, b"forbidden", "text/plain; charset=utf-8")
 
         def _token_ok(self, query: dict) -> bool:
             given = self.headers.get("X-Token") or (query.get("t") or [""])[0]
             return secrets.compare_digest(given, app.token)
 
-        def _body(self) -> "dict | None":
+        def _read_raw(self) -> "bytes | None":
+            """本文を、どの口へ振り分けるより先に読み切る（B-411）。
+
+            読まずに応答すると 2 つ壊れる＝①閉じる口〔403〕は、受け口に本文が残ったまま閉じるので
+            Windows がリセットを送り、送り手が応答を読む前に `WinError 10053` で切られる
+            ②閉じない口〔404・`/api/bye`・長さの不正〕は、残った本文が同じ接続の次の要求として読まれる。
+            読めない長さ（不正・上限超え）は None＝接続を閉じる。
+            """
             try:
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
-                return None
+                n = -1
             if n < 0 or n > _MAX_BODY:
+                self.close_connection = True
+                return None
+            return self.rfile.read(n)
+
+        def _body(self) -> "dict | None":
+            if self._raw is None:
                 return None
             try:
-                obj = json.loads(self.rfile.read(n) or b"{}")
+                obj = json.loads(self._raw or b"{}")
             except ValueError:
                 return None
             return obj if isinstance(obj, dict) else None
@@ -767,6 +781,7 @@ def _make_handler(app: WebServer) -> type:
 
         # ---- POST ----------------------------------------------------------
         def do_POST(self) -> None:  # noqa: N802
+            self._raw = self._read_raw()                 # 断る・知らない口でも先に読み切る（B-411）
             if not app.host_ok(self.headers.get("Host")):
                 return self._deny()
             parts = urlsplit(self.path)
@@ -807,7 +822,6 @@ def _make_handler(app: WebServer) -> type:
                 version = app.worker.submit({}, sheets={"batch": rows})
                 return self._json(200, {"version": version, "rows": len(rows)})
             if parts.path == "/api/project/save":
-                self._body()                             # 画面は `{}` を送る＝読み捨てる
                 inputs, sheets, profile = app.worker.state.document()
                 text, warnings = project_io.dump(inputs, sheets, app.project_meta, profile)
                 # 保存されないものがあれば、画面はファイルを選ぶ前に枠で全文を見せる（B-390）
@@ -817,7 +831,6 @@ def _make_handler(app: WebServer) -> type:
                                         "go": i18n.t("btn_save_diagnostics"),
                                         "cancel": i18n.t("btn_cancel")})
             if parts.path == "/api/sheet/csv":
-                self._body()                             # 読み捨てる（残すと次の要求として読まれる）
                 got = app.worker.sheet_run()
                 if got is None:                          # 計算中・入力待ち・古い版
                     return self._json(409, {"message": i18n.t("webui_no_result")})
