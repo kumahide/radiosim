@@ -304,8 +304,12 @@ def foreground() -> int:
     return int(user32.GetForegroundWindow() or 0)
 
 
-def describe(hwnd: int) -> str:
-    """ログ用の窓の名札＝`クラス名/pid`（前面が無ければ `none`）。"""
+def describe(hwnd: int, title: bool = False) -> str:
+    """ログ用の窓の名札＝`クラス名/pid`（前面が無ければ `none`）。
+
+    `title`＝題も付ける。⚠️ 利用者のほかの窓の題（メールの件名など）をログへ書かないよう、
+    このアプリの窓のときだけ付ける。
+    """
     if not hwnd:
         return "none"
     try:
@@ -316,9 +320,11 @@ def describe(hwnd: int) -> str:
         return str(hwnd)
     buf = ctypes.create_unicode_buffer(64)
     user32.GetClassNameW(wintypes.HWND(hwnd), buf, len(buf))
+    cls = buf.value
+    user32.GetWindowTextW(wintypes.HWND(hwnd), buf, len(buf))
     pid = wintypes.DWORD()
     user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
-    return f"{buf.value}/{pid.value}"
+    return f"{cls}/{pid.value}[{buf.value[:30]}]" if title else f"{cls}/{pid.value}"
 
 
 def keep_forward(hwnd: int, keep: float = _KEEP_S, tries: int = _TRIES) -> "list[str]":
@@ -372,7 +378,13 @@ def bring_forward(proc: "subprocess.Popen[bytes]", before: "set[int]", profile_d
                      seen_at, "; ".join(events))
             return hwnd
         time.sleep(0.1)
-    log.info("window forward (%s): no new window in %.0fs", os.path.basename(profile_dir), timeout)
+    # 見つからなかった＝訳をログで追えるように、その場の様子を残す（B-413）
+    windows = top_windows()
+    fresh = [f"{describe(h, title=True)} ours" if ours(p) else f"{describe(h)} cmd={len(command_line(p))}"
+             for h, p in windows if h not in before]
+    poll = getattr(proc, "poll", None)
+    log.info("window forward (%s): no new window in %.0fs; launched pid=%s exit=%s; edge windows=%d; new=[%s]",
+             os.path.basename(profile_dir), timeout, pid, poll() if poll else "?", len(windows), "; ".join(fresh))
     return None
 
 
