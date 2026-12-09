@@ -84,7 +84,7 @@ from apps.field.bench_analysis import (
     write_report,
 )
 from apps.field.calib import DeviceCalibration, read_device_calibration
-from apps.field.gnss import LOG_BAUD, GnssLogger, attach_to_session
+from apps.field.gnss import LOG_BAUD, GnssError, GnssLogger, PortLost, attach_to_session
 from apps.field.mavlink.dialect import load_dialect
 from apps.field.mavlink.reader import FrameStream, ReadStats, mac, sample_band
 from apps.field.ntrip import PASSWORD_ENV, Caster, NtripClient, NtripRelay
@@ -1447,18 +1447,92 @@ def _ntrip_settings(args: argparse.Namespace,
     return caster, args.ntrip_user, password
 
 
+class _GnssPort:
+    """**`gnss log` のポート。** 切れたら（USB ハブの給電のやり直し・抜き差し＝B-369）pyserial の
+    例外を `PortLost` に替えて閉じ、`reopen()` で開き直す。開き直しの後の設定し直しは
+    `GnssLogger` がする＝`_ReopeningPort`（無線機）と違い、切れたことを黙って空の読みにしない
+    （受信機は再起動して RAM 層の設定を失っているかもしれない）。"""
+
+    def __init__(self, serial: Any, name: str, baud: int):
+        self._serial = serial
+        self._name = name
+        self._baudrate = baud
+        try:
+            self._port: Any = self._open()
+        except (serial.SerialException, OSError) as e:
+            raise SessionError(f"ポートを開けません: {name}（{e}）") from e
+
+    def _open(self) -> Any:
+        return self._serial.Serial(self._name, self._baudrate, timeout=0.1)
+
+    def _lost(self, e: Exception) -> PortLost:
+        try:
+            self._port.close()
+        except Exception:  # nosec B110 — 切れたポートの後始末（失敗しても失うものが無い）
+            pass
+        self._port = None
+        return PortLost(f"ポートが切れました: {self._name}（{e}）")
+
+    def _live(self) -> Any:
+        if self._port is None:
+            raise PortLost(f"ポートが切れています: {self._name}")
+        return self._port
+
+    @property
+    def baudrate(self) -> int:
+        return self._baudrate
+
+    @baudrate.setter
+    def baudrate(self, baud: int) -> None:
+        self._baudrate = baud
+        try:
+            self._live().baudrate = baud
+        except (self._serial.SerialException, OSError) as e:
+            raise self._lost(e) from e
+
+    @property
+    def in_waiting(self) -> int:
+        try:
+            return int(self._live().in_waiting)
+        except (self._serial.SerialException, OSError) as e:
+            raise self._lost(e) from e
+
+    def read(self, size: int) -> bytes:
+        try:
+            return bytes(self._live().read(size))
+        except (self._serial.SerialException, OSError) as e:
+            raise self._lost(e) from e
+
+    def write(self, data: bytes) -> int | None:
+        try:
+            return self._live().write(data)
+        except (self._serial.SerialException, OSError) as e:
+            raise self._lost(e) from e
+
+    def reopen(self) -> bool:
+        """開き直す（開いていれば何もしない）。開けたら True。"""
+        if self._port is None:
+            try:
+                self._port = self._open()
+            except (self._serial.SerialException, OSError):
+                return False
+        return True
+
+    def close(self) -> None:
+        if self._port is not None:
+            self._port.close()
+            self._port = None
+
+
 def _gnss_log(args: argparse.Namespace) -> int:
     commit = software_commit()
     ntrip = _ntrip_settings(args, os.environ)
     serial = _import_serial()
     keys = _Keyboard()
+    port = _GnssPort(serial, args.port, args.baud)
     try:
-        opened = serial.Serial(args.port, args.baud, timeout=0.1)
-    except serial.SerialException as e:
-        raise SessionError(f"ポートを開けません: {args.port}（{e}）") from e
-    with opened as port:
         logger = GnssLogger(args.root, port, software_commit=commit, port_name=args.port,
-                            baud=args.baud, clock=now_utc)
+                            baud=args.baud, clock=now_utc, reopen=port.reopen)
         print("受信機に問い合わせています…")
         try:
             logger.start()
@@ -1484,9 +1558,16 @@ def _gnss_log(args: argparse.Namespace) -> int:
             _say_awake(awake, "記録中")
             try:
                 while keys.poll() != "q":
-                    logger.poll()
+                    was_lost = logger.lost
+                    logger.poll()           # ポートが切れても投げない（つなぎ直す＝B-369）
+                    if logger.lost != was_lost:
+                        print("\n" + ("受信機のポートが切れました＝記録は続け、つなぎ直します"
+                                      if logger.lost else
+                                      "受信機のポートをつなぎ直し、設定し直しました"))
+                    if logger.lost:
+                        time.sleep(0.05)    # 開き直しを待つ間、空回りしない
                     if relay is not None:
-                        relay.pump(port, logger.last_pvt)
+                        relay.pump(logger, logger.last_pvt)  # 切れている間は流さずに残す
                     if time.monotonic() - last_status >= _STATUS_EVERY_S:
                         line = logger.status_line(time.monotonic() - started)
                         if relay is not None:
@@ -1498,12 +1579,17 @@ def _gnss_log(args: argparse.Namespace) -> int:
         print()
         try:
             if relay is not None:
-                relay.close(port)
-            logger.stop()
-            print(f"受信機を {args.baud} bps・NMEA ありへ戻し、生データの出力と QZSS を出荷時へ"
-                  "戻す設定を送りました（RAM 層）")
-        except (serial.SerialException, OSError) as e:
+                relay.close(logger)
+            if logger.stop():
+                print(f"受信機を {args.baud} bps・NMEA ありへ戻し、生データの出力と QZSS を"
+                      "出荷時へ戻す設定を送りました（RAM 層）")
+            else:
+                print("受信機のポートが切れたままなので、戻す設定は送っていません"
+                      "＝電源が入り直していれば出荷時の設定です")
+        except (GnssError, serial.SerialException, OSError) as e:
             print(f"受信機を戻せませんでした（{e}）＝電源を入れ直すと元に戻ります")
+    finally:
+        port.close()
     print(logger.summary())
     print(logger.solutions())
     if relay is not None:

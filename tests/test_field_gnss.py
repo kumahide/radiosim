@@ -20,7 +20,7 @@ tests/test_field_gnss.py
 
 from __future__ import annotations
 
-import contextlib
+import csv
 import importlib.util
 import json
 import struct
@@ -174,6 +174,23 @@ class _Receiver:
         if lose:
             del self.buffer[before:]            # 受信機は処理したが、返事が PC に届かない
         return len(data)
+
+    def close(self) -> None:
+        pass
+
+    def __enter__(self) -> "_Receiver":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def reboot(self) -> None:
+        """電源が切れて入り直した＝RAM 層の設定（出力・速度・QZSS）が出荷時へ戻る。"""
+        self.rate = 38400
+        self.nmea = True
+        self.outputs = False
+        self.configured = False
+        self.buffer = bytearray(NMEA)
 
 
 def _clock(receiver: _Receiver):
@@ -721,7 +738,7 @@ def test_the_stop_file_ends_a_detached_recording_the_same_way_as_q(tmp_path, mon
 
         @staticmethod
         def Serial(port: str, baud: int, timeout: float):  # noqa: N802 — pyserial の名前
-            return contextlib.nullcontext(receiver)
+            return receiver
 
     monkeypatch.setattr(cli, "_import_serial", lambda: _Serial)
     monkeypatch.setattr(cli, "_Keyboard", cli._Keyboard)   # timed_log が差し替える＝後で戻す
@@ -739,3 +756,138 @@ def test_the_stop_file_ends_a_detached_recording_the_same_way_as_q(tmp_path, mon
     # q と同じ道で終わった＝受信機は始めの速度・NMEA あり・生データなしへ戻った（B-349 の形でない）
     assert (receiver.rate, receiver.nmea, receiver.outputs) == (38400, True, False)
     assert "RAWX" in out
+
+
+class _DroppingReceiver(_Receiver):
+    """記録が始まって `drop_at` 回読まれたら、ハブごと電源が落ちた形でポートが消える（B-369＝
+    2026-10-25 の 3857）。消えている間は読み書きが `OSError`（偽の pyserial の
+    `SerialException`）になり、開き直しは `absent` 回断られる。戻った受信機は再起動して
+    いる（RAM 層の設定が消えた）。つなぎ直して `stop_after` 回読まれたら止めの合図を置く。"""
+
+    def __init__(self, stop_file: Path, *, drop_at: int, absent: int, stop_after: int) -> None:
+        super().__init__(after=[_rawx(100.0 + i) for i in range(40)])
+        self.stop_file = stop_file
+        self.drop_at = drop_at
+        self.absent = absent
+        self.stop_after = stop_after
+        self.gone = False
+        self.dropped = False
+        self.opened = 0
+
+    def _check(self) -> None:
+        if self.gone:
+            raise OSError("ClearCommError failed (PermissionError(13, 'アクセスが拒否されました。'))")
+
+    @property
+    def in_waiting(self) -> int:
+        self._check()
+        return super().in_waiting
+
+    def read(self, size: int) -> bytes:
+        self._check()
+        if self.outputs:
+            if not self.dropped:
+                self.drop_at -= 1
+                if self.drop_at == 0:
+                    self.gone = self.dropped = True
+                    self.reboot()
+            else:
+                self.stop_after -= 1
+                if self.stop_after == 0:
+                    self.stop_file.touch()
+        return super().read(size)
+
+    def write(self, data: bytes) -> int:
+        self._check()
+        return super().write(data)
+
+    def open(self) -> "_DroppingReceiver":
+        self.opened += 1
+        if self.gone:
+            if self.absent > 0:
+                self.absent -= 1
+                raise OSError("could not open port 'COM6': FileNotFoundError")
+            self.gone = False
+        return self
+
+
+def test_a_port_that_drops_mid_log_is_reopened_and_the_receiver_set_up_again(
+        tmp_path, monkeypatch, capsys):
+    # B-369＝ポートが一瞬消えると in_waiting の例外で記録の処理ごと落ち、受信機も戻さず
+    # まとめも出なかった
+    stop_file = tmp_path / "timed_log.stop"
+    receiver = _DroppingReceiver(stop_file, drop_at=10, absent=3, stop_after=10)
+
+    class _Serial:
+        SerialException = OSError
+
+        @staticmethod
+        def Serial(port: str, baud: int, timeout: float):  # noqa: N802 — pyserial の名前
+            return receiver.open()
+
+    monkeypatch.setattr(cli, "_import_serial", lambda: _Serial)
+    monkeypatch.setattr(cli, "_Keyboard", cli._Keyboard)
+    keep_awake = cli._KeepAwake
+    monkeypatch.setattr(cli, "_KeepAwake", lambda: keep_awake(_FakeKernel32(previous=0)))
+    monkeypatch.setattr(G, "SETTLE_S", 0.0)
+    monkeypatch.setattr(G, "REOPEN_EVERY_S", 0.0)
+
+    assert _timed_log().main(["3600", "--port", "COM6", "--root", str(tmp_path / "gnss")],
+                             stop_file=stop_file) == 0
+
+    out = capsys.readouterr().out
+    assert receiver.dropped and not receiver.gone
+    assert receiver.opened == 1 + 3 + 1            # 始め・断られた 3 回・戻った 1 回
+    # 戻った受信機を設定し直して記録を続け、止めの合図で q と同じ道を通って戻した
+    assert (receiver.rate, receiver.nmea, receiver.outputs) == (38400, True, False)
+    assert "ポートが切れた 1 回" in out
+    (directory,) = (tmp_path / "gnss").iterdir()
+    # 生ログは切れる前も後も、受けたバイトを全部持つ
+    chunks = list(read_raw(directory, raw_file=G.RAW_FILE, index_file=G.INDEX_FILE))
+    assert b"".join(c for _t, c in chunks) == bytes(receiver.sent)
+    rows = list(csv.DictReader((directory / G.EVENTS_FILE).open(encoding="utf-8")))
+    assert [r["event"] for r in rows] == ["lost", "reconnected"]
+    assert "ClearCommError" in rows[0]["detail"]
+    assert "38400 bps で応えた" in rows[1]["detail"]    # 再起動していた＝出荷時の速度
+    assert rows[0]["pc_utc"] <= rows[1]["pc_utc"]
+
+
+def test_a_port_that_never_comes_back_ends_with_a_summary_and_no_restore(tmp_path):
+    # B-369 の ④＝戻らないまま止めても、まとめは出て、届かない受信機へは書かない
+    receiver = _Receiver(after=[_rawx(1.0), _rawx(2.0)])
+    tried: list[float] = []
+    logger = G.GnssLogger(tmp_path, receiver, software_commit="abc123", port_name="COM5",
+                          baud=38400, clock=_clock(receiver), ticks=receiver.ticks,
+                          reopen=lambda: tried.append(receiver.t) or False)
+    directory = logger.start()
+    _drain(logger, receiver, reads=20)
+
+    def unplugged(*_a: object) -> bytes:
+        raise G.PortLost("ポートが切れました: COM5（ClearCommError failed）")
+    receiver.read = receiver.write = unplugged  # type: ignore[method-assign]
+    written = len(receiver.written)
+    logger.poll()
+    assert logger.lost
+    assert "ポートが切れています" in logger.status_line(10.0)
+    for _ in range(30):
+        receiver.t += 0.1
+        logger.poll()
+    assert len(tried) == int(3.0 / G.REOPEN_EVERY_S)     # 間をあけて開き直しを試みた
+    assert logger.write(b"rtcm") == 0                   # 補正は流さずに捨てる
+    assert logger.stop() is False                       # 戻す設定は送らない
+    assert len(receiver.written) == written
+    rows = list(csv.DictReader((directory / G.EVENTS_FILE).open(encoding="utf-8")))
+    assert [r["event"] for r in rows] == ["lost", "stopped_while_lost"]
+    assert "ポートが切れた 1 回（計 3 秒・切れたまま止めた" in logger.summary()
+    assert logger.counts["rawx"] == 2
+
+
+def test_a_port_lost_while_starting_stops_the_start(tmp_path):
+    receiver = _Receiver()
+
+    def unplugged(*_a: object) -> bytes:
+        raise G.PortLost("ポートが切れました: COM5")
+    receiver.read = unplugged  # type: ignore[method-assign]
+    with pytest.raises(G.PortLost):
+        _logger(tmp_path, receiver).start()
+    assert list(tmp_path.iterdir()) == []

@@ -7,6 +7,13 @@ GNSS 受信機（u-blox ZED-X20P）の**生データの記録器**＝静止観�
       gnss.json       … ヘッダ（受信機の版・書いた設定・コミット）。開始時に 1 回だけ書く
       gnss.ubx        … 受信機から届いたバイト列そのまま。**追記のみ**
       gnss_index.csv  … そのバイト列を PC が受けた時刻（読み出し 1 回 1 行）。**追記のみ**
+      gnss_events.csv … ポートが切れた・つなぎ直した・切れたまま止めた（起きたときだけ作る）。
+                        **追記のみ**
+
+**ポートが切れても記録は止めない**（B-369＝2026-10-25 の 3857 でハブが一瞬データの口を切り、
+記録の処理ごと落ちた）。切れた時刻を残し、`REOPEN_EVERY_S` ごとに開き直す。開けたら始め方の
+1〜4 をやり直す＝ハブごと電源が落ちると受信機も再起動し、RAM 層の設定が消えている（始めの
+速度で応えれば再起動していた）。戻らないまま止めたら、受信機は戻さずにまとめを出して終える。
 
 無線のセッション（`session.py`）とは別のフォルダ＝静止観測は TX/RX の雛形なしに回す
 （サイトごとに一度・受け入れ試験の三角点と水準点）。**位置の解はここでは作らない**＝
@@ -72,6 +79,8 @@ GNSS_LOG_FORMAT = 1
 HEADER_FILE = "gnss.json"
 RAW_FILE = "gnss.ubx"
 INDEX_FILE = "gnss_index.csv"
+EVENTS_FILE = "gnss_events.csv"
+EVENT_COLUMNS = ("pc_utc", "event", "detail")
 
 # 問い合わせ・設定への返事を待つ上限。MON-VER も ACK も、届くなら 1 秒かからない。
 REPLY_WAIT_S = 3.0
@@ -131,6 +140,9 @@ NMEA_KEY = ("CFG-UART1OUTPROT-NMEA", 0x10740002)
 # 替える＝2026-10-16 の実機）＝新しい速度で MON-VER が返ることで確かめる。
 SETTLE_S = 0.3
 
+# ポートが切れた後に開き直しを試みる間隔（B-369）。
+REOPEN_EVERY_S = 0.5
+
 
 def port_items(baud: int, nmea: int) -> tuple[tuple[str, int, int], ...]:
     """UART1 の速度と NMEA の出力の設定。PC とはボードの USB シリアル変換＝UART1 でつながる。"""
@@ -141,8 +153,17 @@ class GnssError(SessionError):
     """受信機が応えない・設定を断った・ログの約束が破れたとき。"""
 
 
+class PortLost(GnssError):
+    """ポートが切れた（USB ハブの給電のやり直し・抜き差し＝B-369）。ポートの読み書きの口が
+    投げる（`cli._GnssPort` が pyserial の例外をこれに替える）。"""
+
+
 class Port(Protocol):
-    baudrate: int
+    @property
+    def baudrate(self) -> int: ...
+
+    @baudrate.setter
+    def baudrate(self, baud: int) -> None: ...
 
     @property
     def in_waiting(self) -> int: ...
@@ -458,7 +479,10 @@ class GnssLogger:
         baud: int, clock: Callable[[], str], ticks: Callable[[], float] = time.monotonic,
         outputs: tuple[tuple[str, int, int], ...] = OUTPUTS, log_baud: int = LOG_BAUD,
         signals: tuple[tuple[str, int, int], ...] = SIGNALS,
+        reopen: Callable[[], bool] | None = None,
     ):
+        """`reopen` はポートが切れた（`PortLost`）後に開き直す口＝開けたら True。無ければ
+        切れたまま記録を終える（止めの合図を待つ）。"""
         if not software_commit:
             raise GnssError("ソフトウェアのコミットが空です（刻印の 1 項目）")
         self._root = Path(root)
@@ -488,6 +512,13 @@ class GnssLogger:
         self.single_with_diff = 0                     # 単独のうち補正（SBAS・HAS）を使った回
         self.first_rtcm_utc: datetime | None = None   # 受信機が RTCM を使い始めた回の時刻
         self.first_fix_after_s: float | None = None   # そこから最初の RTK Fix まで
+        self._reopen = reopen
+        self._configuring = False                     # 設定の最中＝返事を集め、切れたら投げる
+        self.lost_since: float | None = None          # ポートが切れた時刻（ticks）。つながっていれば None
+        self._next_reopen = 0.0
+        self._failed_this_outage = False
+        self.disconnects = 0
+        self.lost_s = 0.0                             # 切れていた秒の合計（戻った分と、止めた時点の分）
 
     # 始め方 -------------------------------------------------------------------
 
@@ -495,18 +526,7 @@ class GnssLogger:
         """問い合わせ → 設定 → ACK を確かめ → 速度を上げ、フォルダを作ってヘッダを書く。"""
         started = self._clock()
         parse_utc(started)
-        self.version = parse_mon_ver(self._find_receiver().payload)
-        settings = self._outputs + self._signals
-        ack = self._ask(valset(settings),
-                        lambda m: m.kind in (ACK_ACK, ACK_NAK) and m.payload[:2] == bytes(CFG_VALSET),
-                        "受信機が CFG-VALSET に応えません")
-        if ack.kind == ACK_NAK:
-            raise GnssError("受信機が設定（CFG-VALSET）を断りました（NAK）。キーがこの版の"
-                            f"受信機に無いかもしれません: {[n for n, _k, _v in settings]}")
-        self._switch(self._log_baud, nmea=0)
-        self._ask(frame(MON_VER), lambda m: m.kind == MON_VER,
-                  f"{self._log_baud} bps に切り替えた後、受信機が応えません"
-                  f"（電源を入れ直すと元の速度に戻ります）")
+        self._configure()
         name = "gnss-" + parse_utc(started).strftime("%Y%m%dT%H%M%SZ")
         directory = self._root / name
         if directory.exists():
@@ -521,6 +541,27 @@ class GnssLogger:
             self._append(chunk, pc_utc)
         self._pending.clear()
         return directory
+
+    def _configure(self) -> None:
+        """始め方の 1〜4（問い合わせ → 設定 → ACK → 速度を上げて問い直す）。記録を始めるときと、
+        切れたポートを開き直したとき（B-369）に通る。"""
+        self._configuring = True
+        try:
+            self.version = parse_mon_ver(self._find_receiver().payload)
+            settings = self._outputs + self._signals
+            ack = self._ask(valset(settings),
+                            lambda m: (m.kind in (ACK_ACK, ACK_NAK)
+                                       and m.payload[:2] == bytes(CFG_VALSET)),
+                            "受信機が CFG-VALSET に応えません")
+            if ack.kind == ACK_NAK:
+                raise GnssError("受信機が設定（CFG-VALSET）を断りました（NAK）。キーがこの版の"
+                                f"受信機に無いかもしれません: {[n for n, _k, _v in settings]}")
+            self._switch(self._log_baud, nmea=0)
+            self._ask(frame(MON_VER), lambda m: m.kind == MON_VER,
+                      f"{self._log_baud} bps に切り替えた後、受信機が応えません"
+                      f"（電源を入れ直すと元の速度に戻ります）")
+        finally:
+            self._configuring = False
 
     def _header(self, name: str, started: str) -> dict[str, Any]:
         assert self.version is not None
@@ -555,6 +596,8 @@ class GnssLogger:
             self._port.baudrate = baud
             try:
                 reply = self._ask(frame(MON_VER), lambda m: m.kind == MON_VER, "")
+            except PortLost:
+                raise                           # 応えないのではなく、ポートが無い
             except GnssError:
                 continue
             self.baud_at_start = baud
@@ -572,13 +615,85 @@ class GnssLogger:
             self.poll()
         self._port.baudrate = baud
 
-    def stop(self) -> None:
+    def stop(self) -> bool:
         """始めの速度・NMEA ありへ書き戻し、出力と衛星系を出荷時の 0 へ戻す（RAM 層・1 回の
-        VALSET）。記録を始める前なら何もしない。"""
+        VALSET）。戻す設定を送れたら True。記録を始める前なら何もしない（False）。
+        ポートが切れたままなら送らずに、切れたまま止めたことを残す（False）＝受信機が再起動して
+        いれば RAM 層はもう出荷時で、そうでなくても届かない。途中で切れたら `PortLost`。"""
         if self.directory is None:
+            return False
+        if self.lost_since is not None:
+            lost_s = self._ticks() - self.lost_since
+            self.lost_s += lost_s
+            self._event("stopped_while_lost", f"切れてから {lost_s:.1f} 秒")
+            return False
+        self._configuring = True
+        try:
+            self._switch(self._baud, nmea=1,
+                         also=tuple((n, k, 0) for n, k, _v in self._outputs + self._signals))
+        finally:
+            self._configuring = False
+        return True
+
+    def write(self, data: bytes) -> int | None:
+        """補正（RTCM）を受信機へ流す口（`NtripRelay` にポートの代わりに渡す）。切れている間は
+        捨てる（補正は ntrip.rtcm に残り、切れていた間は gnss_events.csv で分かる）。"""
+        if self.lost_since is not None:
+            return 0
+        try:
+            return self._port.write(data)
+        except PortLost as e:
+            self._lose(e)
+            return 0
+
+    @property
+    def lost(self) -> bool:
+        return self.lost_since is not None
+
+    # 切れたとき（B-369） --------------------------------------------------------
+
+    def _lose(self, error: PortLost) -> None:
+        self.lost_since = self._next_reopen = self._ticks()
+        self._failed_this_outage = False
+        self.disconnects += 1
+        self._event("lost", str(error))
+
+    def _reconnect(self) -> None:
+        """`REOPEN_EVERY_S` ごとに開き直し、開けたら設定し直す。設定し直せなければ次の回に
+        また試す（電源が入り直したばかりの受信機は、すぐには応えない）。"""
+        assert self.lost_since is not None
+        now = self._ticks()
+        if self._reopen is None or now < self._next_reopen:
             return
-        self._switch(self._baud, nmea=1,
-                     also=tuple((n, k, 0) for n, k, _v in self._outputs + self._signals))
+        self._next_reopen = now + REOPEN_EVERY_S
+        if not self._reopen():
+            return
+        previous = self.version
+        try:
+            self._configure()
+        except GnssError as e:              # PortLost も＝また切れた
+            if not self._failed_this_outage:
+                self._event("reconnect_failed", str(e))
+                self._failed_this_outage = True
+            return
+        lost_s = self._ticks() - self.lost_since
+        self.lost_s += lost_s
+        self.lost_since = None
+        rebooted = "再起動していた＝設定し直した" if self.baud_at_start == self._baud else \
+            "設定は残っていた＝念のため設定し直した"
+        changed = "" if previous == self.version else "・受信機の版が替わった"
+        self._event("reconnected", f"切れて {lost_s:.1f} 秒・{self.baud_at_start} bps で応えた"
+                                   f"（{rebooted}）{changed}")
+
+    def _event(self, event: str, detail: str) -> None:
+        assert self.directory is not None
+        path = self.directory / EVENTS_FILE
+        new = not path.exists()
+        with path.open("a", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            if new:
+                writer.writerow(EVENT_COLUMNS)
+            writer.writerow((self._clock(), event, detail))
 
     def _ask(self, request: bytes, wanted: Callable[[UbxMessage], bool], what: str) -> UbxMessage:
         """`request` を送り、`wanted` の返事が来るまで `RESEND_S` ごとに送り直す（B-350）。
@@ -600,8 +715,18 @@ class GnssLogger:
     # 読み ---------------------------------------------------------------------
 
     def poll(self) -> None:
-        """ポートから 1 回読み、書いて数える。"""
-        chunk = self._port.read(max(1, self._port.in_waiting))
+        """ポートから 1 回読み、書いて数える。記録の途中で切れたら、切れたことを残して
+        つなぎ直しへ回る（設定の最中に切れたら `PortLost` を投げる＝始められない／やり直せない）。"""
+        if self.lost_since is not None and not self._configuring:
+            self._reconnect()
+            return
+        try:
+            chunk = self._port.read(max(1, self._port.in_waiting))
+        except PortLost as e:
+            if self.directory is None or self._configuring:
+                raise
+            self._lose(e)
+            return
         if not chunk:
             return
         pc_utc = self._clock()
@@ -618,7 +743,7 @@ class GnssLogger:
         self.bytes_written += len(chunk)
 
     def _take(self, message: UbxMessage) -> None:
-        if self.directory is None and message.kind in (MON_VER, ACK_ACK, ACK_NAK):
+        if self._configuring and message.kind in (MON_VER, ACK_ACK, ACK_NAK):
             self._replies.append(message)
         try:
             if message.kind == RXM_RAWX:
@@ -669,6 +794,9 @@ class GnssLogger:
         minutes, seconds = divmod(int(elapsed_s), 60)
         hours, minutes = divmod(minutes, 60)
         parts = [f"{hours:d}:{minutes:02d}:{seconds:02d}"]
+        if self.lost_since is not None:
+            parts.append(f"⚠ 受信機のポートが切れています（{self._ticks() - self.lost_since:.0f} 秒）"
+                         "＝つなぎ直しを試みています")
         rawx = self.last_rawx
         parts.append("RAWX まだなし" if rawx is None else
                      f"RAWX 信号 {rawx.signals}（擬似距離 {rawx.pr_valid}・搬送波位相 {rawx.cp_valid}）")
@@ -681,10 +809,15 @@ class GnssLogger:
 
     def summary(self) -> str:
         stats = self.stream.stats
-        return (f"記録 {self.bytes_written} バイト・RAWX {self.counts['rawx']} 回"
+        line = (f"記録 {self.bytes_written} バイト・RAWX {self.counts['rawx']} 回"
                 f"（欠け {self.rawx_gaps}）・SFRBX {self.counts['sfrbx']}・NAV-PVT {self.counts['pvt']}"
                 f"・検査和の不一致 {stats.checksum_errors}・UBX の外 {stats.other_bytes} バイト"
                 f"・読めなかった中身 {self.undecoded}")
+        if self.disconnects:
+            line += (f"・ポートが切れた {self.disconnects} 回（計 {self.lost_s:.0f} 秒"
+                     f"{'・切れたまま止めた' if self.lost_since is not None else ''}"
+                     f"＝{EVENTS_FILE}）")
+        return line
 
     def solutions(self) -> str:
         """解の状態の数（NAV-PVT の回ごと）。RTCM を使っていれば、最初の Fix までの秒。"""
