@@ -114,6 +114,13 @@ export function recordBaseline(cwd, session, paths) {
   return true;
 }
 
+/** この会話の控えを取った時刻（ミリ秒）。無ければ null。 */
+export function baselineAt(cwd, session) {
+  if (!session) return null;
+  const base = readAll(cwd)[session];
+  return base && Number.isFinite(base.at) ? base.at : null;
+}
+
 /** この番のうちに中身が動いたパスの集合。控えが無ければ null（＝全部を見る）。
  *  控えに無いパス（番の初めは HEAD のままだった）は「動いた」。 */
 export function movedThisTurn(cwd, session, paths) {
