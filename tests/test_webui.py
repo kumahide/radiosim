@@ -639,6 +639,28 @@ def test_closing_sends_the_unsent_inputs_before_bye():
     assert handler.index("sendUnsentOnLeave()") < handler.index("sendBeacon(")
 
 
+def test_closing_keeps_each_send_inside_the_keepalive_limit():
+    # B-417＝`keepalive` の本文は合わせて 64 KiB まで。欄を先に別の送りで出し（大きな表に巻き込まない）、
+    # 入らない複数経路の表は直した行だけ（`batch_rows`）。B-418＝返事待ちの送りも載せる
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    body = js[js.index("function sendUnsentOnLeave()"):]
+    body = body[:body.index("\n}\n")]
+    assert "new Blob([text]).size" in body and "room" in body
+    assert body.index("JSON.stringify({ changes })") < body.index("sheets: { [name]: sheets[name] }")
+    assert "batchRowsBody()" in body
+    assert "sentChanges" in body and "sheetsInFlight" in body
+    room = js[js.index("const KEEPALIVE_ROOM"):].split("\n", 1)[0]
+    assert "60 * 1024" in room                          # 64 KiB より小さい
+    rows = js[js.index("function batchRowsBody()"):]
+    rows = rows[:rows.index("\n}\n")]
+    assert "batchOnServer.length !== rows.length" in rows and "batch_rows" in rows
+    pend = js[js.index("async function sendPending()"):]
+    pend = pend[:pend.index("\n}\n")]
+    assert pend.index("Object.assign(sentChanges, changes)") < pend.index("await sendInputs")
+    recv = js[js.index("function receiveSheets(s)"):]
+    assert recv.index("batchOnServer = rowsJson(s.batch)") < recv.index("JSON.stringify(s) ===")
+
+
 def test_saving_waits_for_inputs_already_on_their_way():
     # B-410＝保存の前の送り切りは、送っている最中の送り（左の列・面の表・面の切り替え）も待ち、
     # 届かなかったものが残れば保存へ進まない（呼び手の全部が結果を見る）

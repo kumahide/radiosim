@@ -12,6 +12,7 @@ let dbDigits = 1;                          // dB の桁（サーバーの `units
 let revision = 0;
 let map = null;
 const pending = {};
+const sentChanges = {};                    // 送って返事を待っている欄（B-418）
 let timer = null;
 
 function fmt(text, values) {
@@ -817,6 +818,9 @@ let sheetExports = [];                     // 外から足した成果物（`web
 let workspace = "batch";
 let current = {};                          // 入力の集合（ベースの行と区間の薄字）
 let sheets = null;                         // 面の入力＝画面で直した写し（送る元）
+let batchOnServer = null;                  // サーバーが持つと分かっている複数経路の表（行ごとの JSON・B-417）
+const sheetsInFlight = {};                 // 返事を待っている面の送りの数（B-418）
+const rowsJson = (rows) => (rows || []).map((r) => JSON.stringify(r));
 const dirty = new Set();                   // 送りかけの面
 let sheetTimer = null;
 let inflight = 0;
@@ -1005,12 +1009,18 @@ async function sendSheets() {
   const body = {};
   dirty.forEach((name) => { body[name] = sheets[name]; });
   dirty.clear();
+  const names = Object.keys(body);
+  const sentBatch = body.batch ? rowsJson(body.batch) : null;   // 送った時点の写し（後で打ち直しても変わらない）
+  names.forEach((name) => { sheetsInFlight[name] = (sheetsInFlight[name] || 0) + 1; });
   inflight++;
   try {
     // 届かなければ面を送りかけへ戻して送り直す（今の写しを送る＝待つ間の打ち直しも載る・B-388）
-    if (await sendInputs({ sheets: body }) === "down") Object.keys(body).forEach((name) => dirty.add(name));
+    const got = await sendInputs({ sheets: body });
+    if (got === "down") names.forEach((name) => dirty.add(name));
+    else if (got === "ok" && sentBatch) batchOnServer = sentBatch;
   } finally {
     inflight--;
+    names.forEach((name) => { sheetsInFlight[name] -= 1; });
   }
   if (dirty.size && !sheetTimer) sheetTimer = setTimeout(flushSheet, RETRY_MS);
 }
@@ -1034,6 +1044,7 @@ function sheetBusy() {
 // ポーリングの面の入力＝表の中に焦点が無く送りかけも無いときだけ描き直す
 function receiveSheets(s) {
   if (!s || (sheets && sheetBusy())) return;
+  batchOnServer = rowsJson(s.batch);       // サーバーが持つ表＝閉じるときに直した行を見分ける元（B-417）
   if (sheets && JSON.stringify(s) === JSON.stringify(sheets)) return;
   sheets = s;
   renderSheet();
@@ -1669,7 +1680,10 @@ async function sendPending() {
   timer = null;
   const changes = Object.assign({}, pending);
   Object.keys(pending).forEach((k) => delete pending[k]);
-  if (await sendInputs({ changes }) !== "down") return;
+  Object.assign(sentChanges, changes);     // 返事を待つ間に閉じても、閉じるときの送りに載せる（B-418）
+  const got = await sendInputs({ changes });
+  Object.keys(changes).forEach((k) => { if (sentChanges[k] === changes[k]) delete sentChanges[k]; });
+  if (got !== "down") return;
   // 届かなければ送りかけへ戻す（待つ間に打ち直した値は上書きしない）・2 秒後に送り直す（B-388）
   Object.keys(changes).forEach((k) => { if (!(k in pending)) pending[k] = changes[k]; });
   if (!timer) timer = setTimeout(flush, RETRY_MS);
@@ -2695,17 +2709,40 @@ async function poll() {
 
 // 閉じる前に、まだ送っていない入力（打ちかけの 300ms 待ち・送り直し待ち）と表を送る＝閉じる直前の
 // 入力も次の起動へ持ち越す（B-416）。`keepalive` の送りはページが消えても届く（`sendBeacon` と違い
-// 鍵の頭を付けられる）。届かなくても閉じるのは止めない
+// 鍵の頭を付けられる）。届かなくても閉じるのは止めない。
+// ⚠️ `keepalive` の本文は合わせて 64 KiB まで（B-417＝既定の行で 300 行の表が約 70 KB）＝欄を先に
+// 別の送りで出し（表が大きくても欄は落とさない）、表は面ごとに入るものだけ送る。入らない複数経路の
+// 表は、サーバーが持つ写しと違う行だけ（`batch_rows`）。返事を待っている送り（ページと一緒に
+// 打ち切られうる）も載せる（B-418＝欄は `sentChanges`・表は `sheetsInFlight`）
+const KEEPALIVE_ROOM = 60 * 1024;          // 64 KiB から頭の分を残す
+
+function batchRowsBody() {
+  const rows = (sheets && sheets.batch) || [];
+  if (!batchOnServer || batchOnServer.length !== rows.length) return null;   // 行の数が違えば合わせようがない
+  const changed = {};
+  rows.forEach((r, i) => { if (JSON.stringify(r) !== batchOnServer[i]) changed[i] = r; });
+  return Object.keys(changed).length ? JSON.stringify({ batch_rows: { n: rows.length, rows: changed } }) : null;
+}
+
 function sendUnsentOnLeave() {
-  const body = {};
-  if (Object.keys(pending).length) body.changes = Object.assign({}, pending);
-  if (dirty.size) {
-    body.sheets = {};
-    dirty.forEach((name) => { body.sheets[name] = sheets[name]; });
-  }
-  if (!body.changes && !body.sheets) return;
-  fetch("/api/inputs", { method: "POST", headers: HEAD, body: JSON.stringify(body), keepalive: true })
-    .catch(() => {});
+  let room = KEEPALIVE_ROOM;
+  const send = (text) => {
+    const size = new Blob([text]).size;
+    if (size > room) return false;
+    room -= size;
+    fetch("/api/inputs", { method: "POST", headers: HEAD, body: text, keepalive: true }).catch(() => {});
+    return true;
+  };
+  const changes = Object.assign({}, sentChanges, pending);   // 新しい打鍵が勝つ
+  if (Object.keys(changes).length) send(JSON.stringify({ changes }));
+  if (!sheets) return;
+  const names = new Set(dirty);
+  Object.keys(sheetsInFlight).forEach((name) => { if (sheetsInFlight[name] > 0) names.add(name); });
+  names.forEach((name) => {
+    if (send(JSON.stringify({ sheets: { [name]: sheets[name] } })) || name !== "batch") return;
+    const rows = batchRowsBody();
+    if (rows) send(rows);
+  });
 }
 
 window.addEventListener("pagehide", () => {

@@ -53,6 +53,21 @@ class UnknownKeyError(ValueError):
     """入力の集合に無い鍵、または文字列でない値を受けた。"""
 
 
+def _batch_patch(obj: Any) -> "tuple[int, dict[int, Any]]":
+    """`batch_rows` の形を確かめ、(行数, {行番号: 行}) にする（行の中身は表の検査に任せる）。"""
+    if not isinstance(obj, dict) or set(obj) != {"n", "rows"}:
+        raise sheets_mod.SheetError("batch_rows: not {n, rows}")
+    n, rows = obj["n"], obj["rows"]
+    if not isinstance(n, int) or isinstance(n, bool) or n < 0 or not isinstance(rows, dict):
+        raise sheets_mod.SheetError("batch_rows: bad n or rows")
+    out: dict[int, Any] = {}
+    for key, row in rows.items():
+        if not (isinstance(key, str) and key.isdigit() and int(key) < n):
+            raise sheets_mod.SheetError(f"batch_rows: bad row number {key!r}")
+        out[int(key)] = row
+    return n, out
+
+
 class AppState:
     """入力・版・見出しを 1 つの錠で持つ（計算のスレッドと HTTP のスレッドが触る）。"""
 
@@ -75,13 +90,19 @@ class AppState:
 
     # ---- 入力 -------------------------------------------------------------
     def update(self, changes: dict, *, workspace: "str | None" = None,
-               sheets: "dict | None" = None, profile: "str | None" = None) -> int:
+               sheets: "dict | None" = None, profile: "str | None" = None,
+               batch_rows: "dict | None" = None) -> int:
         """変えた欄・面・面の入力・計算方式を受け、今の版を返す。
 
         全部を検査してから 1 回で反映する＝どこか 1 つでも形が違えば何も変えない
         （知らない鍵は `UnknownKeyError`・面の形の誤りは `sheets.SheetError`・知らない方式は
         `ValueError`）。面の入力は面ごとに丸ごと差し替える（行の一部だけは送らない）。
         方式を変えるのは `.rsproj` を開いたときだけ（画面に欄は無い）。
+
+        `batch_rows`＝複数経路の表の**直した行だけ**（`{"n": 行数, "rows": {"行番号": 行}}`）。
+        窓を閉じるときにだけ使う（B-417）＝閉じるときの送り（`keepalive`）は本文が 64 KiB までなので、
+        大きな表は丸ごとでは送れない。持っている表の行数が `n` と違えば（行を足した・消した
+        送りが届いていない）、どの行かが合わないので断る（`SheetError`・何も変えない）。
         """
         bad = sorted(str(k) for k, v in changes.items()
                      if k not in self._inputs or not isinstance(v, str))
@@ -94,7 +115,19 @@ class AppState:
         if profile is not None:
             calc_profile.require(profile)
         checked = {name: sheets_mod.check(name, value) for name, value in (sheets or {}).items()}
+        patch = _batch_patch(batch_rows) if batch_rows is not None else None
+        if patch is not None and "batch" in checked:
+            raise sheets_mod.SheetError("batch_rows: with a whole batch")
         with self._cond:
+            if patch is not None:
+                n, rows = patch
+                current = self._sheets["batch"]
+                if len(current) != n:
+                    raise sheets_mod.SheetError(f"batch_rows: {n} rows, the table has {len(current)}")
+                merged = list(current)
+                for i, row in rows.items():
+                    merged[i] = row
+                checked["batch"] = sheets_mod.check("batch", merged)
             changed = {k: v for k, v in changes.items() if self._inputs[k] != v}
             new_sheets = {n: v for n, v in checked.items() if self._sheets[n] != v}
             new_ws = workspace if workspace not in (None, self._workspace) else None

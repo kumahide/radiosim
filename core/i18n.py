@@ -475,19 +475,21 @@ _STRINGS: dict[str, dict[str, str]] = {
             "Shadowed stretches are charged both diffraction loss and vegetation "
             "attenuation — the total reads high (safe side), and is unverified.",
         "html_scope_resolution_high":
-            "Terrain sampled at the \"high\" resolution step: one sample at each edge "
-            "of every 5 m-layer DEM pixel the path crosses "
+            "Terrain sampled at the \"high\" resolution step: samples placed on the "
+            "5 m-layer DEM pixels the path crosses "
             "({px_lo}-{px_hi} m per pixel in Japan); a coarser step lowers the "
-            "diffraction loss (up to +407% measured against \"low\", {m} m spacing).",
+            "diffraction loss (up to +407% against \"low\", {m} m spacing, measured "
+            "with the 3.x method).",
         "html_scope_resolution_medium":
-            "Terrain sampled at the \"medium\" resolution step: one sample at each edge "
-            "of every 10 m-layer DEM pixel the path crosses "
+            "Terrain sampled at the \"medium\" resolution step: samples placed on the "
+            "10 m-layer DEM pixels the path crosses "
             "({px_lo}-{px_hi} m per pixel in Japan); a coarser step lowers the "
-            "diffraction loss (up to +407% measured against \"low\", {m} m spacing).",
+            "diffraction loss (up to +407% against \"low\", {m} m spacing, measured "
+            "with the 3.x method).",
         "html_scope_resolution_low":
             "Terrain sampled at the \"low\" resolution step ({m} m spacing, which "
             "skips DEM pixels by design); a finer step raises the diffraction loss "
-            "(up to +407% measured against \"high\").",
+            "(up to +407% against \"high\", measured with the 3.x method).",
         # 較正の席（3.5 で埋まる）＝**空でも欄を置く**。欄が無いと「較正した結果」と
         # 「較正していない結果」が同じ顔で出る。
         "html_calib_profile":   "Calibration profile",
@@ -1240,16 +1242,16 @@ _STRINGS: dict[str, dict[str, str]] = {
             "遮蔽区間：回折損と植生減衰を重ねて計上するため、"
             "合計は大きめ（安全側）に出る。合成方法自体は未検証",
         "html_scope_resolution_high":
-            "地形の解像度は「高」（経路が通る 5m 層 DEM 画素の縁ごとに標本を置いて計算・"
+            "地形の解像度は「高」（経路が通る 5m 層 DEM 画素に合わせて標本を置いて計算・"
             "1 画素は日本で {px_lo}〜{px_hi} m）。段階を粗くすると回折損は小さく出るため、"
-            "「低」（{m} m 間隔）との実測差は最大 +407%",
+            "「低」（{m} m 間隔）との実測差は 3.x の方式で最大 +407%",
         "html_scope_resolution_medium":
-            "地形の解像度は「中」（経路が通る 10m 層 DEM 画素の縁ごとに標本を置いて計算・"
+            "地形の解像度は「中」（経路が通る 10m 層 DEM 画素に合わせて標本を置いて計算・"
             "1 画素は日本で {px_lo}〜{px_hi} m）。段階を粗くすると回折損は小さく出るため、"
-            "「低」（{m} m 間隔）との実測差は最大 +407%",
+            "「低」（{m} m 間隔）との実測差は 3.x の方式で最大 +407%",
         "html_scope_resolution_low":
             "地形の解像度は「低」（{m} m 間隔で画素を飛ばして計算）。段階を細かくすると"
-            "回折損が増えるため、「高」との実測差は最大 +407%",
+            "回折損が増えるため、「高」との実測差は 3.x の方式で最大 +407%",
         "html_calib_profile":   "較正プロファイル",
         "html_calib_none":      "未適用（実測による補正なし）",
         "html_verdict_scope":

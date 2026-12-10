@@ -16,7 +16,9 @@ webui/server.py
     GET  /api/state?after=N      … 長いポーリング（変化の数が N を越えたら返る）
     POST /api/inputs             … `{"changes": {鍵: 値}}`＝変えた欄だけ。作業面（ステージ10a）は
                                    `"workspace": 面` と `"sheets": {面: 入力}`（面ごとに丸ごと）も
-                                   受ける＝3 つのどれか 1 つは要る・形の誤りは 400
+                                   受ける。窓を閉じるときだけ `"batch_rows": {"n", "rows"}`＝
+                                   複数経路の表の直した行だけ（B-417・行数が違えば 400）。
+                                   4 つのどれか 1 つは要る・形の誤りは 400
     POST /api/project/save       … 今の入力と面を `.rsproj` の文字列で返す `{"text", "name", "warnings"}`
                                    （ファイルを書くのは画面＝ステージ10d）
     POST /api/settings           … `{"key", "value"}`＝「設定」の枠の 1 項目を保存して効かせる
@@ -793,7 +795,7 @@ def _make_handler(app: WebServer) -> type:
                 return self._send(204, b"", "text/plain; charset=utf-8")
             if parts.path == "/api/inputs":
                 body = self._body()
-                if body is None or not ({"changes", "workspace", "sheets"} & set(body)):
+                if body is None or not ({"changes", "workspace", "sheets", "batch_rows"} & set(body)):
                     return self._json(400, {"error": "bad body"})
                 changes = body.get("changes", {})
                 workspace = body.get("workspace")
@@ -802,7 +804,8 @@ def _make_handler(app: WebServer) -> type:
                     return self._json(400, {"error": "bad body"})
                 try:
                     version = app.worker.submit(changes, workspace=workspace,
-                                                sheets=body.get("sheets"))
+                                                sheets=body.get("sheets"),
+                                                batch_rows=body.get("batch_rows"))
                 except UnknownKeyError as e:
                     return self._json(400, {"error": f"unknown: {e}"})
                 except SheetError as e:

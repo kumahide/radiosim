@@ -317,6 +317,51 @@ def test_the_api_takes_a_table_larger_than_the_old_limit(web):
     assert _post(web, {"sheets": {"batch": rows}})[0] == 200
 
 
+def _batch(srv):
+    return srv.worker.state.workspace_snapshot()[2]["batch"]
+
+
+def test_the_api_takes_only_the_edited_rows_of_the_batch(web):
+    # B-417＝閉じるときは大きな表を丸ごと送れない（`keepalive` は 64 KiB まで）＝直した行だけ
+    rows = [{**_ROW, "id": f"R{i}", "note": "x" * 40} for i in range(600)]
+    assert _post(web, {"sheets": {"batch": rows}})[0] == 200
+    before = web.worker.state.version
+    edited = {**rows[417], "h_rx": "7"}
+    patch = {"batch_rows": {"n": 600, "rows": {"417": edited}}, "changes": {"freq": "922.0"}}
+    assert len(json.dumps(patch)) < 1024
+    assert _post(web, patch)[0] == 200
+    got = _batch(web)
+    assert len(got) == 600 and got[417]["h_rx"] == "7" and got[417]["id"] == "R417"
+    assert got[416]["h_rx"] == _ROW["h_rx"] and got[416]["id"] == "R416"
+    assert web.worker.state.version == before + 1           # 欄と行を 1 回で
+    assert web.worker.state.snapshot()[1]["freq"] == "922.0"
+
+
+@pytest.mark.parametrize("patch", [
+    {"n": 2, "rows": {"0": _ROW}},                  # 行の数が違う（足した・消した送りが届いていない）
+    {"n": 1, "rows": {"1": _ROW}},                  # 表の外
+    {"n": 1, "rows": {"-1": _ROW}},
+    {"n": 1, "rows": {"0": {"id": 1}}},             # 行の形は表の検査で
+    {"n": 1, "rows": [_ROW]},
+    {"n": "1", "rows": {"0": _ROW}},
+    {"n": True, "rows": {"0": _ROW}},
+    {"rows": {"0": _ROW}},
+])
+def test_the_api_rejects_rows_that_do_not_fit_the_table(web, patch):
+    assert _post(web, {"sheets": {"batch": [_ROW]}})[0] == 200
+    before = web.worker.state.version
+    assert _post(web, {"batch_rows": patch, "changes": {"freq": "922.0"}})[0] == 400
+    assert web.worker.state.version == before                 # 欄も変えない
+    assert [r["id"] for r in _batch(web)] == [_ROW["id"]]
+
+
+def test_the_api_rejects_rows_together_with_the_whole_batch(web):
+    before = web.worker.state.version
+    body = {"sheets": {"batch": [_ROW]}, "batch_rows": {"n": 1, "rows": {"0": _ROW}}}
+    assert _post(web, body)[0] == 400
+    assert web.worker.state.version == before
+
+
 # ============================================================
 # 作業面の実行（ステージ10b）
 # ============================================================
