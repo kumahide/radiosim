@@ -736,7 +736,9 @@ return (async () => {
   await new Promise((r) => setTimeout(r, 0));
   replies[1] && replies[1]("ok");
   await last;
-  return { whileFirst, busy, sent, after: inflight, server: batchOnServer };
+  const timerLeft = sheetTimer !== null;                             // 全部届いた後に送り直しが残らない（B-422）
+  if (sheetTimer) clearTimeout(sheetTimer);
+  return { whileFirst, busy, sent, after: inflight, server: batchOnServer, timerLeft, dirty: dirty.size };
 })();`);
 run((rows) => (rows || []).map((r) => JSON.stringify(r))).then((out) => process.stdout.write(JSON.stringify(out)));
 """
@@ -755,6 +757,9 @@ def test_sheet_sends_go_one_at_a_time(tmp_path):
     assert got["whileFirst"] == 1 and got["busy"] == 2
     assert got["sent"] == ['[{"id":"A","v":"7"}]', '[{"id":"A","v":"5"}]']
     assert got["after"] == 0 and got["server"] == ['{"id":"A","v":"5"}']
+    # B-422＝①の終わり際に（②が引き取る前の）送りかけを見て掛けた送り直しが、②が届いた後まで残ると
+    # `flushAll()` が「未送信」と見て保存を止める
+    assert got["timerLeft"] is False and got["dirty"] == 0
 
 
 def test_saving_waits_for_inputs_already_on_their_way():

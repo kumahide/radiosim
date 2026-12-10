@@ -1018,6 +1018,9 @@ function flushSheet() {
 }
 
 async function sendSheets() {
+  // 送りかけを全部ここで引き取る＝待っているタイマー（打ちかけ・前の送りの送り直し）も外す（B-422＝
+  // 並んだ送りの前の送りが終わり際に掛けた送り直しが、全部届いた後まで残って保存を止めていた）
+  if (sheetTimer) { clearTimeout(sheetTimer); sheetTimer = null; }
   const body = {};
   dirty.forEach((name) => { body[name] = sheets[name]; });
   dirty.clear();
