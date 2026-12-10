@@ -107,6 +107,7 @@ def main() -> int:
     from core import dem_sources
     from core import tile_sources
     from webui import notices
+    from webui import session
     from webui.server import WebServer
     from webui.state import AppState
     from webui.worker import Worker
@@ -116,7 +117,9 @@ def main() -> int:
     dem_sources.load_from(config.USER_DEM_SOURCES_FILE)
     tile_sources.load_from(config.USER_TILE_SOURCES_FILE)
     stop = threading.Event()
-    state = AppState(config.select_sim(cfg))
+    state = AppState(config.select_sim(cfg))         # 入力の集合＝前の起動が書いた sim の鍵
+    session.restore(state)                           # 作業面の表と面（B-414）＝計算より先
+    saver = session.Saver(state)                     # 版が進んだら両方を書く（B-414）
     notices.post_startup(state)                      # 却下の知らせ（I-256 の①②）
     worker = Worker(state)
     server = WebServer(worker, basemap=cfg.get("basemap_layer", "pale"), on_quit=stop.set,
@@ -125,6 +128,7 @@ def main() -> int:
                        doc_window=lambda url: edge.open_doc_window(browser, url, profile))
     threading.Thread(target=worker.run_forever, args=(stop,), daemon=True).start()
     threading.Thread(target=server.httpd.serve_forever, daemon=True).start()
+    threading.Thread(target=saver.run_forever, args=(stop,), daemon=True).start()
     logger.info("webui: http://127.0.0.1:%d/", server.port)
     notices.start_update_check(state, cfg)           # 既定オフ・1 日 1 回まで（I-256 の⑤）
     try:
@@ -132,6 +136,7 @@ def main() -> int:
     finally:
         stop.set()
         server.httpd.shutdown()
+        saver.save_if_changed()                      # 閉じる直前の入力（最後の 1 秒ぶん）
     return 0
 
 

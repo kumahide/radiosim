@@ -137,6 +137,15 @@ class AppState:
         with self._cond:
             return dict(self._inputs), copy.deepcopy(self._sheets), self._profile
 
+    def session(self) -> "tuple[int, dict[str, str], str, dict[str, Any]]":
+        """(今の版, 入力の写し, 今の作業面, 面の入力の写し) を 1 回の錠で＝次の起動へ持ち越す分（B-414）。
+
+        計算方式は混ぜない＝欄ではなくファイルの属性（持ち越すと 3.x の方式が起動のたびに残る）。
+        """
+        with self._cond:
+            return (self._version, dict(self._inputs), self._workspace,
+                    copy.deepcopy(self._sheets))
+
     @property
     def version(self) -> int:
         with self._cond:
