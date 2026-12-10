@@ -819,6 +819,9 @@ let workspace = "batch";
 let current = {};                          // 入力の集合（ベースの行と区間の薄字）
 let sheets = null;                         // 面の入力＝画面で直した写し（送る元）
 let batchOnServer = null;                  // サーバーが持つと分かっている複数経路の表（行ごとの JSON・B-417）
+const batchInFlight = new Map();           // 送り番号 → 返事を待っている表の写し（届いたかは分からない・B-420）
+let batchSeq = 0;                          // 表を送った番号
+let batchAcked = 0;                        // 返事の来たいちばん新しい番号（古い返事で写しを戻さない・B-420）
 const sheetsInFlight = {};                 // 返事を待っている面の送りの数（B-418）
 const rowsJson = (rows) => (rows || []).map((r) => JSON.stringify(r));
 const dirty = new Set();                   // 送りかけの面
@@ -1011,15 +1014,18 @@ async function sendSheets() {
   dirty.clear();
   const names = Object.keys(body);
   const sentBatch = body.batch ? rowsJson(body.batch) : null;   // 送った時点の写し（後で打ち直しても変わらない）
+  const seq = sentBatch ? ++batchSeq : 0;
+  if (sentBatch) batchInFlight.set(seq, sentBatch);
   names.forEach((name) => { sheetsInFlight[name] = (sheetsInFlight[name] || 0) + 1; });
   inflight++;
   try {
     // 届かなければ面を送りかけへ戻して送り直す（今の写しを送る＝待つ間の打ち直しも載る・B-388）
     const got = await sendInputs({ sheets: body });
     if (got === "down") names.forEach((name) => dirty.add(name));
-    else if (got === "ok" && sentBatch) batchOnServer = sentBatch;
+    else if (got === "ok" && sentBatch && seq > batchAcked) { batchAcked = seq; batchOnServer = sentBatch; }
   } finally {
     inflight--;
+    batchInFlight.delete(seq);
     names.forEach((name) => { sheetsInFlight[name] -= 1; });
   }
   if (dirty.size && !sheetTimer) sheetTimer = setTimeout(flushSheet, RETRY_MS);
@@ -2716,11 +2722,18 @@ async function poll() {
 // 打ち切られうる）も載せる（B-418＝欄は `sentChanges`・表は `sheetsInFlight`）
 const KEEPALIVE_ROOM = 60 * 1024;          // 64 KiB から頭の分を残す
 
+// 比べる元は、サーバーが持ちうる写しの全部＝返事の来た写しと、返事を待っている写し（どちらが
+// 届いているかは分からない）。どれか 1 つとでも違う行は送る（B-420＝送り中に元へ戻した行・
+// 行を足して送っている間に直したセルを落とさない）。行の数が違う写しとは合わせようがない
 function batchRowsBody() {
   const rows = (sheets && sheets.batch) || [];
-  if (!batchOnServer || batchOnServer.length !== rows.length) return null;   // 行の数が違えば合わせようがない
+  const bases = [batchOnServer, ...batchInFlight.values()].filter((b) => b && b.length === rows.length);
+  if (!bases.length) return null;
   const changed = {};
-  rows.forEach((r, i) => { if (JSON.stringify(r) !== batchOnServer[i]) changed[i] = r; });
+  rows.forEach((r, i) => {
+    const text = JSON.stringify(r);
+    if (bases.some((b) => b[i] !== text)) changed[i] = r;
+  });
   return Object.keys(changed).length ? JSON.stringify({ batch_rows: { n: rows.length, rows: changed } }) : null;
 }
 

@@ -18,6 +18,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -653,12 +654,62 @@ def test_closing_keeps_each_send_inside_the_keepalive_limit():
     assert "60 * 1024" in room                          # 64 KiB より小さい
     rows = js[js.index("function batchRowsBody()"):]
     rows = rows[:rows.index("\n}\n")]
-    assert "batchOnServer.length !== rows.length" in rows and "batch_rows" in rows
+    assert "b.length === rows.length" in rows and "batch_rows" in rows
+    assert "batchInFlight.values()" in rows             # B-420＝返事待ちの写しとも比べる
+    send = js[js.index("async function sendSheets()"):]
+    send = send[:send.index("\n}\n")]
+    assert send.index("batchInFlight.set(seq, sentBatch)") < send.index("await sendInputs")
+    assert "seq > batchAcked" in send and "batchInFlight.delete(seq)" in send
     pend = js[js.index("async function sendPending()"):]
     pend = pend[:pend.index("\n}\n")]
     assert pend.index("Object.assign(sentChanges, changes)") < pend.index("await sendInputs")
     recv = js[js.index("function receiveSheets(s)"):]
     assert recv.index("batchOnServer = rowsJson(s.batch)") < recv.index("JSON.stringify(s) ===")
+
+
+_BATCH_ROWS_PROBE = r"""
+const fs = require("fs");
+const js = fs.readFileSync(process.argv[2], "utf8").replace(/\r\n/g, "\n");
+const start = js.indexOf("function batchRowsBody()");
+const src = js.slice(start, js.indexOf("\n}\n", start) + 3);
+const rowsJson = (rows) => (rows || []).map((r) => JSON.stringify(r));
+const probe = new Function("rowsJson", `let sheets = null, batchOnServer = null; const batchInFlight = new Map();
+${src}
+return (screen, server, flying) => {
+  sheets = { batch: screen }; batchOnServer = server; batchInFlight.clear();
+  flying.forEach((rows, i) => batchInFlight.set(i + 1, rows));
+  const out = batchRowsBody();
+  return out === null ? null : Object.keys(JSON.parse(out).batch_rows.rows).map(Number);
+};`)(rowsJson);
+const row = (i, v) => ({ id: `R${i}`, freq_mhz: String(v) });
+const base = Array.from({ length: 600 }, (_, i) => row(i, 5));
+const with10 = (v) => base.map((r, i) => (i === 10 ? row(10, v) : r));
+const out = {
+  // 指摘＝5→7 を送り中に 7→5 と戻した（サーバーは 7 かもしれない）
+  reverted: probe(base, rowsJson(base), [rowsJson(with10(7))]),
+  // 行を足した表を送っている間に、行 3 を直した（サーバーはまだ 600 行かもしれない）
+  added: probe([...base.map((r, i) => (i === 3 ? row(3, 9) : r)), row(600, 5)], rowsJson(base),
+               [rowsJson([...base, row(600, 5)])]),
+  // 送り中が無い＝返事の来た写しとだけ比べる（B-417 のまま）
+  plain: probe(with10(8), rowsJson(base), []),
+  // 行の数がどの写しとも違えば送らない
+  mismatch: probe([...base, row(600, 5)], rowsJson(base), []),
+};
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node が無い環境")
+def test_closing_batch_rows_compare_with_every_copy_the_server_may_hold(tmp_path):
+    # B-420＝閉じるときの行の差分は、返事の来た写しだけでなく返事待ちの写しとも比べる
+    # （送り中に元の値へ戻した行・行を足して送っている間に直したセルを落とさない）
+    probe = tmp_path / "probe.js"
+    probe.write_text(_BATCH_ROWS_PROBE, encoding="utf-8")
+    r = subprocess.run(["node", str(probe), str(pathlib.Path(webserver.STATIC_ROOT) / "app.js")],
+                       capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got == {"reverted": [10], "added": [3], "plain": [10], "mismatch": None}
 
 
 def test_saving_waits_for_inputs_already_on_their_way():
