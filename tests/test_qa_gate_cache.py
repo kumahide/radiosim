@@ -736,6 +736,25 @@ class TestOnlyThisTurnsChanges:
         self._transcript(tr, "A", d / "mine.py")
         assert '"decision":"block"' in self._gate_with_transcripts(d, tmp_path).stdout
 
+    def test_a_transcript_too_long_to_reach_the_turn_start_excludes_nothing(self, tmp_path):
+        """I-274＝末尾 4 MiB が番の初めまで届かない記録があれば、自分の書き込みが範囲外へ
+        落ちたかもしれない＝別の会話の記録だけが見えても外さない（止めなさすぎを防ぐ）。"""
+        import datetime
+        d = self._repo(tmp_path)
+        tr = tmp_path / "tr"
+        tr.mkdir()
+        self._node(d, "turn-baseline.mjs", {"session_id": "A"})
+        (d / "mine.py").write_text("y = 2\n", encoding="utf-8")
+        self._transcript(tr, "A", d / "mine.py")          # 自分の書き込み（この後ろに 5 MiB 積む）
+        ts = (datetime.datetime.now(datetime.timezone.utc)
+              + datetime.timedelta(seconds=2)).isoformat().replace("+00:00", "Z")
+        filler = json.dumps({"type": "user", "timestamp": ts, "sessionId": "A",
+                             "message": {"content": "x" * 1000}}) + "\n"
+        with (tr / "A.jsonl").open("a", encoding="utf-8") as f:
+            f.write(filler * (5 * 1024))
+        self._transcript(tr, "B", d / "mine.py", offset_s=3)
+        assert '"decision":"block"' in self._gate_with_transcripts(d, tmp_path).stdout
+
     def test_a_write_before_the_turn_is_not_attributed(self, tmp_path):
         """番の初めより前の別の会話の書き込みでは外さない（この番で動かしたのは自分かもしれない）。"""
         d = self._repo(tmp_path)

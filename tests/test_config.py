@@ -356,6 +356,29 @@ class TestPartialConfigSave:
         assert loaded["theme"] == "dark"           # app キーは更新
         assert loaded["freq"] == "900.0"           # sim キーは保持
 
+    def test_concurrent_partial_saves_do_not_roll_back_each_other(self, tmp_path, monkeypatch):
+        """B-415＝入力の持ち越し（save_sim）が読んだ後に「設定」の枠（save_app）が書いても、
+        古い写しでテーマを巻き戻さない（読んでから書くまでを 1 本の鍵で守る）。"""
+        import threading
+        path = str(tmp_path / "conf.json")
+        config.save_config(config.DEFAULT_CONFIG.copy(), path)
+        real_load = config.load_config
+        other = threading.Thread(target=config.save_app, args=({"theme": "dark"}, path))
+
+        def load_then_let_the_other_write(p=config.CONFIG_FILE):
+            got = real_load(p)
+            if not other.is_alive() and other.ident is None:
+                other.start()                   # save_sim が読んだ直後に、別のスレッドが書きにくる
+                other.join(timeout=0.5)         # 鍵があれば待たされる（ここで書けてしまうのが不具合）
+            return got
+
+        monkeypatch.setattr(config, "load_config", load_then_let_the_other_write)
+        assert config.save_sim({"freq": "900.0"}, path) is True
+        other.join(timeout=5)
+        loaded = real_load(path)
+        assert loaded["freq"] == "900.0"
+        assert loaded["theme"] == "dark"
+
     def test_partial_saves_report_result(self, tmp_path, monkeypatch):
         """部分保存も書けたかを返す（言語を選んだ操作が種を消費済みにするため＝B-299）。"""
         path = str(tmp_path / "conf.json")

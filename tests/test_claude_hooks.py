@@ -2210,6 +2210,23 @@ class TestTurnScope:
         sc = turnscope.load("s", str(tr / "s.jsonl"), mem, state=state, proj_dir=proj)
         assert sc.mine("webui/exports.py")
 
+    def test_a_transcript_too_long_to_reach_the_turn_start_attributes_nothing(
+            self, turnscope, tmp_path):
+        """I-274＝末尾 4 MiB が番の初めまで届かなければ、自分の書き込みが範囲外かもしれない
+        ＝別の会話の記録だけが見えても自分の分として止める。"""
+        proj, mem, tr, state = self._setup(tmp_path)
+        turnscope.record("s", set(), mem, passed=False, state=state, proj_dir=proj)
+        target = proj / "a.py"
+        target.write_text("x")
+        self._transcript(tr, "s", target, self._now(+1))      # 自分の書き込み（この後ろに 5 MiB）
+        filler = json.dumps({"type": "user", "timestamp": self._now(+2), "sessionId": "s",
+                             "message": {"content": "x" * 1000}}) + "\n"
+        with (tr / "s.jsonl").open("a", encoding="utf-8") as f:
+            f.write(filler * (5 * 1024))
+        self._transcript(tr, "relay", target, self._now(+3))
+        sc = turnscope.load("s", str(tr / "s.jsonl"), mem, state=state, proj_dir=proj)
+        assert sc.mine("a.py") and sc.others("a.py") == set()
+
     def test_writes_before_the_turn_are_not_attributed(self, turnscope, tmp_path):
         proj, mem, tr, state = self._setup(tmp_path)
         target = proj / "a.py"

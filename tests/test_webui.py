@@ -627,6 +627,18 @@ def test_every_label_the_script_uses_is_served():
     assert "{path}" in webserver.labels()["proj_saved"]       # JS が差し替える置き場
 
 
+def test_closing_sends_the_unsent_inputs_before_bye():
+    # B-416＝打ちかけ（300ms 待ち）と送りかけの表は、閉じるときに `keepalive` で送ってから
+    # `/api/bye` を送る（閉じる直前の入力も次の起動へ持ち越す）
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    body = js[js.index("function sendUnsentOnLeave()"):]
+    body = body[:body.index("\n}\n")]
+    assert "pending" in body and "dirty" in body and "keepalive: true" in body
+    assert '"/api/inputs"' in body and "headers: HEAD" in body
+    handler = js[js.index('window.addEventListener("pagehide"'):]
+    assert handler.index("sendUnsentOnLeave()") < handler.index("sendBeacon(")
+
+
 def test_saving_waits_for_inputs_already_on_their_way():
     # B-410＝保存の前の送り切りは、送っている最中の送り（左の列・面の表・面の切り替え）も待ち、
     # 届かなかったものが残れば保存へ進まない（呼び手の全部が結果を見る）

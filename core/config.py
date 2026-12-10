@@ -19,6 +19,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 
 from core import i18n
 from core import runtime_env
@@ -764,6 +765,10 @@ APP_KEYS: frozenset[str] = frozenset(
 SIM_KEYS: frozenset[str] = frozenset(DEFAULT_CONFIG) - APP_KEYS
 
 
+#: 設定ファイルの「読んで・混ぜて・書く」を 1 本にする鍵（B-415）。`_save_subset` が握る。
+_SAVE_LOCK = threading.Lock()
+
+
 def _save_subset(values: dict[str, str], keys: frozenset[str],
                  path: str = CONFIG_FILE) -> bool:
     """指定キー群だけを更新して保存する。他のキーは既存ファイルの値を保持する。
@@ -772,11 +777,15 @@ def _save_subset(values: dict[str, str], keys: frozenset[str],
     app キーを変えても sim キーは保持される」を、呼び出し側の手動再合流なしで実現する。
     戻り値は `save_config` と同じ（書けたか）。
     """
-    merged = load_config(path)
-    for k in keys:
-        if k in values:
-            merged[k] = values[k]
-    return save_config(merged, path)
+    # 読んでから書き戻すまでを 1 本の鍵で守る（B-415）＝新しい画面では入力の持ち越し
+    # （`webui.session.Saver` の `save_sim`）と「設定」の枠（`save_app`）が別のスレッドから書く。
+    # 鍵が無いと、片方が読んだ後にもう片方が書いた値（テーマ等）を、古い写しで巻き戻す。
+    with _SAVE_LOCK:
+        merged = load_config(path)
+        for k in keys:
+            if k in values:
+                merged[k] = values[k]
+        return save_config(merged, path)
 
 
 def save_sim(values: dict[str, str], path: str = CONFIG_FILE) -> bool:

@@ -20,7 +20,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 
 export const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
-const TAIL_BYTES = 4 * 1024 * 1024; // 記録は末尾だけ読む（届かない分＝外せない＝止めすぎ側）
+const TAIL_BYTES = 4 * 1024 * 1024; // 記録は末尾だけ読む（番の初めまで届かなければ何も外さない＝I-274）
 
 const fold = (s) => (process.platform === "win32" ? s.toLowerCase() : s);
 
@@ -89,7 +89,23 @@ function tailLines(file, size) {
   return lines;
 }
 
-/** `sinceMs` 以降に Write/Edit で書かれたファイル（fold 済みの相対パス）→ 書いた会話の集合。 */
+/** 末尾だけ読んだ記録が `sinceMs` より前まで届いているか（最初の行の時刻で見る＝記録は時刻順）。 */
+export function tailReaches(lines, sinceMs) {
+  for (const raw of lines) {
+    const m = /"timestamp"\s*:\s*"([^"]+)"/.exec(raw);
+    if (!m) continue;
+    const t = Date.parse(m[1]);
+    return Number.isFinite(t) && t < sinceMs;
+  }
+  return false;
+}
+
+/** `sinceMs` 以降に Write/Edit で書かれたファイル（fold 済みの相対パス）→ 書いた会話の集合。
+ *
+ * ⚠️ 読み切れなかったら null（I-274）＝末尾 4 MiB が番の初めまで届かない記録が 1 本でもあれば、
+ * **この会話自身の書き込み**が範囲の外へ落ちたかもしれない。そのとき別の会話の記録だけが残ると
+ * 「別の会話だけが書いた」と見えて、自分の書いたファイルを検査から外してしまう（止めなさすぎ側）。
+ * ⇒ 何も外さない（`writtenOnlyByOthers` は null に false を返す）。 */
 export function writersSince(cwd, sinceMs, dirs) {
   const out = new Map();
   const seen = new Set();
@@ -110,6 +126,7 @@ export function writersSince(cwd, sinceMs, dirs) {
       } catch {
         continue;
       }
+      if (st.size > TAIL_BYTES && !tailReaches(lines, sinceMs)) return null;
       for (const raw of lines) {
         if (!raw.includes('"tool_use"')) continue;
         let e;
@@ -139,6 +156,7 @@ export function writersSince(cwd, sinceMs, dirs) {
 
 /** このパス（`dir/` ならその中のどれか）を書いたのが別の会話だけなら true。 */
 export function writtenOnlyByOthers(writers, session, path) {
+  if (!writers) return false; // 読み切れなかった＝外さない（I-274）
   const k = fold(path);
   const who = new Set();
   if (k.endsWith("/")) {

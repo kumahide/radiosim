@@ -2693,7 +2693,23 @@ async function poll() {
   }
 }
 
+// 閉じる前に、まだ送っていない入力（打ちかけの 300ms 待ち・送り直し待ち）と表を送る＝閉じる直前の
+// 入力も次の起動へ持ち越す（B-416）。`keepalive` の送りはページが消えても届く（`sendBeacon` と違い
+// 鍵の頭を付けられる）。届かなくても閉じるのは止めない
+function sendUnsentOnLeave() {
+  const body = {};
+  if (Object.keys(pending).length) body.changes = Object.assign({}, pending);
+  if (dirty.size) {
+    body.sheets = {};
+    dirty.forEach((name) => { body.sheets[name] = sheets[name]; });
+  }
+  if (!body.changes && !body.sheets) return;
+  fetch("/api/inputs", { method: "POST", headers: HEAD, body: JSON.stringify(body), keepalive: true })
+    .catch(() => {});
+}
+
 window.addEventListener("pagehide", () => {
+  sendUnsentOnLeave();                           // `/api/bye` より先（閉じの 2 秒の内に届く）
   navigator.sendBeacon(`/api/bye?t=${encodeURIComponent(TOKEN)}`);
 });
 applyTheme();                                    // 設定が届くまでは OS の明暗
