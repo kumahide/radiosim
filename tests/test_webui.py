@@ -659,7 +659,7 @@ def test_closing_keeps_each_send_inside_the_keepalive_limit():
     send = js[js.index("async function sendSheets()"):]
     send = send[:send.index("\n}\n")]
     assert send.index("batchInFlight.set(seq, sentBatch)") < send.index("await sendInputs")
-    assert "seq > batchAcked" in send and "batchInFlight.delete(seq)" in send
+    assert "batchInFlight.delete(seq)" in send
     pend = js[js.index("async function sendPending()"):]
     pend = pend[:pend.index("\n}\n")]
     assert pend.index("Object.assign(sentChanges, changes)") < pend.index("await sendInputs")
@@ -712,6 +712,51 @@ def test_closing_batch_rows_compare_with_every_copy_the_server_may_hold(tmp_path
     assert got == {"reverted": [10], "added": [3], "plain": [10], "mismatch": None}
 
 
+_SHEET_CHAIN_PROBE = r"""
+const fs = require("fs");
+const js = fs.readFileSync(process.argv[2], "utf8").replace(/\r\n/g, "\n");
+const start = js.indexOf("let sheetChain");
+const tail = js.indexOf("async function sendSheets()", start);
+const src = js.slice(start, js.indexOf("\n}\n", tail) + 3);
+const run = new Function("rowsJson", `
+let sheets = { batch: [{ id: "A", v: "5" }] }, batchOnServer = null, sheetTimer = null, inflight = 0, batchSeq = 0;
+const dirty = new Set(), sheetsInFlight = {}, batchInFlight = new Map(), RETRY_MS = 2000;
+const sent = [], replies = [];
+const sendInputs = (body) => { sent.push(JSON.stringify(body.sheets.batch)); return new Promise((ok) => replies.push(ok)); };
+const track = (p) => p;
+${src}
+return (async () => {
+  dirty.add("batch"); sheets.batch[0].v = "7"; flushSheet();         // ① 5→7
+  await new Promise((r) => setTimeout(r, 0));
+  dirty.add("batch"); sheets.batch[0].v = "5"; const last = flushSheet();   // ② 7→5（①の返事の前）
+  await new Promise((r) => setTimeout(r, 0));
+  const whileFirst = sent.length;                                    // ①の返事の前に②は出ていない
+  const busy = inflight;
+  replies[0]("ok");
+  await new Promise((r) => setTimeout(r, 0));
+  replies[1] && replies[1]("ok");
+  await last;
+  return { whileFirst, busy, sent, after: inflight, server: batchOnServer };
+})();`);
+run((rows) => (rows || []).map((r) => JSON.stringify(r))).then((out) => process.stdout.write(JSON.stringify(out)));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node が無い環境")
+def test_sheet_sends_go_one_at_a_time(tmp_path):
+    # B-421＝サーバーは並列に受けるので、表の送りを重ねると反映の順が入れ替わりうる＝1 本ずつ送り、
+    # 並んだ送りは前の返事の後に「その時の写し」を送る。並んで待つ間も送りかけ（ポーリングで戻さない）
+    probe = tmp_path / "probe.js"
+    probe.write_text(_SHEET_CHAIN_PROBE, encoding="utf-8")
+    r = subprocess.run(["node", str(probe), str(pathlib.Path(webserver.STATIC_ROOT) / "app.js")],
+                       capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got["whileFirst"] == 1 and got["busy"] == 2
+    assert got["sent"] == ['[{"id":"A","v":"7"}]', '[{"id":"A","v":"5"}]']
+    assert got["after"] == 0 and got["server"] == ['{"id":"A","v":"5"}']
+
+
 def test_saving_waits_for_inputs_already_on_their_way():
     # B-410＝保存の前の送り切りは、送っている最中の送り（左の列・面の表・面の切り替え）も待ち、
     # 届かなかったものが残れば保存へ進まない（呼び手の全部が結果を見る）
@@ -719,7 +764,8 @@ def test_saving_waits_for_inputs_already_on_their_way():
     from core import i18n
     js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
     assert "function flush() { return track(sendPending()); }" in js
-    assert "function flushSheet() { return track(sendSheets()); }" in js
+    sheet = js[js.index("function flushSheet() {"):]
+    assert "return track(p);" in sheet[:sheet.index("\n}\n")]   # 並んだ送り（B-421）も含めて待つ
     assert "track(sendInputs({ workspace: key }))" in js
     body = re.search(r"async function flushAll\(\) \{(.*?)\n\}", js, flags=re.S).group(1)
     assert "while (sending.size) await Promise.allSettled([...sending]);" in body

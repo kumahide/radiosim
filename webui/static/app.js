@@ -820,8 +820,7 @@ let current = {};                          // 入力の集合（ベースの行�
 let sheets = null;                         // 面の入力＝画面で直した写し（送る元）
 let batchOnServer = null;                  // サーバーが持つと分かっている複数経路の表（行ごとの JSON・B-417）
 const batchInFlight = new Map();           // 送り番号 → 返事を待っている表の写し（届いたかは分からない・B-420）
-let batchSeq = 0;                          // 表を送った番号
-let batchAcked = 0;                        // 返事の来たいちばん新しい番号（古い返事で写しを戻さない・B-420）
+let batchSeq = 0;                          // 表を送った番号（`batchInFlight` の鍵）
 const sheetsInFlight = {};                 // 返事を待っている面の送りの数（B-418）
 const rowsJson = (rows) => (rows || []).map((r) => JSON.stringify(r));
 const dirty = new Set();                   // 送りかけの面
@@ -1005,26 +1004,35 @@ function markDirty(delay) {
   sheetTimer = setTimeout(flushSheet, delay);
 }
 
-function flushSheet() { return track(sendSheets()); }
+// 表の送りは 1 本ずつ（B-421＝サーバーは並列に受けるので、重ねて送ると反映の順が入れ替わり、
+// 後から直した値が先の送りで上書きされうる）。前の送りの返事を待ってから、その時の送りかけを送る。
+// 並んで待っている間も「送りかけ」＝ポーリングの面で画面を戻さない（`inflight`）
+let sheetChain = Promise.resolve();
+
+function flushSheet() {
+  sheetTimer = null;
+  inflight++;
+  const p = sheetChain.then(sendSheets).finally(() => { inflight--; });
+  sheetChain = p.catch(() => {});
+  return track(p);
+}
 
 async function sendSheets() {
-  sheetTimer = null;
   const body = {};
   dirty.forEach((name) => { body[name] = sheets[name]; });
   dirty.clear();
   const names = Object.keys(body);
+  if (!names.length) return;               // 前の送りが載せ終えた
   const sentBatch = body.batch ? rowsJson(body.batch) : null;   // 送った時点の写し（後で打ち直しても変わらない）
   const seq = sentBatch ? ++batchSeq : 0;
   if (sentBatch) batchInFlight.set(seq, sentBatch);
   names.forEach((name) => { sheetsInFlight[name] = (sheetsInFlight[name] || 0) + 1; });
-  inflight++;
   try {
     // 届かなければ面を送りかけへ戻して送り直す（今の写しを送る＝待つ間の打ち直しも載る・B-388）
     const got = await sendInputs({ sheets: body });
     if (got === "down") names.forEach((name) => dirty.add(name));
-    else if (got === "ok" && sentBatch && seq > batchAcked) { batchAcked = seq; batchOnServer = sentBatch; }
+    else if (got === "ok" && sentBatch) batchOnServer = sentBatch;   // 1 本ずつなので返事の順＝反映の順
   } finally {
-    inflight--;
     batchInFlight.delete(seq);
     names.forEach((name) => { sheetsInFlight[name] -= 1; });
   }
