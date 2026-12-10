@@ -606,8 +606,13 @@ begin
         利用者データ（種を消費した記録）＝「設定」を消す選択に相乗りさせる。
         単独の項目にすると 6 つめのチェックボックスが増えて画面が重くなる
         わりに、これ単体を残すか消すかを利用者が気にする理由が無い。 }
+      { B-414: radiosim_session.json（作業面の表を次の起動へ持ち越す＝webui/session.py）も
+        「最後に使用した入力値」の片割れ＝同じ選択に相乗りさせる。 }
       if DataNames[I] = 'UninstDataSettings' then
+      begin
         DeleteFile(ExpandConstant('{userappdata}\RadioSim\Link\lang_seed_consumed.txt'));
+        DeleteFile(ExpandConstant('{userappdata}\RadioSim\Link\radiosim_session.json'));
+      end;
     end;
   end;
   { 設定と追加言語を両方消すと %APPDATA%\RadioSim\Link が空殻で残る。RemoveDir は

@@ -411,7 +411,7 @@ With "High" and "Medium", elevations are interpolated (see "Terrain resolution" 
 
 ### 6. Carrying your input
 
-The input is **not written back** to `radiosim_conf.json` (it is only read at startup, so you start from the last input of 3.x). To keep your work, use **Save Project As...** under ☰ ▸ File ([Project Files (.rsproj)](#project-files-rsproj)); to take only the conditions from another settings file, use **Load Parameters...** in the same [File](#file) menu. For saving results, see [Saving — where and what](#saving--where-and-what).
+The input you had when you closed the app **comes back at the next start** (the radio and environment fields in `radiosim_conf.json`; the Multiple Paths, Condition Explorer and Relay Path tables and the open workspace in `radiosim_session.json` in the same folder). The calculation method does not carry over: the next start calculates with the default method (the method of a 3.x file applies only while that file is open). To keep your work in a file, use **Save Project As...** under ☰ ▸ File ([Project Files (.rsproj)](#project-files-rsproj)); to take only the conditions from another settings file, use **Load Parameters...** in the same [File](#file) menu. For saving results, see [Saving — where and what](#saving--where-and-what).
 
 ---
 
@@ -982,7 +982,7 @@ At the end of the uninstall you can choose, **by category**, which data to remov
 
 | Choice | What is deleted | What you lose |
 | --- | --- | --- |
-| UI settings and last used input values | `%APPDATA%\RadioSim\Link\radiosim_conf.json` | The next install starts from the defaults |
+| UI settings and last used input values | `%APPDATA%\RadioSim\Link\radiosim_conf.json` (and `radiosim_session.json` in the same folder) | The next install starts from the defaults |
 | Logs and working data of the window | `%LOCALAPPDATA%\RadioSim\Link\` | The logs are gone. The working data of the window is recreated at the next start |
 | Terrain and background map disk cache (shared with RadioSim Pro 3.9) | `%LOCALAPPDATA%\RadioSim\terrain_cache\` | Elevation and background map tiles are fetched again next time. ⚠️ 3.9 uses the same cache, so 3.9 fetches them again too |
 | Display language files you added | `%APPDATA%\RadioSim\Link\lang\` | Translations you added are gone (the bundled Japanese and English remain) |

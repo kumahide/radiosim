@@ -264,6 +264,7 @@ radiosim/
 ├── webui/                # The screen (local HTTP + Edge app mode). Entry point: `python -m webui`
 │   ├── __main__.py       # `python -m webui` entry (starts Edge first; `core/dem.py` injects truststore just before the first request; settings are read only)
 │   ├── state.py          # Input set and headline (never shows a result from an older input version)
+│   ├── session.py        # Carries the input set and the workspace tables over to the next start (writes when the version advances, restores at startup, does not carry the calculation method)
 │   ├── sheets.py         # Workspace inputs (batch, scenario, relay held as screen strings; typed only to run or save)
 │   ├── project_io.py     # .rsproj save and open (screen inputs <-> ProjectDoc; the file format stays in report/project.py)
 │   ├── exports.py        # Workspace deliverable bodies (CSV, KML, map PNG; the screen writes the file)
@@ -373,6 +374,7 @@ radiosim/
     ├── test_webui.py
     ├── test_webui_docs.py
     ├── test_webui_workspace.py
+    ├── test_webui_session.py
     ├── test_webui_exports.py
     ├── test_webui_project.py
     ├── test_webui_review_contract.py
@@ -597,7 +599,7 @@ The premise is that nothing is cut off within the usable height of about 990 px 
 
 ### 6. Carrying input around
 
-Input is **not written back** to `radiosim_conf.json` (it is only read at startup, so you start from the last 3.x input). To keep your work, use **Save Project As...** under ☰ ▸ File ([Project Files (.rsproj)](#project-files-rsproj)); to take only the conditions from another settings file, use **Load Parameters...** in the same [File](#file) menu. For saving results, see [Saving — where and what](#saving--where-and-what).
+The input you had when you closed the app **comes back at the next start** (`webui/session.py`). The radio and environment fields go to `radiosim_conf.json` through `config.save_sim`; the Multiple Paths, Condition Explorer and Relay Path tables and the open workspace go to `radiosim_session.json` in the same folder. It writes only when the input version has advanced, checks once a second, and writes once more on close. The calculation method (`calc_profile`) does not carry over (it is a property of the file, so the next start uses the default). To keep your work in a file, use **Save Project As...** under ☰ ▸ File ([Project Files (.rsproj)](#project-files-rsproj)); to take only the conditions from another settings file, use **Load Parameters...** in the same [File](#file) menu. For saving results, see [Saving — where and what](#saving--where-and-what).
 
 ---
 
@@ -1284,6 +1286,7 @@ therefore live in `qa_fixtures/` and are deployed after the build**.
 | `test_webui.py`          | New screen (`webui/`): the headline shows only results of the current input version, unknown input keys are rejected, a terrain-affecting edit cancels the running fetch, HTTP refuses a foreign Host or a missing token, static files cannot escape their root |
 | `test_webui_docs.py`     | New screen documentation viewer: bundled images inside the root are inlined as data URIs, links between documents point at the pages made alongside or at served bundled files, links that cannot open keep only their text, every reachable document is made and only listed names are served, pages declare `color-scheme: light` and carry a title, packaged builds open the manual and source runs the developer guide, without `markdown` the `.md` opens as is, a missing document says so |
 | `test_webui_workspace.py` | New screen workspace inputs: one update bumps the version once whatever it changes, a bad shape is refused without changing anything, typing follows the old windows with the same error words, importing does not load `report`; workspace runs: published item by item with the aggregate and counts once complete, input errors refused before any fetch, any newer version cancels unconditionally, the scenario reuses the terrain of its base endpoints |
+| `test_webui_session.py` | New screen input carry-over: the input set, the three workspace tables and the open workspace come back at the next start, app settings in the settings file are kept, nothing is written until the version advances, the calculation method is not carried, only a broken sheet is dropped, an unreadable file counts as none, a failed write does not stop the app, the entry writes once more on close |
 | `test_webui_project.py` | New screen `.rsproj` save and open: inputs and sheets survive the round trip, the same file the classic screen reads, coordinates in DD, an unreadable sheet is left out with a warning, a 3.x v1 file opens as v1 and saves as v1, the opened project name carries into the next save, an unreadable file is a 422 that changes nothing |
 | `test_webui_exports.py` | New screen workspace results CSV: batch, relay and scenario rows and words match the screen table, a bad row is one ERROR row, a newer version hides the old results, the same bytes as the classic writer, a 409 until every item is done; KML for the batch sheet only, with OK / REVIEW / NG / Error folders and no line for a row without coordinates; the map image draws the same lines as the screen, is a 409 before the verdict and a 503 without a background |
 | `test_webui_review_contract.py` | Decision point ② done condition: one link the real core judges REVIEW shows the same word, margin, counts, CSV status column and map line on the batch, scenario and relay sheets, and lands in the REVIEW folder of the batch KML; the REVIEW purple is the same in the screen CSS and JS, the reports and both KML files; the selected row's `summary.csv` row and `path.kml` carry the same REVIEW and purple (an error row gets no KML) |

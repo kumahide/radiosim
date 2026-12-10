@@ -39,6 +39,8 @@ edge_profile_docs/
 
 # 利用者の設定とログ
 radiosim_conf.json
+# 作業面の表を次の起動へ持ち越すファイル（webui/session.py・B-414）
+radiosim_session.json
 # 利用者の DEM ソース宣言（core/dem_sources.py・I-147）。試験用に repo 直下へ
 # 置くことがあるが、利用者ローカルの設定なので radiosim_conf.json と同じ扱い。
 dem_sources.toml
