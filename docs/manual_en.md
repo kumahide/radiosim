@@ -50,7 +50,7 @@ Switch between them with the tabs at the top of the right column.
 | --- | --- |
 | **Multiple Paths** | Do one or many links close? At the first start the table holds one default path, so a single link is checked on that row. Change an input and the verdict and the profile change on the spot. CSV in and out |
 | **Condition Explorer (compare / sweep)** | **Digs into one path.** Line up results under different conditions in a table (base + up to 5), or sweep one axis over N points and see in the table where the link starts to close. Terrain is fetched once |
-| **Relay Path** | Bridges a link that will not close directly. Up to 7 relay points, a link budget per section, and **the overall verdict decided by the tightest section** (regenerative relay — each relay receives and transmits again) |
+| **Relay Path** | Bridges a link that will not close directly. Up to 7 relay points, a link budget per section, and **the overall margin taken from the tightest section**, with the overall verdict combining every section's verdict (regenerative relay — each relay receives and transmits again) |
 
 #### Map
 

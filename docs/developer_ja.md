@@ -162,7 +162,7 @@ dist/
 build.bat installer
 ```
 
-同じ配布フォルダを作ったうえで、`installer/link.iss`（Inno Setup）を使って `RadioSimLink-Setup-<版>.exe` を生成します（`build.bat link-installer` も同じ）。**`portable.txt` は同梱しません**（インストール先は常に非ポータブル扱いで、設定・キャッシュ・ログ・結果は OS 標準の場所）。
+同じ配布フォルダを作ったうえで、`installer/link.iss`（Inno Setup）を使って `RadioSimLink-Setup-<版>.exe` を生成します（`build.bat link-installer` も同じ）。**`portable.txt` は同梱しません**（インストール先は常に非ポータブル扱いで、設定・キャッシュ・ログは OS 標準の場所。結果は保存のたびに選んだ場所へ書く）。
 
 - **前提条件**: [Inno Setup 7](https://jrsoftware.org/isinfo.php) 導入済み（`winget install JRSoftware.InnoSetup.7`）＋環境変数 `RADIOSIM_ISCC` に `ISCC.exe` のフルパスを設定。導入先はユーザー単位なら `%LOCALAPPDATA%\Programs\Inno Setup 7\ISCC.exe`、マシン単位なら `C:\Program Files (x86)\Inno Setup 7\ISCC.exe` です（設定例は cmd なら `setx RADIOSIM_ISCC "C:\...\ISCC.exe"`、PowerShell なら `setx RADIOSIM_ISCC "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe"`。**`%LOCALAPPDATA%` は PowerShell では展開されない**ので、そのまま貼るとリテラルが保存されます）。未設定・実体なしならビルドを中止します。
   - **配布ビルドは Inno Setup 7 系で作ります**。ビルドがコンパイラの版を確かめ、7 でなければ中止します。**黙って 6 で作った配布物が出てしまう**のを防ぐためのゲートです（上流の更新は 6.7.3〔2026-05-26〕を最後に 7 系へ移っています）。意図して別の版で作るときだけ `RADIOSIM_ISCC_ANY_VERSION=1` を宣言してください。
