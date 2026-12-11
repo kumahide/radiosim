@@ -24,6 +24,7 @@ import logging
 import os
 import re
 import sys
+import tempfile
 import threading
 from typing import Callable
 
@@ -62,17 +63,24 @@ def _filter(ext: str, desc: str) -> str:
 
 
 def write_bytes(path: str, data: bytes) -> None:
-    """同じフォルダの一時ファイルへ書いてから差し替える。失敗は `DialogError`（一時ファイルは消す）。"""
-    tmp = f"{path}.{os.getpid()}.rstmp"
+    """同じフォルダの一時ファイルへ書いてから差し替える。失敗は `DialogError`（一時ファイルは消す）。
+
+    一時ファイルの名前は書くたびに別（`mkstemp`）＝同じ先への保存が重なっても、互いの一時
+    ファイルを上書きしない（B-426＝保存先と pid だけで名付けていた）。
+    """
+    tmp = ""
     try:
-        with open(tmp, "wb") as f:
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".",
+                                   prefix=os.path.basename(path) + ".", suffix=".rstmp")
+        with os.fdopen(fd, "wb") as f:
             f.write(data)
         os.replace(tmp, path)
     except OSError as e:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
+        if tmp:                                          # 作れていたら消す（作る前の失敗は消す物が無い）
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
         raise DialogError(e.strerror or str(e)) from e
 
 

@@ -613,6 +613,15 @@ class WebServer:
             return 422, {"message": i18n.t("webui_file_write_failed").format(error=e)}
         return 200, {"path": path}
 
+    def drop_picked(self, key: str) -> "tuple[int, dict[str, Any]]":
+        """本文を読めなかった `/api/file/write`（長さが不正・上限超え）＝何も書かずに鍵を捨てる（B-425）。"""
+        with self._picks_lock:
+            path = self._picks.pop(key, None)
+        if path is None:
+            return 400, {"error": "unknown id"}
+        too_big = f"> {_MAX_FILE_BODY // (1024 * 1024)} MiB"
+        return 413, {"message": i18n.t("webui_file_write_failed").format(error=too_big)}
+
     def pick_open(self, body: "dict[str, Any]") -> "tuple[int, dict[str, Any]]":
         """`/api/file/pick_open`＝開く画面を出して読む。`{"text", "path"}`・閉じたら `{"cancelled"}`。"""
         args = self._dialog_args(body)
@@ -953,7 +962,9 @@ def _make_handler(app: WebServer) -> type:
                 return self._json(*app.apply_setting(body["key"], body["value"]))
             if parts.path == "/api/file/write":            # 本文＝ファイルの中身そのもの（JSON でない）
                 key = (query.get("id") or [""])[0]
-                return self._json(*app.write_picked(key, self._raw or b""))
+                if self._raw is None:                    # 長さが不正・上限超え＝読んでいない（空で上書きしない・B-425）
+                    return self._json(*app.drop_picked(key))
+                return self._json(*app.write_picked(key, self._raw))
             if parts.path in ("/api/file/pick_save", "/api/file/pick_open"):
                 body = self._body()
                 if body is None:

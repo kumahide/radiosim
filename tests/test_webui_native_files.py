@@ -256,3 +256,37 @@ def test_the_owner_is_never_the_foreground_window():
         assert "GetForegroundWindow" not in f.read()
     with open(os.path.join(here, "webui", "__main__.py"), encoding="utf-8") as f:
         assert "Dialogs(owner=lambda: edge.app_window(profile))" in f.read()
+
+
+# ---- 188 巡目の指摘（B-425・B-426） ---------------------------------------------------
+def test_a_body_that_was_not_read_does_not_empty_the_chosen_file(web, tmp_path):
+    """B-425＝長さが不正・上限超えの本文は読まない（None）＝それを空の中身として上書きしない。"""
+    target = tmp_path / "keep.csv"
+    target.write_bytes(b"old")
+    web.fake.answer = str(target)
+    key = _post(web, "/api/file/pick_save", {"name": "keep.csv", "ext": ".csv"})[1]["id"]
+    conn = http.client.HTTPConnection("127.0.0.1", web.port, timeout=10)
+    conn.putrequest("POST", f"/api/file/write?id={key}", skip_host=True, skip_accept_encoding=True)
+    conn.putheader("Host", f"127.0.0.1:{web.port}")
+    conn.putheader("X-Token", web.token)
+    conn.putheader("Content-Length", "-1")
+    conn.endheaders()
+    resp = conn.getresponse()
+    code, d = resp.status, json.loads(resp.read())
+    conn.close()
+    assert code == 413 and d["message"]
+    assert target.read_bytes() == b"old"
+    assert _post(web, f"/api/file/write?id={key}", raw=b"x")[0] == 400   # 鍵は捨てた
+
+
+def test_each_write_uses_its_own_temporary_file(tmp_path, monkeypatch):
+    """B-426＝同じ先への保存が重なっても、一時ファイルを取り合わない（名前が書くたびに別）。"""
+    used = []
+    real = os.replace
+    monkeypatch.setattr(native_files.os, "replace", lambda a, b: used.append(a) or real(a, b))
+    target = str(tmp_path / "same.png")
+    native_files.write_bytes(target, b"1")
+    native_files.write_bytes(target, b"2")
+    assert len(set(used)) == 2 and all(os.path.dirname(u) == str(tmp_path) for u in used)
+    assert open(target, "rb").read() == b"2"
+    assert [p for p in os.listdir(tmp_path) if p.endswith(".rstmp")] == []
