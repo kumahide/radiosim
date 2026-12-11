@@ -266,6 +266,7 @@ radiosim/
 │   ├── state.py          # 入力の集合と見出し（古い版の結果を今の判定に見せない）
 │   ├── session.py        # 入力の集合と作業面の表を次の起動へ持ち越す（版が進んだら書く・起動で戻す・計算方式は持ち越さない）
 │   ├── sheets.py         # 作業面の入力（複数経路・条件探索・中継を画面の文字列のまま持ち、実行と保存のときに型へ直す）
+│   ├── native_files.py   # Windows の保存・開く画面を Python 側から出して読み書きする（組織のポリシーのある Edge はファイルの API を断れるため）
 │   ├── project_io.py     # .rsproj の保存と開く（画面の入力と ProjectDoc の変換・ファイルの形は report/project.py）
 │   ├── exports.py        # 作業面の成果物の本文（CSV・KML・地図の PNG。ファイルを書くのは画面）
 │   ├── addons.py         # 作業面の成果物を外から足す口（`register_sheet_export`。何も登録しなければ画面は変わらない）
@@ -376,6 +377,7 @@ radiosim/
     ├── test_webui_session.py
     ├── test_webui_exports.py
     ├── test_webui_project.py
+    ├── test_webui_native_files.py
     ├── test_webui_review_contract.py
     ├── test_docs_consistency.py
     ├── test_env_consistency.py
@@ -851,7 +853,11 @@ Status    = OK（≥ 0 dB）/ NG（< 0 dB）                 ← v1（3.9 の方
 
 ## 保存の口と中身
 
-Link は結果フォルダ（`results/`）へ書きません。保存の道具を押すたびに、Edge のファイルの保存画面（`showSaveFilePicker`）で選んだ場所へファイルを 1 つ書きます（保存画面が使えないときはダウンロードとして書きます）。中身は Python 側（`webui/exports.py`・`webui/project_io.py`）が作り、画面（`webui/static/app.js` の `saveTextFile`）はファイルの API で書くだけです。地図の画像のように作るのに時間のかかるものは、先に保存先を選ばせてから作ります（`pickThenSave`）。Edge は押してから数秒しか保存画面を出せないためです。作れなかったときは、選んだ時点でできた空のファイルを消します。保存した名前と保存できなかった理由は、右の列の上の知らせの欄に出ます。
+Link は結果フォルダ（`results/`）へ書きません。保存の道具を押すたびに、選んだ場所へファイルを 1 つ書きます。中身は Python 側（`webui/exports.py`・`webui/project_io.py`）が作ります。
+
+Windows では、保存先を選ぶ画面も書き込みも Python 側（`webui/native_files.py`）が受け持ちます。画面（`webui/static/app.js` の `saveTextFile`）は `/api/file/pick_save` で Windows の保存画面を出させ、`/api/file/write` で中身を渡すだけです。開くときも同じく `/api/file/pick_open` が Windows の開く画面を出して読みます。Edge のファイルの API を使わないのは、組織のポリシーのある Edge が、ファイルの API・ダウンロード・ファイルを選ぶ画面をそれぞれ止められるためです（組織が管理するパソコンでは、保存が 1 つもできないことがありました）。Windows の外では、Edge のファイルの保存画面（`showSaveFilePicker`）を使い、それも無ければダウンロードとして書きます。
+
+地図の画像のように作るのに時間のかかるものは、先に保存先を選ばせてから作ります（`pickThenSave`）。Edge の保存画面は押してから数秒しか出せないためです。作れなかったときは何も書きません（Edge の保存画面では、選んだ時点でできた空のファイルを消します）。保存した場所と保存できなかった理由は、右の列の上の知らせの欄に出ます。
 
 | 道具 | 置き場 | 書くファイル（既定の名前） | 中身を作る所 |
 | --- | --- | --- | --- |
@@ -1244,6 +1250,7 @@ setx RADIOSIM_PYTHON D:\dev\radiosim\venv\Scripts\python.exe
 | `test_webui_docs.py`     | 新しい画面の説明書を開く（同梱の画像は根の中だけ data URI へ畳む・文書間のリンクは一緒に描いた頁か配る同梱ファイルへ・開けないリンクは字だけ残す・辿れる文書を一式描き、載った名前だけ配る・頁は `color-scheme: light` と題を持つ・配布物はマニュアルでソース実行は開発者向け文書・`markdown` が無ければ `.md` をそのまま開く・文書が無ければその 1 文） |
 | `test_webui_workspace.py` | 新しい画面の作業面の入力（面と面の入力を 1 回の更新で版を 1 つ上げる・形の誤りは何も変えずに断る・型への変換は旧画面と同じ組み立てと同じ字の誤り・`report` を取り込みで引かない）と作業面の実行（1 件ごとに載せ全件そろって集約と件数・入力の誤りは取得の前に断る・版が進めば無条件に取り消す・条件探索はベースの端点の地形を使い回す） |
 | `test_webui_session.py` | 新しい画面の入力の持ち越し（閉じたときの入力の集合・3 つの面の表・開いていた面が次の起動で戻る・設定ファイルのアプリ設定は消さない・版が進むまで書かない・計算方式は持ち越さない・壊れた面だけ捨てる・読めないファイルは無いのと同じ・書けなくても止めない・入口は閉じるときにもう 1 回書く） |
+| `test_webui_native_files.py` | Windows の保存・開く画面の口（選んだ先へ 1 回だけ書く・1 MiB を越える中身・閉じたら何もしない・2 つ目の画面は 409・出せない／書けない／読めないは画面の 1 文・一時ファイルを残さない・BOM 付きの UTF-8 を読む・最初の状態で画面へ知らせる・名前からフォルダと使えない字を外す・Edge のファイルの API を呼ぶ関数はどれも先に Windows の画面へ分かれる） |
 | `test_webui_project.py` | 新しい画面の `.rsproj` の保存と開く（入力と面が往復で戻る・旧画面と同じファイル・座標は DD・読めない面はその面だけ書かず警告・3.x の v1 は v1 のまま開いて v1 で書く・開いた案件名を次の保存へ持ち越す・読めなければ 422 で何も変えない） |
 | `test_webui_exports.py` | 新しい画面の作業面の結果の CSV（複数経路・中継・条件探索の件数と語が画面の表と同じ・誤りの行も ERROR の 1 行・版が進めば古い結果を出さない・旧画面の書き手と同じバイト・全件そろう前は 409）と KML（複数経路だけ・OK／REVIEW／NG／Error のフォルダ・座標の無い誤りの行は線なし）と地図の画像（画面と同じ線・判定の前は 409・背景が無ければ 503） |
 | `test_webui_review_contract.py` | 判断点 ② の完了条件＝本物の計算コアで REVIEW になる 1 本の回線が、複数経路・条件探索・中継のどの面でも同じ語・余裕度・件数・CSV の判定の列・地図の線になり、複数経路の KML では REVIEW のフォルダに入る。REVIEW の紫が画面の CSS と JS・帳票・2 つの KML で同じ。選んだ行の `summary.csv` の行と `path.kml` も同じ REVIEW と紫（誤りの行は KML を出さない） |

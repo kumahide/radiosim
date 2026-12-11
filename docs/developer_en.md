@@ -266,6 +266,7 @@ radiosim/
 │   ├── state.py          # Input set and headline (never shows a result from an older input version)
 │   ├── session.py        # Carries the input set and the workspace tables over to the next start (writes when the version advances, restores at startup, does not carry the calculation method)
 │   ├── sheets.py         # Workspace inputs (batch, scenario, relay held as screen strings; typed only to run or save)
+│   ├── native_files.py   # Shows the Windows save and open dialogs from the Python side and reads/writes the file (an Edge with organization policies can block its file API)
 │   ├── project_io.py     # .rsproj save and open (screen inputs <-> ProjectDoc; the file format stays in report/project.py)
 │   ├── exports.py        # Workspace deliverable bodies (CSV, KML, map PNG; the screen writes the file)
 │   ├── addons.py         # A port for adding workspace deliverables from outside (`register_sheet_export`; with nothing registered, the screen is unchanged)
@@ -377,6 +378,7 @@ radiosim/
     ├── test_webui_session.py
     ├── test_webui_exports.py
     ├── test_webui_project.py
+    ├── test_webui_native_files.py
     ├── test_webui_review_contract.py
     ├── test_docs_consistency.py
     ├── test_env_consistency.py
@@ -857,7 +859,11 @@ Layers are tried in order: `dem5a_png` → `dem5b_png` → `dem_png`. If a highe
 
 ## Saving — where and what
 
-Link does not write to a results folder (`results/`). Each press of a save tool writes one file to the place chosen in Edge's save dialog (`showSaveFilePicker`); when the save dialog is not available, it is written as a download. The content is built on the Python side (`webui/exports.py`, `webui/project_io.py`), and the screen (`saveTextFile` in `webui/static/app.js`) only writes it through the file API. Anything slow to build, such as the map image, asks for the save location first and builds afterwards (`pickThenSave`), because Edge can open the save dialog only within a few seconds of the click. If the build fails, the empty file created at the chosen location is removed. The saved name, or the reason a save failed, appears in the notice area at the top of the right column.
+Link does not write to a results folder (`results/`). Each press of a save tool writes one file to the place the user chooses. The content is built on the Python side (`webui/exports.py`, `webui/project_io.py`).
+
+On Windows, the Python side (`webui/native_files.py`) also shows the dialog and writes the file. The screen (`saveTextFile` in `webui/static/app.js`) asks `/api/file/pick_save` to show the Windows save dialog and hands the content to `/api/file/write`. Opening works the same way: `/api/file/pick_open` shows the Windows open dialog and reads the file. Edge's file API is not used there because an Edge with organization policies can block the file API, downloads and file selection dialogs separately (on an organization-managed PC, no file could be saved at all). Outside Windows, Edge's save dialog (`showSaveFilePicker`) is used, and when that is not available, the file is written as a download.
+
+Anything slow to build, such as the map image, asks for the save location first and builds afterwards (`pickThenSave`), because Edge can open its save dialog only within a few seconds of the click. If the build fails, nothing is written (with Edge's save dialog, the empty file created at the chosen location is removed). The saved location, or the reason a save failed, appears in the notice area at the top of the right column.
 
 | Tool | Where | File written (default name) | Built by |
 | --- | --- | --- | --- |
@@ -1287,6 +1293,7 @@ therefore live in `qa_fixtures/` and are deployed after the build**.
 | `test_webui_docs.py`     | New screen documentation viewer: bundled images inside the root are inlined as data URIs, links between documents point at the pages made alongside or at served bundled files, links that cannot open keep only their text, every reachable document is made and only listed names are served, pages declare `color-scheme: light` and carry a title, packaged builds open the manual and source runs the developer guide, without `markdown` the `.md` opens as is, a missing document says so |
 | `test_webui_workspace.py` | New screen workspace inputs: one update bumps the version once whatever it changes, a bad shape is refused without changing anything, typing follows the old windows with the same error words, importing does not load `report`; workspace runs: published item by item with the aggregate and counts once complete, input errors refused before any fetch, any newer version cancels unconditionally, the scenario reuses the terrain of its base endpoints |
 | `test_webui_session.py` | New screen input carry-over: the input set, the three workspace tables and the open workspace come back at the next start, app settings in the settings file are kept, nothing is written until the version advances, the calculation method is not carried, only a broken sheet is dropped, an unreadable file counts as none, a failed write does not stop the app, the entry writes once more on close |
+| `test_webui_native_files.py` | Windows save/open dialog endpoints: the chosen path is written once, content over 1 MiB, closing the dialog does nothing, a second dialog gets 409, a dialog that cannot open / a failed write / an unreadable file is one sentence, no temporary file is left, UTF-8 with a BOM is read, the first state tells the page, the suggested name loses folders and bad letters, every function calling Edge's file API branches to the Windows dialogs first |
 | `test_webui_project.py` | New screen `.rsproj` save and open: inputs and sheets survive the round trip, the same file the classic screen reads, coordinates in DD, an unreadable sheet is left out with a warning, a 3.x v1 file opens as v1 and saves as v1, the opened project name carries into the next save, an unreadable file is a 422 that changes nothing |
 | `test_webui_exports.py` | New screen workspace results CSV: batch, relay and scenario rows and words match the screen table, a bad row is one ERROR row, a newer version hides the old results, the same bytes as the classic writer, a 409 until every item is done; KML for the batch sheet only, with OK / REVIEW / NG / Error folders and no line for a row without coordinates; the map image draws the same lines as the screen, is a 409 before the verdict and a 503 without a background |
 | `test_webui_review_contract.py` | Decision point ② done condition: one link the real core judges REVIEW shows the same word, margin, counts, CSV status column and map line on the batch, scenario and relay sheets, and lands in the REVIEW folder of the batch KML; the REVIEW purple is the same in the screen CSS and JS, the reports and both KML files; the selected row's `summary.csv` row and `path.kml` carry the same REVIEW and purple (an error row gets no KML) |
