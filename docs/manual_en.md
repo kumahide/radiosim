@@ -785,7 +785,7 @@ After saving the file, restart Link and `display_name` is added to the basemap b
 
 ## Saving — where and what
 
-Link does not write to a results folder (`results/`). Each time you press a save tool, it writes one file to the place you choose in the file save dialog (when the save dialog is not available, the file is written as a download). The saved name, or the reason it could not be saved, appears in the message area at the top of the right column.
+Link does not write to a results folder (`results/`). Each time you press a save tool, it writes one file to the place you choose in the file save dialog. Link shows the Windows save dialog and writes the file itself, so saving works even on a PC where organization policies block saving or downloading in Edge. While the save dialog is open, the Link window cannot be used (it comes back when the dialog closes). The saved name, or the reason it could not be saved, appears in the message area at the top of the right column.
 
 | Tool | Where it is | What it writes (default name) |
 | --- | --- | --- |
