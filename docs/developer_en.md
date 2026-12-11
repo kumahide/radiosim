@@ -71,7 +71,7 @@ The screen is `webui/` (a local HTTP server opened in Edge's app mode). The thre
 - Environmental loss (4 categories: Urban / Suburban / Rural / LoS)
 - Rain attenuation (ITU-R P.838-3) and gaseous attenuation (ITU-R P.676-13 Annex 2)
 
-#### Output (`report/` builds the content and the screen writes it where you choose — all headless)
+#### Output (`report/` builds the content and it is written where you choose in the save dialog — all headless)
 
 - The workspace's results CSV (`summary.csv`, `hops.csv`, `scenario.csv`). Columns follow the output contract (`core/output_contract.py`)
 - KML (`summary.kml` for every row of Multiple Paths, `path.kml` for the row selected in the table)
@@ -268,7 +268,7 @@ radiosim/
 │   ├── sheets.py         # Workspace inputs (batch, scenario, relay held as screen strings; typed only to run or save)
 │   ├── native_files.py   # Shows the Windows save and open dialogs from the Python side and reads/writes the file (an Edge with organization policies can block its file API)
 │   ├── project_io.py     # .rsproj save and open (screen inputs <-> ProjectDoc; the file format stays in report/project.py)
-│   ├── exports.py        # Workspace deliverable bodies (CSV, KML, map PNG; the screen writes the file)
+│   ├── exports.py        # Workspace deliverable bodies (CSV, KML, map PNG; the save path writes the file, native_files.py on Windows)
 │   ├── addons.py         # A port for adding workspace deliverables from outside (`register_sheet_export`; with nothing registered, the screen is unchanged)
 │   ├── worker.py         # The single calculation thread (terrain fetch is cancellable; workspaces run item by item)
 │   ├── profile.py        # Terrain profile data (same lines as the report; thinned to 1200 points)
@@ -1050,7 +1050,7 @@ Spreadsheet formulas and roll-up scripts reference **column names and their orde
 
 ## Project Files (.rsproj)
 
-A format that bundles **the whole input set** into one JSON file. It is read and written from **Open Project...** / **Save Project As...** under ☰ ▸ File (Ctrl+O / Ctrl+S). The file's shape and the rules for reading and writing it belong to [`project.py`](../report/project.py) (headless); moving between it and the screen's input is handled by `webui/project_io.py`. The round trip with the screen is a JSON string, and the screen is what writes the file ([Saving — where and what](#saving--where-and-what)).
+A format that bundles **the whole input set** into one JSON file. It is read and written from **Open Project...** / **Save Project As...** under ☰ ▸ File (Ctrl+O / Ctrl+S). The file's shape and the rules for reading and writing it belong to [`project.py`](../report/project.py) (headless); moving between it and the screen's input is handled by `webui/project_io.py`. The round trip with the screen is a JSON string, and the save path writes the file (on Windows, Link itself shows the Windows save dialog and writes it; see [Saving — where and what](#saving--where-and-what)).
 
 ### What it bundles
 

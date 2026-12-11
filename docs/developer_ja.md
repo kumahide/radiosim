@@ -71,7 +71,7 @@ TX（送信局）と RX（受信局）の座標・アンテナ高・無線設定
 - 環境損失（市街地 / 郊外 / 農村 / 見通し の 4 区分）
 - 降雨減衰（ITU-R P.838-3）・大気減衰（ITU-R P.676-13 Annex 2）
 
-#### 出力（`report/` が本文を作り、画面が選んだ場所へ書く。すべてヘッドレス）
+#### 出力（`report/` が本文を作り、利用者が保存画面で選んだ場所へ書く。すべてヘッドレス）
 
 - 作業面の結果の CSV（`summary.csv`・`hops.csv`・`scenario.csv`）。列は出力契約（`core/output_contract.py`）に従う
 - KML（複数経路の全件は `summary.kml`・表で選んだ行は `path.kml`）
@@ -268,7 +268,7 @@ radiosim/
 │   ├── sheets.py         # 作業面の入力（複数経路・条件探索・中継を画面の文字列のまま持ち、実行と保存のときに型へ直す）
 │   ├── native_files.py   # Windows の保存・開く画面を Python 側から出して読み書きする（組織のポリシーのある Edge はファイルの API を断れるため）
 │   ├── project_io.py     # .rsproj の保存と開く（画面の入力と ProjectDoc の変換・ファイルの形は report/project.py）
-│   ├── exports.py        # 作業面の成果物の本文（CSV・KML・地図の PNG。ファイルを書くのは画面）
+│   ├── exports.py        # 作業面の成果物の本文（CSV・KML・地図の PNG。ファイルを書くのは保存の口。Windows では native_files.py）
 │   ├── addons.py         # 作業面の成果物を外から足す口（`register_sheet_export`。何も登録しなければ画面は変わらない）
 │   ├── worker.py         # 計算のスレッド 1 本（地形の取得は取り消せる・作業面は 1 件ずつ回す）
 │   ├── profile.py        # 断面図の数（帳票と同じ線・1200 点まで間引く）
@@ -1044,7 +1044,7 @@ Windows では、保存先を選ぶ画面も書き込みも Python 側（`webui/
 
 ## プロジェクトファイル（.rsproj）
 
-**入力一式**を 1 つの JSON へ束ねる形式です。☰ ▸ ファイルの **プロジェクトを開く...** / **プロジェクトを保存...**（Ctrl+O／Ctrl+S）から読み書きします。ファイルの形と読み書きの規則は [`project.py`](../report/project.py)（ヘッドレス）が持ち、画面の入力との行き来は `webui/project_io.py` が受け持ちます。画面とは JSON の文字列で往復し、ファイルを書くのは画面の側（[保存の口と中身](#保存の口と中身)）です。
+**入力一式**を 1 つの JSON へ束ねる形式です。☰ ▸ ファイルの **プロジェクトを開く...** / **プロジェクトを保存...**（Ctrl+O／Ctrl+S）から読み書きします。ファイルの形と読み書きの規則は [`project.py`](../report/project.py)（ヘッドレス）が持ち、画面の入力との行き来は `webui/project_io.py` が受け持ちます。画面とは JSON の文字列で往復し、ファイルを書くのは保存の口です（Windows では Link 自身が Windows の保存画面を出して書きます。[保存の口と中身](#保存の口と中身)を参照）。
 
 ### 束ねる範囲
 
