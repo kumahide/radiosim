@@ -290,3 +290,23 @@ def test_each_write_uses_its_own_temporary_file(tmp_path, monkeypatch):
     assert len(set(used)) == 2 and all(os.path.dirname(u) == str(tmp_path) for u in used)
     assert open(target, "rb").read() == b"2"
     assert [p for p in os.listdir(tmp_path) if p.endswith(".rstmp")] == []
+
+
+def test_a_body_cut_short_does_not_replace_the_chosen_file(web, tmp_path):
+    """B-427＝宣言より短く切れた本文（送り手が途中で閉じた）で保存先を上書きしない。"""
+    import socket
+    target = tmp_path / "keep.png"
+    target.write_bytes(b"old")
+    web.fake.answer = str(target)
+    key = _post(web, "/api/file/pick_save", {"name": "keep.png", "ext": ".png"})[1]["id"]
+    head = (f"POST /api/file/write?id={key} HTTP/1.1\r\nHost: 127.0.0.1:{web.port}\r\n"
+            f"X-Token: {web.token}\r\nContent-Length: 100\r\n\r\n").encode("ascii")
+    with socket.create_connection(("127.0.0.1", web.port), timeout=10) as s:
+        s.sendall(head + b"partial")
+        s.shutdown(socket.SHUT_WR)
+        reply = b""
+        while chunk := s.recv(65536):
+            reply += chunk
+    assert reply.startswith(b"HTTP/1.0 413") or reply.startswith(b"HTTP/1.1 413"), reply[:80]
+    assert b"7/100" in reply
+    assert target.read_bytes() == b"old"

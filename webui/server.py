@@ -613,14 +613,14 @@ class WebServer:
             return 422, {"message": i18n.t("webui_file_write_failed").format(error=e)}
         return 200, {"path": path}
 
-    def drop_picked(self, key: str) -> "tuple[int, dict[str, Any]]":
-        """本文を読めなかった `/api/file/write`（長さが不正・上限超え）＝何も書かずに鍵を捨てる（B-425）。"""
+    def drop_picked(self, key: str, error: str) -> "tuple[int, dict[str, Any]]":
+        """本文を読み切れなかった `/api/file/write`（長さが不正・上限超え・途中で切れた）＝何も書かずに
+        鍵を捨てる（B-425・B-427）。`error` は画面の 1 文に埋める訳。"""
         with self._picks_lock:
             path = self._picks.pop(key, None)
         if path is None:
             return 400, {"error": "unknown id"}
-        too_big = f"> {_MAX_FILE_BODY // (1024 * 1024)} MiB"
-        return 413, {"message": i18n.t("webui_file_write_failed").format(error=too_big)}
+        return 413, {"message": i18n.t("webui_file_write_failed").format(error=error)}
 
     def pick_open(self, body: "dict[str, Any]") -> "tuple[int, dict[str, Any]]":
         """`/api/file/pick_open`＝開く画面を出して読む。`{"text", "path"}`・閉じたら `{"cancelled"}`。"""
@@ -788,8 +788,10 @@ def _make_handler(app: WebServer) -> type:
             読まずに応答すると 2 つ壊れる＝①閉じる口〔403〕は、受け口に本文が残ったまま閉じるので
             Windows がリセットを送り、送り手が応答を読む前に `WinError 10053` で切られる
             ②閉じない口〔404・`/api/bye`・長さの不正〕は、残った本文が同じ接続の次の要求として読まれる。
-            読めない長さ（不正・上限超え）は None＝接続を閉じる。
+            読めない長さ（不正・上限超え）は None＝接続を閉じる。宣言より短く切れた本文も None
+            （B-427＝切れた中身で保存先を上書きしない）。訳は `_raw_error`。
             """
+            self._raw_error = ""
             try:
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
@@ -798,8 +800,14 @@ def _make_handler(app: WebServer) -> type:
             limit = _MAX_FILE_BODY if urlsplit(self.path).path == "/api/file/write" else _MAX_BODY
             if n < 0 or n > limit:
                 self.close_connection = True
+                self._raw_error = f"> {limit // (1024 * 1024)} MiB" if n > limit else "bad Content-Length"
                 return None
-            return self.rfile.read(n)
+            data = self.rfile.read(n)
+            if len(data) != n:                           # 送り手が途中で切れた
+                self.close_connection = True
+                self._raw_error = f"incomplete body ({len(data)}/{n} bytes)"
+                return None
+            return data
 
         def _body(self) -> "dict | None":
             if self._raw is None:
@@ -962,8 +970,8 @@ def _make_handler(app: WebServer) -> type:
                 return self._json(*app.apply_setting(body["key"], body["value"]))
             if parts.path == "/api/file/write":            # 本文＝ファイルの中身そのもの（JSON でない）
                 key = (query.get("id") or [""])[0]
-                if self._raw is None:                    # 長さが不正・上限超え＝読んでいない（空で上書きしない・B-425）
-                    return self._json(*app.drop_picked(key))
+                if self._raw is None:                    # 長さが不正・上限超え・途中で切れた＝書かない（B-425・B-427）
+                    return self._json(*app.drop_picked(key, self._raw_error))
                 return self._json(*app.write_picked(key, self._raw))
             if parts.path in ("/api/file/pick_save", "/api/file/pick_open"):
                 body = self._body()
