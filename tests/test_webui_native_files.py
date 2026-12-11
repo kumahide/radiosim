@@ -206,3 +206,53 @@ def test_every_edge_file_picker_is_behind_the_windows_dialogs():
             callers.append(name)
             assert "if (nativeFiles)" in body[:call.start()], name
     assert set(callers) >= {"saveTextFile", "pickThenSave", "openProject", "pickJsonText"}
+
+
+# ---- 画面の持ち主の窓（B-424 の試しで見つけた穴） -------------------------------------
+# 壊れた不変条件＝「保存・開く画面が止める（モーダル）のは Link の窓だけ」。前面の窓を持ち主に
+# すると、押した直後に別のアプリへ移ったとき、そのアプリが画面を閉じるまで止まる。
+_PROFILE = r"C:\Users\u\AppData\Local\RadioSim\edge_profile"
+_CMDS = {
+    10: r'"msedge.exe" --app=http://127.0.0.1:1/ --user-data-dir=' + _PROFILE + " --no-first-run",
+    20: r'"msedge.exe" --app=http://127.0.0.1:1/docs --user-data-dir=' + _PROFILE + "_docs",
+    30: r'"msedge.exe"',                                 # 利用者のふだんの Edge
+}
+
+
+def test_the_owner_is_the_frontmost_link_window_not_another_edge():
+    from webui import edge
+    windows = [(1, 30), (2, 20), (3, 10), (4, 10)]       # 前から順＝ふだんの Edge・文書の窓・Link・Link
+    assert edge.app_window(_PROFILE, windows, lambda pid: _CMDS.get(pid, "")) == 3
+    assert edge.app_window(_PROFILE, [(1, 30), (2, 20)], lambda pid: _CMDS.get(pid, "")) is None
+    assert edge.app_window(_PROFILE, [], lambda pid: "") is None
+
+
+def _real_dialogs(monkeypatch, owner):
+    got = []
+    monkeypatch.setattr(native_files, "_show", lambda *a: got.append(a[-1]) or "x")
+    d = native_files.Dialogs(owner=owner)
+    d.available = True
+    return d, got
+
+
+def test_the_dialog_gets_the_owner_the_finder_returns(monkeypatch):
+    d, got = _real_dialogs(monkeypatch, lambda: 1234)
+    assert d.ask_save("a.csv", ".csv", "CSV") == "x" and d.ask_open(".json", "JSON") == "x"
+    assert got == [1234, 1234]
+
+
+@pytest.mark.parametrize("owner", [None, lambda: None, lambda: 1 / 0])
+def test_no_link_window_or_a_failed_lookup_opens_without_an_owner(monkeypatch, owner):
+    d, got = _real_dialogs(monkeypatch, owner)
+    assert d.ask_save("a.csv", ".csv", "CSV") == "x"
+    assert got == [0]
+
+
+def test_the_owner_is_never_the_foreground_window():
+    """前面の窓を持ち主にする口を残さない（`GetForegroundWindow` を native_files で使わない）。
+    起動の口は Link の窓を探す関数を渡す。"""
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(here, "webui", "native_files.py"), encoding="utf-8") as f:
+        assert "GetForegroundWindow" not in f.read()
+    with open(os.path.join(here, "webui", "__main__.py"), encoding="utf-8") as f:
+        assert "Dialogs(owner=lambda: edge.app_window(profile))" in f.read()

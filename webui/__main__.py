@@ -106,6 +106,7 @@ def main() -> int:
     from core import dem
     from core import dem_sources
     from core import tile_sources
+    from webui import native_files
     from webui import notices
     from webui import session
     from webui.server import WebServer
@@ -124,6 +125,8 @@ def main() -> int:
     worker = Worker(state)
     server = WebServer(worker, basemap=cfg.get("basemap_layer", "pale"), on_quit=stop.set,
                        listener=listener, app_cfg=cfg,
+                       # 保存・開く画面の持ち主＝Link の窓（前面の窓にしない＝B-424）
+                       dialogs=native_files.Dialogs(owner=lambda: edge.app_window(profile)),
                        # 文書はアプリと同じ見た目の別窓（右半分・最大化しない＝I-269・B-400）
                        doc_window=lambda url: edge.open_doc_window(browser, url, profile))
     threading.Thread(target=worker.run_forever, args=(stop,), daemon=True).start()

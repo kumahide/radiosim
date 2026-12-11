@@ -218,15 +218,18 @@ def runs_profile(cmd: str, profile_dir: str) -> bool:
 
     ⚠️ アプリの窓のプロファイル（`edge_profile`）は文書の（`edge_profile_docs`）の頭と同じ
     ＝引数の終わり（空白・引用符・行末）まで見る。
+    ⚠️ 値だけを引用符で囲んだ形（`--user-data-dir="D:\\…\\edge_profile"`）も認める＝渡された先の
+    Edge（既に動いていたもの）のコマンドラインはこの形だった（2026-12-12 開発機・B-424）。
     """
-    flag = f"--user-data-dir={os.path.normcase(os.path.normpath(profile_dir))}"
+    path = os.path.normcase(os.path.normpath(profile_dir))
     text = os.path.normcase(cmd)
-    i = text.find(flag)
-    while i >= 0:
-        end = i + len(flag)
-        if end == len(text) or text[end] in ' "':
-            return True
-        i = text.find(flag, end)
+    for flag in (f"--user-data-dir={path}", f'--user-data-dir="{path}"'):
+        i = text.find(flag)
+        while i >= 0:
+            end = i + len(flag)
+            if end == len(text) or text[end] in ' "':
+                return True
+            i = text.find(flag, end)
     return False
 
 
@@ -253,6 +256,24 @@ def top_windows() -> "list[tuple[int, int]]":
 
     user32.EnumWindows(each, 0)
     return found
+
+
+def app_window(profile_dir: str, windows: "list[tuple[int, int]] | None" = None,
+               cmdline: "Callable[[int], str] | None" = None) -> "int | None":
+    """そのプロファイル（`profile_dir`）で動く Edge の、見えている最上位の窓のうち、いちばん前の 1 つ。
+
+    保存・開く画面の持ち主にする（B-424）＝前面の窓を持ち主にすると、押した直後に別の
+    アプリへ移ったとき、そのアプリが画面の閉じるまで止まる。無ければ None（持ち主なしで出す）。
+    `windows`・`cmdline` は試験が偽物を渡す口。
+    """
+    cmdline = cmdline or command_line
+    seen: "dict[int, bool]" = {}
+    for hwnd, pid in (top_windows() if windows is None else windows):
+        if pid not in seen:
+            seen[pid] = runs_profile(cmdline(pid), profile_dir)
+        if seen[pid]:
+            return hwnd
+    return None
 
 
 def new_window(windows: "list[tuple[int, int]]", before: "set[int]",

@@ -1679,6 +1679,9 @@ def test_a_profile_is_told_from_the_command_line(tmp_path):
     docs = str(tmp_path / "edge_profile_docs")
     assert edge.runs_profile(f'msedge.exe "--user-data-dir={docs}" --no-first-run', docs)
     assert edge.runs_profile(f"msedge.exe --user-data-dir={docs}", docs)
+    # 値だけ引用符＝既に動いていた Edge のコマンドラインの形（B-424 で見つけた）
+    assert edge.runs_profile(f'msedge.exe --user-data-dir="{docs}" --no-first-run', docs)
+    assert not edge.runs_profile(f'msedge.exe --user-data-dir="{docs}_old"', docs)
     assert not edge.runs_profile(f"msedge.exe --user-data-dir={docs}_old", docs)
     assert not edge.runs_profile(f"msedge.exe --user-data-dir={tmp_path / 'edge_profile'} x", docs)
     assert not edge.runs_profile("", docs)

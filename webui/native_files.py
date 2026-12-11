@@ -9,8 +9,9 @@ Windows の「名前を付けて保存」「開く」の画面を **Python 側�
 できなかった。Python は Edge のポリシーの外にいる＝Windows ではいつもこちらで読み書きする。
 
 - 画面は `comdlg32` の `GetSaveFileNameW`／`GetOpenFileNameW`（ctypes だけ・足す依存なし）。
-- 持ち主の窓＝呼ばれた時の前面の窓（押した直後の Link の窓）＝画面は Link の窓の前に出て、
-  閉じるまで Link の窓を止める（モーダル）。
+- 持ち主の窓＝Link の窓（`Dialogs(owner=...)` が探す＝`edge.app_window`）＝画面は Link の窓の
+  前に出て、閉じるまで Link の窓を止める（モーダル）。⚠️ 前面の窓を持ち主にしない＝押した直後に
+  別のアプリへ移ると、そのアプリが止まる（試しで見つけた穴・B-424）。見つからなければ持ち主なし。
 - 同時に開く画面は 1 つ（2 つ目は `DialogBusy`）。
 - 書くのは同じフォルダの一時ファイルへ書いてから差し替える（途中で失敗しても元のファイルを壊さない）。
 
@@ -19,10 +20,12 @@ Windows の「名前を付けて保存」「開く」の画面を **Python 側�
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import sys
 import threading
+from typing import Callable
 
 #: 拡張子＝`.` と英数字だけ（画面のフィルタと既定の拡張子に入れる）
 _EXT_RE = re.compile(r"^\.[A-Za-z0-9]{1,12}$")
@@ -91,8 +94,10 @@ def read_text(path: str) -> str:
 class Dialogs:
     """本物＝Windows の画面。`available` が偽（Windows の外）なら画面は Edge に任せる。"""
 
-    def __init__(self) -> None:
+    def __init__(self, owner: "Callable[[], int | None] | None" = None) -> None:
         self._lock = threading.Lock()
+        #: 画面の持ち主の窓を返す（Link の窓・無ければ None）。None なら持ち主なしで出す
+        self._owner = owner
         self.available = sys.platform == "win32" and _load() is not None
 
     def ask_save(self, name: str, ext: str, desc: str) -> "str | None":
@@ -109,9 +114,18 @@ class Dialogs:
         if not self._lock.acquire(blocking=False):
             raise DialogBusy("busy")
         try:
-            return _show(save, name, ext, desc)
+            return _show(save, name, ext, desc, self._find_owner())
         finally:
             self._lock.release()
+
+    def _find_owner(self) -> int:
+        if self._owner is None:
+            return 0
+        try:
+            return int(self._owner() or 0)
+        except Exception:                                # 探せない＝持ち主なしで出す（保存は止めない）
+            logging.getLogger("radiosim").exception("native dialog: owner lookup failed")
+            return 0
 
 
 # ---- Windows の画面（ctypes） ---------------------------------------------------
@@ -119,7 +133,7 @@ _api = None
 
 
 def _load():
-    """`(comdlg32, user32, ole32, OPENFILENAMEW)`。読めなければ None。"""
+    """`(comdlg32, ole32, OPENFILENAMEW)`。読めなければ None。"""
     global _api
     if _api is not None:
         return _api
@@ -127,7 +141,6 @@ def _load():
         import ctypes
         from ctypes import wintypes
         comdlg32 = ctypes.WinDLL("comdlg32")
-        user32 = ctypes.WinDLL("user32")
         ole32 = ctypes.WinDLL("ole32")
     except (ImportError, AttributeError, OSError):
         return None
@@ -152,10 +165,9 @@ def _load():
         fn.argtypes = [ctypes.POINTER(OPENFILENAMEW)]
         fn.restype = wintypes.BOOL
     comdlg32.CommDlgExtendedError.restype = wintypes.DWORD
-    user32.GetForegroundWindow.restype = wintypes.HWND
     ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, wintypes.DWORD]
     ole32.CoInitializeEx.restype = ctypes.c_long
-    _api = (comdlg32, user32, ole32, OPENFILENAMEW)
+    _api = (comdlg32, ole32, OPENFILENAMEW)
     return _api
 
 
@@ -168,12 +180,12 @@ _OFN_EXPLORER = 0x80000
 _FNERR_INVALIDFILENAME = 0x3002
 
 
-def _show(save: bool, name: str, ext: str, desc: str) -> "str | None":
+def _show(save: bool, name: str, ext: str, desc: str, owner: int = 0) -> "str | None":
     import ctypes
     api = _load()
     if api is None:
         raise DialogError("no native dialog")
-    comdlg32, user32, ole32, OPENFILENAMEW = api
+    comdlg32, ole32, OPENFILENAMEW = api
     hr = ole32.CoInitializeEx(None, 0x2)                 # 単一スレッドのアパートメント（画面の約束）
     try:
         for first in ((safe_name(name, ext) if save else ""), ""):   # 名前が断られたら空で出し直す
@@ -182,7 +194,7 @@ def _show(save: bool, name: str, ext: str, desc: str) -> "str | None":
             defext = ctypes.create_unicode_buffer(ext[1:])
             ofn = OPENFILENAMEW()
             ofn.lStructSize = ctypes.sizeof(OPENFILENAMEW)
-            ofn.hwndOwner = user32.GetForegroundWindow()   # 押した直後の前面＝Link の窓
+            ofn.hwndOwner = owner or None                # Link の窓（0＝持ち主なし）
             ofn.lpstrFilter = ctypes.cast(filt, ctypes.c_wchar_p)
             ofn.nFilterIndex = 1
             ofn.lpstrFile = ctypes.cast(buf, ctypes.c_wchar_p)
