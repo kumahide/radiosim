@@ -8,7 +8,8 @@ webui/server.py
 - `/api/*` は起動ごとの鍵が要る＝`X-Token` の頭。`sendBeacon` の `/api/bye` だけは
   頭を付けられないので URL の `?t=<鍵>`
 - 静的ファイルは `webui/static/` の外へ出ない（`normpath` して根で始まるか）
-- 本文は 1 MiB まで（複数経路の表を丸ごと送る＝1 行 150 バイトほどで数千行）
+- 本文は 1 MiB まで（複数経路の表を丸ごと送る＝1 行 150 バイトほどで数千行）。ファイルの中身を
+  受ける `/api/file/write` だけ 512 MiB まで
 
 口:
     GET  /                       … `static/index.html`（`<title>` は `version.APP_NAME`・`<html lang>` は画面の言語＝`titled_page`）
@@ -20,7 +21,7 @@ webui/server.py
                                    複数経路の表の直した行だけ（B-417・行数が違えば 400）。
                                    4 つのどれか 1 つは要る・形の誤りは 400
     POST /api/project/save       … 今の入力と面を `.rsproj` の文字列で返す `{"text", "name", "warnings"}`
-                                   （ファイルを書くのは画面＝ステージ10d）
+                                   （ここでは書かない＝書くのは `/api/file/*`〔Windows〕か画面の Edge の API）
     POST /api/settings           … `{"key", "value"}`＝「設定」の枠の 1 項目を保存して効かせる
                                    `{"settings", "reload"}`（知らない鍵・選べる値の外は 400・I-257）
     POST /api/settings/load_sim  … `{"text"}`＝パラメータ読込（sim の鍵だけ）`{"message", "version"}`
@@ -54,6 +55,13 @@ webui/server.py
                                    判定が出る前は 409・背景が取れなければ 503＋画面の 1 文）
     GET  /tile/<src>/<z>/<x>/<y>.png … `dem.basemap_tile_png`
     GET  /docs/<名前>            … 最後に開いた説明書の一式（`docs.DocSite`・I-269）
+    POST /api/file/pick_save     … `{"name", "ext", "desc"}`＝Windows の保存の画面を出す（B-424）
+                                   `{"id", "path"}`（閉じたら `{"cancelled": true}`・もう 1 つ開いていれば 409）
+    POST /api/file/write?id=<id> … 本文（中身そのもの）を選んだ先へ書く `{"path"}`（書けなければ 422）
+    POST /api/file/pick_open     … `{"ext", "desc"}`＝Windows の開く画面を出して読む `{"text", "path"}`
+                                   ＝Windows ではいつもこの 3 つ（組織のポリシーのある Edge はファイルの
+                                   API・ダウンロード・選ぶ画面を断れる）。`/api/state` の最初の 1 回の
+                                   `native_files` が偽（Windows の外）なら画面は Edge のファイルの API
     POST /api/bye?t=<鍵>          … 窓を閉じた。2 秒のうちに次のページが来なければ終わる
 """
 
@@ -86,6 +94,7 @@ from webui import docs as docs_mod
 from webui import exports
 from webui import files as files_mod
 from webui import map_cache
+from webui import native_files
 from webui import project_io
 from webui import settings as settings_mod
 from webui import sheets as sheets_mod
@@ -99,6 +108,10 @@ logger = logging.getLogger("radiosim")
 
 STATIC_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 _MAX_BODY = 1024 * 1024
+#: `/api/file/write` の本文（ファイルの中身そのもの＝帳票の束・診断の ZIP・地図の PNG）の上限
+_MAX_FILE_BODY = 512 * 1024 * 1024
+#: 選んだ保存先を覚えておく数（選んだのに書かなかった〔作れなかった〕分は古い順に捨てる）
+_MAX_PICKS = 16
 _POLL_TIMEOUT_S = 20.0
 _LEAVE_GRACE_S = 2.0
 _TILE_RE = re.compile(r"^/tile/([a-z0-9_]+)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.png$")
@@ -435,8 +448,15 @@ class WebServer:
                  listener: "Listener | None" = None,
                  app_cfg: "dict[str, str] | None" = None,
                  opener: "Callable[[str], None] | None" = None,
-                 doc_window: "Callable[[str], object] | None" = None) -> None:
+                 doc_window: "Callable[[str], object] | None" = None,
+                 dialogs: "native_files.Dialogs | None" = None) -> None:
         self.worker = worker
+        #: Windows の保存・開く画面（B-424＝組織のポリシーのある Edge はファイルの API を断れる）
+        #: ＝試験は偽物を渡す。`available` が偽なら画面は Edge のファイルの API に任せる
+        self.dialogs = dialogs if dialogs is not None else native_files.Dialogs()
+        #: 保存の画面で選んだ先＝`{鍵: フルパス}`（選ぶ→作る→書くの間だけ・`_MAX_PICKS` まで）
+        self._picks: "dict[str, str]" = {}
+        self._picks_lock = threading.Lock()
         #: フォルダや文書を開く（訳のひな形・説明書）＝試験は偽物を渡す
         self.opener: "Callable[[str], None]" = opener or getattr(os, "startfile", lambda p: None)
         #: 文書を Edge のアプリモードの別窓で開く（I-269・`webui/__main__.py` が渡す）。
@@ -550,7 +570,67 @@ class WebServer:
             snap["basemap"] = self.basemap_payload()
             snap["settings"] = self.settings_payload()
             snap["sheet_exports"] = addons.payload(i18n.t)   # 外から足した成果物（13a・無ければ空）
+            snap["native_files"] = bool(self.dialogs.available)   # 保存・開くは Windows の画面（B-424）
         return snap
+
+    # ---- Windows の保存・開く画面（B-424） ------------------------------------
+    def _dialog_args(self, body: "dict[str, Any]") -> "tuple[str, str] | None":
+        ext, desc = body.get("ext"), body.get("desc", "")
+        if not isinstance(ext, str) or not native_files.valid_ext(ext) or not isinstance(desc, str):
+            return None
+        return ext, desc
+
+    def pick_save(self, body: "dict[str, Any]") -> "tuple[int, dict[str, Any]]":
+        """`/api/file/pick_save`＝保存の画面を出す。選んだら `{"id", "path"}`・閉じたら `{"cancelled"}`。
+        書くのは `write_picked`（作るのに時間のかかるものは、選んでから作る）。"""
+        args = self._dialog_args(body)
+        if args is None or not isinstance(body.get("name", ""), str):
+            return 400, {"error": "bad body"}
+        try:
+            path = self.dialogs.ask_save(body.get("name", ""), *args)
+        except native_files.DialogBusy:
+            return 409, {"message": i18n.t("webui_file_busy")}
+        except native_files.DialogError as e:
+            return 422, {"message": i18n.t("webui_file_dialog_failed").format(error=e)}
+        if path is None:
+            return 200, {"cancelled": True}
+        key = secrets.token_urlsafe(12)
+        with self._picks_lock:
+            self._picks[key] = path
+            while len(self._picks) > _MAX_PICKS:         # 選んだのに書かなかった分（作れなかった）
+                self._picks.pop(next(iter(self._picks)))
+        return 200, {"id": key, "path": path}
+
+    def write_picked(self, key: str, data: bytes) -> "tuple[int, dict[str, Any]]":
+        """`/api/file/write?id=鍵`＝選んだ先へ本文をそのまま書く（鍵は 1 回きり）。"""
+        with self._picks_lock:
+            path = self._picks.pop(key, None)
+        if path is None:
+            return 400, {"error": "unknown id"}
+        try:
+            native_files.write_bytes(path, data)
+        except native_files.DialogError as e:
+            return 422, {"message": i18n.t("webui_file_write_failed").format(error=e)}
+        return 200, {"path": path}
+
+    def pick_open(self, body: "dict[str, Any]") -> "tuple[int, dict[str, Any]]":
+        """`/api/file/pick_open`＝開く画面を出して読む。`{"text", "path"}`・閉じたら `{"cancelled"}`。"""
+        args = self._dialog_args(body)
+        if args is None:
+            return 400, {"error": "bad body"}
+        try:
+            path = self.dialogs.ask_open(*args)
+        except native_files.DialogBusy:
+            return 409, {"message": i18n.t("webui_file_busy")}
+        except native_files.DialogError as e:
+            return 422, {"message": i18n.t("webui_file_dialog_failed").format(error=e)}
+        if path is None:
+            return 200, {"cancelled": True}
+        try:
+            text = native_files.read_text(path)
+        except native_files.DialogError as e:
+            return 422, {"message": i18n.t("webui_file_read_failed").format(error=e)}
+        return 200, {"text": text, "path": path}
 
     def basemap_payload(self) -> "dict[str, Any]":
         """画面の地図のタイルの元＝`{id, attribution, max_zoom}`（起動時と背景地図を替えたとき）。"""
@@ -705,7 +785,9 @@ def _make_handler(app: WebServer) -> type:
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 n = -1
-            if n < 0 or n > _MAX_BODY:
+            # ファイルの中身そのものを受ける口だけ上限を広げる（B-424）
+            limit = _MAX_FILE_BODY if urlsplit(self.path).path == "/api/file/write" else _MAX_BODY
+            if n < 0 or n > limit:
                 self.close_connection = True
                 return None
             return self.rfile.read(n)
@@ -869,6 +951,15 @@ def _make_handler(app: WebServer) -> type:
                 if body is None or "key" not in body or "value" not in body:
                     return self._json(400, {"error": "bad body"})
                 return self._json(*app.apply_setting(body["key"], body["value"]))
+            if parts.path == "/api/file/write":            # 本文＝ファイルの中身そのもの（JSON でない）
+                key = (query.get("id") or [""])[0]
+                return self._json(*app.write_picked(key, self._raw or b""))
+            if parts.path in ("/api/file/pick_save", "/api/file/pick_open"):
+                body = self._body()
+                if body is None:
+                    return self._json(400, {"error": "bad body"})
+                pick = app.pick_save if parts.path == "/api/file/pick_save" else app.pick_open
+                return self._json(*pick(body))
             if parts.path in _FILE_PATHS:
                 body = self._body()
                 if body is None:

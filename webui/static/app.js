@@ -1740,11 +1740,62 @@ async function flushAll() {
   return true;
 }
 
-// 選んだ場所へ 1 つ書く（Edge の `showSaveFilePicker`・無ければダウンロード）。書いた名前を返す。
+// ---- Windows の保存・開く画面（B-424） ----------------------------------------
+// 組織のポリシーのある Edge は、ファイルの API・ダウンロード・ファイルを選ぶ画面をそれぞれ断れる
+// （会社 PC で Link の保存が 1 つもできなかった）＝Windows ではサーバー（Python）が Windows の画面を
+// 出して読み書きする。真偽はサーバーが最初の `/api/state` で渡す（偽＝Windows の外＝Edge の API）
+let nativeFiles = false;
+
+// 画面の種類（`showSaveFilePicker` の `types`）から、Windows の画面のフィルタの拡張子と説明
+function typeArgs(types) {
+  const t = (types && types[0]) || {};
+  const exts = Object.values(t.accept || {})[0] || [];
+  return { ext: exts[0] || ".bin", desc: t.description || "" };
+}
+
+// 失敗は画面の 1 文を持つ Error を投げる（呼び手の catch が知らせの欄へ出す）
+async function nativeCall(url, init) {
+  let r;
+  try {
+    r = await fetch(url, Object.assign({ method: "POST" }, init));
+  } catch (e) {
+    throw new Error(labels.link_down || String(e));
+  }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.message || d.error || String(r.status));
+  return d;
+}
+
+// 保存の画面を出す＝`{id, path}`・閉じたら null
+async function nativePickSave(name, types) {
+  const d = await nativeCall("/api/file/pick_save",
+    { headers: HEAD, body: JSON.stringify(Object.assign({ name }, typeArgs(types))) });
+  return d.cancelled ? null : d;
+}
+
+// 選んだ先へ中身（文字列＝UTF-8・Blob）を書く＝書いたフルパス
+async function nativeWrite(id, data) {
+  const d = await nativeCall(`/api/file/write?id=${encodeURIComponent(id)}`,
+    { headers: { "X-Token": TOKEN, "Content-Type": "application/octet-stream" }, body: data });
+  return d.path;
+}
+
+// 開く画面を出して読む＝`{text, path}`・閉じたら null
+async function nativePickOpen(types) {
+  const d = await nativeCall("/api/file/pick_open", { headers: HEAD, body: JSON.stringify(typeArgs(types)) });
+  return d.cancelled ? null : d;
+}
+
+// 選んだ場所へ 1 つ書く（Windows＝Windows の保存の画面・ほか＝Edge の `showSaveFilePicker`・無ければ
+// ダウンロード）。書いた名前（Windows はフルパス）を返す。
 // 中身は文字列か Blob（画像）。選ぶ画面を閉じたら null（何もしない）・書けなければ知らせの欄に赤で出して null
 // （出し先を替えるときは `onError(文)`＝「設定」の枠は枠の `err` へ出す）
 async function saveTextFile(data, name, types, mime, onError) {
   try {
+    if (nativeFiles) {
+      const p = await nativePickSave(name, types);
+      return p === null ? null : await nativeWrite(p.id, data);
+    }
     if (window.showSaveFilePicker) {
       const h = await window.showSaveFilePicker({ suggestedName: name, types });
       const w = await h.createWritable();
@@ -1770,6 +1821,17 @@ async function saveTextFile(data, name, types, mime, onError) {
 // `produce()` は中身（文字列か Blob）を返す。失敗なら知らせの欄に自分で出して null を返す。
 // 選んだのに作れなかったときは、選んだ時点でできた空のファイルを消す（中身のあるファイルは触らない）
 async function pickThenSave(name, types, mime, produce) {
+  if (nativeFiles) {                                    // Windows の画面＝選んだ時点ではファイルを作らない
+    try {
+      const p = await nativePickSave(name, types);
+      if (p === null) return null;
+      const data = await produce();
+      return data === null ? null : await nativeWrite(p.id, data);
+    } catch (e) {
+      projNote(e && e.message ? e.message : String(e), true);
+      return null;
+    }
+  }
   if (!window.showSaveFilePicker) {
     const data = await produce();
     return data === null ? null : saveTextFile(data, name, types, mime);
@@ -1975,6 +2037,17 @@ async function openProjectText(text) {
 }
 
 async function openProject() {
+  if (nativeFiles) {                                    // Windows の開く画面（B-424）
+    let got;
+    try {
+      got = await nativePickOpen(PROJ_TYPES());
+    } catch (e) {
+      projNote(e && e.message ? e.message : String(e), true);
+      return;
+    }
+    if (got) await openProjectText(got.text);
+    return;
+  }
   if (!window.showOpenFilePicker) { document.getElementById("proj-file").click(); return; }
   let file;
   try {
@@ -2337,7 +2410,14 @@ function buildSettings(st) {
     task.note.textContent = d.message;
   };
   const loadFile = async (title, url) => {
-    const text = await pickJsonText();
+    let text;
+    try {
+      text = await pickJsonText();
+    } catch (e) {                                  // 選ぶ画面を出せない・読めない（B-424）
+      showTask(title);
+      task.err.textContent = String((e && e.message) || e);
+      return;
+    }
     if (text === null) return;
     const d = await call(title, url, { text });
     if (!d) return;
@@ -2646,9 +2726,14 @@ document.addEventListener("keydown", (ev) => {
   if (key === "o") openProject(); else saveProject();
 });
 
-// 設定の JSON を 1 つ選んで本文を返す（選ぶ画面を閉じたら null）。無い環境は `<input type=file>`
+// 設定の JSON を 1 つ選んで本文を返す（選ぶ画面を閉じたら null）。Windows は Windows の開く画面
+// （B-424）・API の無い環境は `<input type=file>`。読めなければ画面の 1 文の Error を投げる
 const JSON_TYPES = [{ description: "JSON", accept: { "application/json": [".json"] } }];
 async function pickJsonText() {
+  if (nativeFiles) {
+    const got = await nativePickOpen(JSON_TYPES);
+    return got ? got.text : null;
+  }
   try {
     if (window.showOpenFilePicker) {
       const [h] = await window.showOpenFilePicker({ types: JSON_TYPES });
@@ -2702,6 +2787,7 @@ async function poll() {
         if (Number.isInteger(s.db_digits)) dbDigits = s.db_digits;
         if (!map) initMap(s.basemap || { id: "pale" });
         sheetExports = s.sheet_exports || [];       // 面を並べる前に（道具の列が読む・13a）
+        nativeFiles = s.native_files === true;      // 保存・開くは Windows の画面（B-424）
         if (s.sheet_spec) {
           spec = s.sheet_spec;
           buildTabs();

@@ -744,6 +744,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_export_not_here": "This file cannot be saved from this sheet.",
         "webui_export_failed":  "The file could not be created: {error}",
         "webui_file_saved":     "Saved: {path}",
+        # Windows の保存・開く画面（B-424）
+        "webui_file_busy":      "Another file dialog is already open. Close it and try again.",
+        "webui_file_dialog_failed": "The file dialog could not be shown: {error}",
+        "webui_file_write_failed": "The file could not be written: {error}",
+        "webui_file_read_failed": "The file could not be read: {error}",
         "webui_menu":           "Menu",
         "webui_menu_settings":  "Settings...",
         # 「地図のキャッシュ」の枠（I-267）
@@ -1490,6 +1495,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_export_not_here": "このファイルはこの作業面からは保存できません。",
         "webui_export_failed":  "ファイルを作れませんでした: {error}",
         "webui_file_saved":     "保存しました: {path}",
+        # Windows の保存・開く画面（B-424）
+        "webui_file_busy":      "ファイルを選ぶ画面がもう 1 つ開いています。閉じてから、もう一度押してください。",
+        "webui_file_dialog_failed": "ファイルを選ぶ画面を出せませんでした: {error}",
+        "webui_file_write_failed": "ファイルを書けませんでした: {error}",
+        "webui_file_read_failed": "ファイルを読めませんでした: {error}",
         "webui_menu":           "メニュー",
         "webui_menu_settings":  "設定...",
         # 「地図のキャッシュ」の枠（I-267）
