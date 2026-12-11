@@ -792,8 +792,17 @@ def _make_handler(app: WebServer) -> type:
             （B-427＝切れた中身で保存先を上書きしない）。訳は `_raw_error`。
             """
             self._raw_error = ""
+            if self.headers.get("Transfer-Encoding"):    # 分割送り（chunked）は読まない＝空と取り違えない（B-428）
+                self.close_connection = True
+                self._raw_error = "Transfer-Encoding not supported"
+                return None
+            length = self.headers.get("Content-Length")
+            if length is None and urlsplit(self.path).path == "/api/file/write":
+                self.close_connection = True             # 長さの無い中身を空のファイルとして書かない（B-428）
+                self._raw_error = "no Content-Length"
+                return None
             try:
-                n = int(self.headers.get("Content-Length") or 0)
+                n = int(length or 0)
             except ValueError:
                 n = -1
             # ファイルの中身そのものを受ける口だけ上限を広げる（B-424）

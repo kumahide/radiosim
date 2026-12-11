@@ -310,3 +310,51 @@ def test_a_body_cut_short_does_not_replace_the_chosen_file(web, tmp_path):
     assert reply.startswith(b"HTTP/1.0 413") or reply.startswith(b"HTTP/1.1 413"), reply[:80]
     assert b"7/100" in reply
     assert target.read_bytes() == b"old"
+
+
+# ---- 190 巡目の指摘（B-428・B-429） ---------------------------------------------------
+def _raw_write(web, key, headers: str, body: bytes) -> bytes:
+    import socket
+    head = (f"POST /api/file/write?id={key} HTTP/1.1\r\nHost: 127.0.0.1:{web.port}\r\n"
+            f"X-Token: {web.token}\r\n{headers}\r\n").encode("ascii")
+    with socket.create_connection(("127.0.0.1", web.port), timeout=10) as s:
+        s.sendall(head + body)
+        s.shutdown(socket.SHUT_WR)
+        reply = b""
+        while chunk := s.recv(65536):
+            reply += chunk
+    return reply
+
+
+@pytest.mark.parametrize("headers,body", [
+    ("Transfer-Encoding: chunked\r\n", b"3\r\nnew\r\n0\r\n\r\n"),     # 分割送り
+    ("", b""),                                                       # 長さの見出しが無い
+])
+def test_a_body_without_a_length_does_not_empty_the_chosen_file(web, tmp_path, headers, body):
+    """B-428＝長さの分からない本文を、空の中身として書かない。"""
+    target = tmp_path / "keep.kml"
+    target.write_bytes(b"old")
+    web.fake.answer = str(target)
+    key = _post(web, "/api/file/pick_save", {"name": "keep.kml", "ext": ".kml"})[1]["id"]
+    reply = _raw_write(web, key, headers, body)
+    assert b" 413 " in reply.split(b"\r\n", 1)[0], reply[:80]
+    assert target.read_bytes() == b"old"
+
+
+def test_an_empty_file_with_a_zero_length_is_still_saved(web, tmp_path):
+    """B-428 の直しの裏＝長さ 0 と言った空の中身は、正しく空のファイルとして書く。"""
+    target = tmp_path / "empty.csv"
+    target.write_bytes(b"old")
+    web.fake.answer = str(target)
+    key = _post(web, "/api/file/pick_save", {"name": "empty.csv", "ext": ".csv"})[1]["id"]
+    assert _post(web, f"/api/file/write?id={key}", raw=b"")[0] == 200
+    assert target.read_bytes() == b""
+
+
+def test_the_temporary_name_stays_short_for_a_long_file_name(tmp_path, monkeypatch):
+    """B-429＝保存名を一時ファイルの頭に使わない＝長い保存名でも名前の上限（255 字）を超えない。"""
+    used = []
+    real = os.replace
+    monkeypatch.setattr(native_files.os, "replace", lambda a, b: used.append(a) or real(a, b))
+    native_files.write_bytes(str(tmp_path / ("n" * 60 + ".png")), b"1")
+    assert len(os.path.basename(used[0])) < 30

@@ -66,12 +66,12 @@ def write_bytes(path: str, data: bytes) -> None:
     """同じフォルダの一時ファイルへ書いてから差し替える。失敗は `DialogError`（一時ファイルは消す）。
 
     一時ファイルの名前は書くたびに別（`mkstemp`）＝同じ先への保存が重なっても、互いの一時
-    ファイルを上書きしない（B-426＝保存先と pid だけで名付けていた）。
+    ファイルを上書きしない（B-426＝保存先と pid だけで名付けていた）。名前の頭は短い固定の字＝
+    長い保存名でも名前の上限（255 字）を超えない（B-429＝保存名を丸ごと頭にしていた）。
     """
     tmp = ""
     try:
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".",
-                                   prefix=os.path.basename(path) + ".", suffix=".rstmp")
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix="~rs", suffix=".rstmp")
         with os.fdopen(fd, "wb") as f:
             f.write(data)
         os.replace(tmp, path)
