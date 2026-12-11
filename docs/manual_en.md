@@ -70,7 +70,7 @@ Switch between them with the tabs at the top of the right column.
 - Results CSV of the workspaces (Multiple Paths, Condition Explorer, Relay Path) and KML (Multiple Paths: every row, and the row selected in the table)
 - Images of the map and the profile (PNG)
 - No results folder is created. Each artifact is saved, one at a time, where you choose (→ [Saving — where and what](#saving--where-and-what))
-- Link has no A4 reports (print-ready reports are a RadioSim Pro feature)
+- Link has no A4 reports (print-ready reports are a feature of the former product, RadioSim Pro 3.x)
 
 #### Reusing your input
 
@@ -456,7 +456,7 @@ path02,"34.55, 132.42","34.52, 132.39",20.0,15.0,,,,Sub link,,,,
 
 #### Recording field measurements
 
-If you write receive levels measured on site into the CSV, Link keeps them in the table and in the project file. **They are not used in the calculation and are not written to the results CSV (`summary.csv`)** (the table of residuals against measurement appears in the Multiple Paths summary report of RadioSim Pro). **These values can only be recorded at measurement time** — they cannot be added later, so capture them on site whenever you measure.
+If you write receive levels measured on site into the CSV, Link keeps them in the table and in the project file. **They are not used in the calculation and are not written to the results CSV (`summary.csv`)** (the table of residuals against measurement appears in the Multiple Paths summary report of the former product, RadioSim Pro 3.x). **These values can only be recorded at measurement time** — they cannot be added later, so capture them on site whenever you measure.
 
 - `meas_dbm`: measured receive level (dBm)
 - `meas_method`: `spot` (a single-point reading) or `mean` (spatial average over multiple points). **Spot readings can be off by ±5-10 dB due to multipath**, so mark them as `spot` to keep them distinguishable when the data is later used for statistics
@@ -511,7 +511,7 @@ Choose **Relay Path** in the workspace switch at the top of the right column. Th
 Each relay point **receives and then transmits again** (regenerative relay). That means:
 
 - Every section gets its own independent link budget — **section losses are never added together**.
-- **The overall verdict is decided by the tightest section.** Both the overall verdict **and** the per-section breakdown are shown, because without seeing which section is short you cannot decide whether to add a relay or raise an antenna.
+- **The overall margin is the tightest section's margin.** The overall verdict combines every section's verdict (NG if any section is NG, otherwise REVIEW if any is REVIEW), so it is not necessarily the tightest section's verdict. Both the overall verdict **and** the per-section breakdown are shown, because without seeing which section is short you cannot decide whether to add a relay or raise an antenna.
 - **Passive reflectors are out of scope.** Their losses combine differently and are not part of this tool's calculation.
 
 ### Waypoints and sections
@@ -800,7 +800,7 @@ Link does not write to a results folder (`results/`). Each time you press a save
 - Just before saving, input you were typing is sent first, so that what is saved matches the values you see on screen.
 - The diagnostic package (ZIP) is saved from [Help](#help) in the ☰ menu.
 
-> **About A4 reports**: the print reports (`report.html`, `summary.html`, `report_all.html` and so on), and the "Notes on handling this result" section, the sensitivity range and the measured-residuals table at their foot, are **RadioSim Pro reports** and are not part of Link. Link shows the spread from varying the assumptions, and on REVIEW the assumptions that would flip the verdict, in the top bar (→ [Accuracy Statement](#accuracy-statement)). For how to read reports saved by 3.x, see the 3.x manual.
+> **About A4 reports**: the print reports (`report.html`, `summary.html`, `report_all.html` and so on), and the "Notes on handling this result" section, the sensitivity range and the measured-residuals table at their foot, are **reports of the former product, RadioSim Pro 3.x**, and are not part of Link. Link shows the spread from varying the assumptions, and on REVIEW the assumptions that would flip the verdict, in the top bar (→ [Accuracy Statement](#accuracy-statement)). For how to read reports saved by 3.x, see the 3.x manual.
 
 ### Output column specification (the output contract) and its change policy
 
