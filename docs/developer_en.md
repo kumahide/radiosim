@@ -54,7 +54,7 @@ Also **the unit of class review** — when fixing a defect, always ask whether i
 | --- | --- | --- |
 | **Multiple Paths** | `batch.py` | The table on the workspace (CSV I/O). At the first start it holds one default path, so a single link is that one row (Link 1.0 stage 11j dropped the Single Link workspace) |
 | **Condition Explorer (compare / sweep)** | `scenario.py` | A pinned path plus a condition list. **One DEM fetch + N pure computations** (leaning on the pipeline being two-phase) |
-| **Relay Path** | `multihop.py` | The waypoint list; sections are derived. Regenerative relay model, so **the overall verdict is the min** (the tightest section), reported alongside the per-section breakdown |
+| **Relay Path** | `multihop.py` | The waypoint list; sections are derived. Regenerative relay model, so **the overall margin is the min** (the tightest section). The overall word aggregates the section words (`verdict.aggregate()`, NG > REVIEW > OK — see "the overall word" below), so it is not necessarily the min section's word. Reported alongside the per-section breakdown |
 
 The screen is `webui/` (a local HTTP server opened in Edge's app mode). The three workspaces are switched at the top right, and `webui/worker.py` runs the calculations on a background thread.
 
@@ -486,7 +486,7 @@ Home for operations that **reach out to files or the OS** (implemented in `webui
 
 **A notation (display) setting, not an input mode.** `coords.parse_pair` accepts both DD and DMS leniently and everything is normalised to DD before the calculation (values reaching `simulation.SimParams` are always DD).
 
-The screen owns the rewriting of the fields (`reformatCoords` in `webui/static/app.js`), and it runs **on a notation switch, on loading app settings, and when a map pin is moved (written back in the chosen notation)**. Only the TX and RX end-point fields are rewritten, and **unreadable input is left as typed** (not being reformatted is itself the sign that it was not read). ⚠️ Coordinates in the Multiple Paths, Condition Explorer and Relay Path tables are not rewritten (they are kept as typed, and `webui/sheets.py` converts them to types when running and saving).
+The screen owns the rewriting of the fields (`reformatCoords` in `webui/static/app.js`), and it runs **on a notation switch, on loading app settings, and when a map pin is moved (written back in the chosen notation)**. On a notation switch or a settings load, **only the TX and RX end points of the Condition Explorer Base row** are rewritten (the single-link fields moved into that row), and **unreadable input is left as typed** (not being reformatted is itself the sign that it was not read). ⚠️ Coordinates in the Multiple Paths table and the Relay Path points are not rewritten (they are kept as typed, and `webui/sheets.py` converts them to types when running and saving).
 
 ### Proxy Settings
 
