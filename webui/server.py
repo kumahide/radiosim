@@ -419,6 +419,8 @@ def resolve_static(path: str, root: str = STATIC_ROOT) -> "str | None":
 
 
 _TITLE_RE = re.compile(rb"<title>[^<]*</title>")
+#: `Content-Length` の値＝数字だけ（B-430）
+_DIGITS_RE = re.compile(r"[0-9]{1,12}")
 _HTML_TAG_RE = re.compile(rb"<html(?=[\s>])[^>]*>")
 
 
@@ -796,14 +798,17 @@ def _make_handler(app: WebServer) -> type:
                 self.close_connection = True
                 self._raw_error = "Transfer-Encoding not supported"
                 return None
-            length = self.headers.get("Content-Length")
-            if length is None and urlsplit(self.path).path == "/api/file/write":
+            lengths = self.headers.get_all("Content-Length") or []
+            if not lengths and urlsplit(self.path).path == "/api/file/write":
                 self.close_connection = True             # 長さの無い中身を空のファイルとして書かない（B-428）
                 self._raw_error = "no Content-Length"
                 return None
-            try:
-                n = int(length or 0)
-            except ValueError:
+            # 長さは数字だけの 1 つ（B-430＝空の値・符号・`1_0`・2 つの見出しを長さと読まない）
+            if not lengths:
+                n = 0
+            elif len(lengths) == 1 and _DIGITS_RE.fullmatch(lengths[0]):
+                n = int(lengths[0])
+            else:
                 n = -1
             # ファイルの中身そのものを受ける口だけ上限を広げる（B-424）
             limit = _MAX_FILE_BODY if urlsplit(self.path).path == "/api/file/write" else _MAX_BODY

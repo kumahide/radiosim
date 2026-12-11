@@ -358,3 +358,21 @@ def test_the_temporary_name_stays_short_for_a_long_file_name(tmp_path, monkeypat
     monkeypatch.setattr(native_files.os, "replace", lambda a, b: used.append(a) or real(a, b))
     native_files.write_bytes(str(tmp_path / ("n" * 60 + ".png")), b"1")
     assert len(os.path.basename(used[0])) < 30
+
+
+# ---- 191 巡目の指摘（B-430） ---------------------------------------------------------
+@pytest.mark.parametrize("headers", [
+    "Content-Length: \r\n",                                          # 空の値
+    "Content-Length: +0\r\n",                                        # 符号
+    "Content-Length: 0_0\r\n",                                       # int() が読む区切り
+    "Content-Length: 0\r\nContent-Length: 0\r\n",                    # 見出しが 2 つ
+])
+def test_a_length_that_is_not_plain_digits_does_not_empty_the_chosen_file(web, tmp_path, headers):
+    """B-430＝数字だけの 1 つの長さでなければ、長さ 0 と読んで空で上書きしない。"""
+    target = tmp_path / "keep.csv"
+    target.write_bytes(b"old")
+    web.fake.answer = str(target)
+    key = _post(web, "/api/file/pick_save", {"name": "keep.csv", "ext": ".csv"})[1]["id"]
+    reply = _raw_write(web, key, headers, b"")
+    assert b" 413 " in reply.split(b"\r\n", 1)[0], reply[:80]
+    assert target.read_bytes() == b"old"
