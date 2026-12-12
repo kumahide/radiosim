@@ -1611,3 +1611,19 @@ def test_status_notice_keeps_error_in_both_the_current_and_the_4_0_values(doc):
     assert not re.search(r"2-value|two-value|2 値です", line), (
         f"{doc}: 現行の `status` を 2 値と書いている"
     )
+
+
+# --- 等価地球半径係数は分数で書く（B-220・B-438 の後） ------------------------
+#: 公開する文書の全部＝同梱の docs と表側の README・CHANGELOG。
+K_DOCS = sorted({"README.md", "CHANGELOG.md",
+                 *(p.relative_to(ROOT).as_posix() for p in (ROOT / "docs").glob("*.md"))})
+
+
+@pytest.mark.parametrize("doc", K_DOCS)
+def test_public_docs_name_the_earth_k_as_four_thirds_not_1_33(doc):
+    # B-220＝k は `4/3` と書き、`1.33` を名乗らない（「4/3 ≈ 1.333」の近似の説明は通す）。
+    # 🔴 B-220 の守り（`tests/test_report.py`）は `K = 1.33` の大文字と空白の形しか見ず、
+    # しかも帳票と一緒に公開側から外れた（`22f41eb`）＝説明書の曲率の注記の段落が
+    # 「k=1.33」と書いても誰も止めなかった（B-438 の後）。大小・空白の有無を問わない
+    bad = re.findall(r"\b[kK]\s*=\s*1\.33(?!\d)", _read(doc))
+    assert bad == [], (doc, bad)
