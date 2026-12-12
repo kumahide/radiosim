@@ -40,9 +40,12 @@ def curve_note(terrain: Any) -> "str | None":
     """
     if float(terrain.horiz_dist_km) < CURVE_NOTE_MIN_KM:
         return None
-    lifted = [c - r for c, r in zip(terrain.elevs_with_curve, terrain.raw_elevs)
-              if math.isfinite(float(c)) and math.isfinite(float(r))]
-    bulge = max(lifted, default=0.0)
+    # ふくらみ＝描いた地表の持ち上げ（曲率の補正量）。欠けた標本は `elevs_with_curve` が 0 m に
+    # 置いて補正を足している（B-181）ので、差も 0 m を引いて取る＝欠けた所で小さく名乗らない（B-440・
+    # `sensitivity.rebuild_terrain` と同じ取り方）
+    lifted = [float(c) - (float(r) if math.isfinite(float(r)) else 0.0)
+              for c, r in zip(terrain.elevs_with_curve, terrain.raw_elevs)]
+    bulge = max((v for v in lifted if math.isfinite(v)), default=0.0)
     # k は分数で名乗る（`4/3`・B-220＝`1.33` は使わない）
     return i18n.t("graph_curve_note").format(k=units.format_fraction(terrain.earth_k),
                                              bulge=float(bulge), vexag="{vexag}")

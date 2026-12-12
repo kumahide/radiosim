@@ -673,6 +673,22 @@ def test_a_long_profile_says_its_terrain_is_curvature_corrected():
     assert f"+{bulge:.0f} m" in note and "{vexag}" in note
 
 
+def test_the_curvature_note_counts_the_bulge_where_elevations_are_missing():
+    # B-440＝欠けた標本は `elevs_with_curve` が 0 m に置いて曲率を足す（B-181）＝図はそこも持ち上げて
+    # 描く。注記が欠けた点を除いて差を取ると、中央が欠けた経路で「+0 m」と名乗っていた
+    import numpy as np
+
+    from core import models
+    from webui.profile import curve_note
+    raw = np.full(201, np.nan)
+    raw[0] = raw[-1] = 100.0
+    terrain = models.calculate_terrain_profile(raw, 35.0, 139.0, 35.54, 139.0)   # 約 60 km
+    drawn_mid = float(terrain.elevs_with_curve[100])
+    assert drawn_mid > 50.0                              # 図は中央を約 53 m 持ち上げて描く
+    note = curve_note(terrain)
+    assert f"+{drawn_mid:.0f} m" in note and "+0 m" not in note
+
+
 def test_a_short_profile_has_no_curvature_note():
     from webui.profile import CURVE_NOTE_MIN_KM, profile_fields
     terrain, params = _long_terrain(CURVE_NOTE_MIN_KM - 5.0)
