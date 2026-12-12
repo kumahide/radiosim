@@ -982,10 +982,19 @@ def test_public_docs_use_the_glossary_wording(doc):
 
     ⚠️ **`CHANGELOG.md` だけは先頭の版セクションに絞る**（I-164）＝過去版の
     記述は書き換えない決定と両立させるため。
+
+    🔴 2026-12-12（B-443）＝表の行とコードフェンスの中を飛ばしていたので、説明書の表の
+    「別の窓」と開発者ガイドの表・フェンスの中のコメントの 4 か所を素通しした（上の「＝」の
+    検査が同じ日に塞いだのと同じ穴）。⇒ 飛ばすのは用語集だけ（禁止語そのものを載せる表がある）。
     """
     banned = _banned_ja_wording()
     assert banned, "用語集から禁止語を 1 つも読めていない（この検査が空振りしている）"
-    lines = _changelog_head_section_lines() if doc == "CHANGELOG.md" else _visible_lines(doc)
+    if doc == "CHANGELOG.md":
+        lines = _changelog_head_section_lines()
+    elif doc == "docs/glossary.md":
+        lines = _visible_lines(doc)
+    else:
+        lines = _every_visible_line(doc)
     hits = [f"{doc}:{i} {w}"
             for i, line in lines
             for w in banned if w in line]
