@@ -271,7 +271,8 @@ radiosim/
 │   ├── exports.py        # Workspace deliverable bodies (CSV, KML, map PNG; the save path writes the file, native_files.py on Windows)
 │   ├── addons.py         # A port for adding workspace deliverables from outside (`register_sheet_export`; with nothing registered, the screen is unchanged)
 │   ├── worker.py         # The single calculation thread (terrain fetch is cancellable; workspaces run item by item)
-│   ├── profile.py        # Terrain profile data (same lines as the report; thinned to 1200 points)
+│   ├── profile.py        # Terrain profile data (same lines as the report; thinned to 1200 points; the curvature note from 30 km)
+│   ├── readouts.py       # The rows of the result tables in the left column (Link Budget, Distance, Antenna aim, 1st Fresnel Zone)
 │   ├── settings.py       # The ☰ menu's labels and current values (`payload`) and the Settings... panel (language, theme, coordinate notation, proxy, update check at startup, background map, notifications)
 │   ├── files.py          # The three items under ☰ ▸ File (load parameters, load app settings, clear all caches) and the translation template
 │   ├── support.py        # ☰ ▸ Help (check for updates, diagnostic package)
