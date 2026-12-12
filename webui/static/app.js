@@ -7,7 +7,7 @@ const DEBOUNCE_MS = 300;
 
 let labels = {};
 // 結果の表（リンクバジェットと距離の項目）＝表の id → サーバーの行の表
-const readoutRows = { breakdown: [], distances: [] };
+const readoutRows = { breakdown: [], distances: [], aims: [] };
 let dbDigits = 1;                          // dB の桁（サーバーの `units.DB_DECIMALS` で上書き）
 let revision = 0;
 let map = null;
@@ -113,9 +113,10 @@ function fillReadout(id, src) {
 function showRowReadouts() {
   const fresh = !!headline && headline.kind === "sheet" && headline.workspace === workspace;
   const it = selected === null ? null : sheetItems[selected];
-  for (const id of ["budget", "distance"]) document.getElementById(id).dataset.stale = fresh ? "" : "1";
+  for (const id of ["budget", "distance", "aim"]) document.getElementById(id).dataset.stale = fresh ? "" : "1";
   fillReadout("breakdown", it || {});
   fillReadout("distances", it || {});
+  fillReadout("aims", it || {});
   showProfileTitle(it);
 }
 
@@ -2784,6 +2785,7 @@ async function poll() {
         buildForm(s.form || []);
         buildReadout("breakdown", s.breakdown || []);
         buildReadout("distances", s.distances || []);
+        buildReadout("aims", s.aims || []);
         if (Number.isInteger(s.db_digits)) dbDigits = s.db_digits;
         if (!map) initMap(s.basemap || { id: "pale" });
         sheetExports = s.sheet_exports || [];       // 面を並べる前に（道具の列が読む・13a）

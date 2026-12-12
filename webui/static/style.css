@@ -213,8 +213,9 @@ main { flex: 1; display: flex; min-height: 0; }
 #inputs label.row select { width: 132px; flex: none; }
 /* リンクバジェット（損失の内訳）と距離の項目は選んだ行の値（I-263＝どの面も出す） */
 /* 「結果」の下の小見出し＝「結果」より一段小さく（入力の枠の語〔legend〕と同じ重さ） */
-#budget h2, #distance h2 { font-size: 13px; font-weight: 600; margin: 2px 0 4px; }
-#budget[data-stale="1"] .readout, #distance[data-stale="1"] .readout { opacity: 0.45; }
+#budget h2, #distance h2, #aim h2 { font-size: 13px; font-weight: 600; margin: 2px 0 4px; }
+#budget[data-stale="1"] .readout, #distance[data-stale="1"] .readout,
+#aim[data-stale="1"] .readout { opacity: 0.45; }
 .readout { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .readout th { text-align: left; font-weight: normal; color: var(--muted); padding: 1px 0; }
 .readout td.num { text-align: right; padding: 1px 4px; }

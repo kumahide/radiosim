@@ -82,13 +82,16 @@ _ROW_OWNED_KEYS = ("start", "end", "h_tx", "h_rx")
 
 def _item_fields(label: str, result: Any = None, params: Any = None,
                  error: "Exception | None" = None,
-                 overrides: "dict | None" = None) -> "dict[str, Any]":
+                 overrides: "dict | None" = None,
+                 terrain: Any = None) -> "dict[str, Any]":
     """作業面の表の 1 行（名前・語・余裕度・受信電力・両端）と、選んだ行に出す分。失敗は ERROR＋1 文。
 
     選んだ行に出す分＝判定の事情（幅・裏返る前提・0 m の点数＝B-384・B-385）・損失の内訳
     （EIRP〜マージン＝I-263）・距離・前提の刻印（B-393）＝帯と左の列が選んだ行に追従する（哲学⑧）。
     `overrides`＝条件探索の 1 条件の上書き（`params` はベース）＝前提の刻印と、内訳のうち入力から
-    取る行（受信利得・受信感度）に効く。
+    取る行（受信利得・受信感度）とアンテナの向き（空中線高が仰角に効く）に効く。
+    `terrain`＝その行の地形（アンテナの向きの仰角が両端の標高を読む・B-436）。地形の断面
+    （`models.TerrainProfile`）でなければ向きを出さない＝空欄（試験の偽物の地形もここ）。
     """
     item: dict[str, Any] = {"label": label}
     if params is not None:
@@ -100,8 +103,11 @@ def _item_fields(label: str, result: Any = None, params: Any = None,
         return item
     item.update(_verdict_fields(result))
     if params is not None:
-        item.update(_param_numbers(scn._apply(params, overrides) if overrides else params))
+        applied = scn._apply(params, overrides) if overrides else params
+        item.update(_param_numbers(applied))
         item.update(_distance_fields(result, params))
+        if isinstance(terrain, models.TerrainProfile):
+            item.update(_aim_fields(terrain, applied))
         item["scope"] = _scope_lines(result, params, overrides)
     return item
 
@@ -121,6 +127,25 @@ def _distance_fields(result: Any, params: Any) -> "dict[str, str]":
                                              params.lat_rx, params.lon_rx)
     return {"slant": units.format_distance(result.slant_dist_km, unit=False),
             "horiz": units.format_distance(horiz_km, unit=False)}
+
+
+def _aim_fields(terrain: Any, params: Any) -> "dict[str, str]":
+    """「アンテナの向き」の項目（`server.aims`）の値＝両端から相手を見た「真方位 / 仰角」の字（B-436）。
+
+    3.9 の帳票の「TX指向 (AZ/EL)」と同じ関数・同じ桁（方位 0.1°・仰角は符号つき 0.1°）。
+    両端の標高は計算と同じ `elevs_with_curve` の端（曲率の補正は端で 0・欠けた標高は計算と
+    同じく 0 m）＝斜距離と同じ両端の高さから出す。仰角の曲率は地形の断面と同じ等価地球係数。
+    """
+    tx_abs = float(terrain.elevs_with_curve[0]) + float(params.h_tx)
+    rx_abs = float(terrain.elevs_with_curve[-1]) + float(params.h_rx)
+    dist_m = float(terrain.horiz_dist_km) * 1000.0
+    k = float(terrain.earth_k)
+    az_tx = models.bearing_deg(params.lat_tx, params.lon_tx, params.lat_rx, params.lon_rx)
+    az_rx = models.bearing_deg(params.lat_rx, params.lon_rx, params.lat_tx, params.lon_tx)
+    el_tx = models.elevation_angle_deg(tx_abs, rx_abs, dist_m, earth_k=k)
+    el_rx = models.elevation_angle_deg(rx_abs, tx_abs, dist_m, earth_k=k)
+    return {"aim_tx": f"{az_tx:.1f} / {el_tx:+.1f}",
+            "aim_rx": f"{az_rx:.1f} / {el_rx:+.1f}"}
 
 
 def _error_row(batch: Any, label: str, note: str) -> Any:
@@ -365,7 +390,8 @@ class Worker:
                                                     result=None, error=ValueError(err)))
                 else:
                     _, out = next(outcomes)
-                    items.append(_item_fields(label, out.result, out.params, out.error))
+                    items.append(_item_fields(label, out.result, out.params, out.error,
+                                              terrain=out.terrain))
                     has_shape = out.terrain is not None and out.params is not None
                     shapes.append((out.terrain, out.params) if has_shape else None)
                     results.append(batch.PathResult(row=row, result=out.result, terrain=out.terrain,
@@ -407,7 +433,8 @@ class Worker:
         finally:
             self._end_sheet()
         # 両端は全件が同じ経路（地図は 1 本＝選んだ件か全体の語の色で描く）
-        items = [{**_item_fields(p.label, p.result, params, overrides=p.overrides),
+        items = [{**_item_fields(p.label, p.result, params, overrides=p.overrides,
+                                 terrain=self._terrain),
                   "overrides": dict(p.overrides)}
                  for p in points]
         # 断面は全件が同じ地形＝空中線高の上書きだけが線を変える（`scenario._apply` と同じ入力）

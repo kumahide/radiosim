@@ -500,6 +500,69 @@ def test_the_distances_sit_in_their_own_table_below_the_link_budget():
     assert head["horiz"] == f"{round(horiz * 1000):,}"
 
 
+def test_the_antenna_aim_sits_in_its_own_table_below_the_distances():
+    # B-436＝3.9 の帳票の「TX指向 (AZ/EL)」が Link の画面から消えていた。距離の下の別の表に、
+    # 両端から相手を見た「真方位 / 仰角」を出す。行を指すと真北が基準であることを言う
+    from core import i18n
+    rows = webserver.aims()
+    assert [r["name"] for r in rows] == ["aim_tx", "aim_rx"]
+    assert all(r["text"] and r["label"] and r["unit"] == "°" and r["tip"] for r in rows)
+    assert not {r["name"] for r in rows} & {r["name"] for r in webserver.distances()}
+    html = (pathlib.Path(webserver.STATIC_ROOT) / "index.html").read_text(encoding="utf-8")
+    assert html.index('id="distances"') < html.index('id="aims"')
+    assert webserver.labels()["aim"] == i18n.t("webui_aim")
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    body = js[js.index("function showRowReadouts"):]
+    body = body[:body.index("\n}\n")]
+    assert 'fillReadout("aims", it' in body
+    assert 'buildReadout("aims", s.aims' in js
+
+
+def _aim_text(az, el):
+    return f"{az:.1f} / {el:+.1f}"
+
+
+def test_the_antenna_aim_is_read_from_the_ends_of_the_terrain_and_the_heights():
+    # 方位は両端で別の値（大圏の逆方位）・仰角は両端の標高＋空中線高から（3.9 の帳票と同じ関数と桁）
+    from core import models
+    terrain, _ = _real_terrain()
+    st = AppState()
+    Worker(st, fetch=lambda p, cb, cancel: terrain, key=_endpoints_key,
+           calc=lambda t, p: _Result(), profile=_no_profile).step()
+    head = _row(st)
+    p = sim.SimParams(dict(st.snapshot()[1]))
+    tx_abs = float(terrain.raw_elevs[0]) + p.h_tx
+    rx_abs = float(terrain.raw_elevs[-1]) + p.h_rx
+    dist_m = terrain.horiz_dist_km * 1000.0
+    az_tx = models.bearing_deg(p.lat_tx, p.lon_tx, p.lat_rx, p.lon_rx)
+    az_rx = models.bearing_deg(p.lat_rx, p.lon_rx, p.lat_tx, p.lon_tx)
+    assert head["aim_tx"] == _aim_text(az_tx, models.elevation_angle_deg(tx_abs, rx_abs, dist_m))
+    assert head["aim_rx"] == _aim_text(az_rx, models.elevation_angle_deg(rx_abs, tx_abs, dist_m))
+    assert head["aim_tx"] != head["aim_rx"]
+
+
+def test_a_scenario_row_aims_with_its_own_antenna_height():
+    # 条件の空中線高の上書きは、その行の仰角に効く（方位は端点だけで決まる＝変わらない）
+    terrain, _ = _real_terrain()
+    st = _scenario_state()
+    st.update({}, sheets={"scenario": {"mode": "compare", "compare": [{"h_tx": "300"}],
+                                       "sweep": {"axis": "freq_mhz", "from": "", "to": "", "points": ""}}})
+    Worker(st, fetch=lambda p, cb, cancel: terrain, key=_endpoints_key,
+           calc=lambda t, p: _Result(), profile=_no_profile).step()
+    base, cond = st.headline()["items"]
+    az_b, el_b = base["aim_tx"].split(" / ")
+    az_c, el_c = cond["aim_tx"].split(" / ")
+    assert az_b == az_c and float(el_c) < float(el_b)    # TX を高くすると RX を見下ろす
+    assert float(cond["aim_rx"].split(" / ")[1]) > float(base["aim_rx"].split(" / ")[1])
+
+
+def test_without_a_terrain_profile_the_aim_stays_empty():
+    st = AppState()
+    _fake_worker(st).step()                              # 地形が文字列の偽物
+    head = _row(st)
+    assert "aim_tx" not in head and "aim_rx" not in head and "slant" in head
+
+
 # ============================================================
 # 断面図（Link 1.0 ステージ9b）
 # ============================================================

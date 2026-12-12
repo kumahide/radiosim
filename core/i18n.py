@@ -360,6 +360,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         "pl_f1_depth":          "F1 Depth",
         "pl_slant_dist":        "Slant Dist",
         "pl_horiz_dist":        "Horiz Dist",
+        "pl_aim_tx":            "TX aim (AZ/EL)",
+        "pl_aim_rx":            "RX aim (AZ/EL)",
+        "tip_aim":              "Azimuth from true north (clockwise) / elevation above the horizontal. "
+                                "A starting direction; fine-tune on site by peaking the received level. "
+                                "A magnetic compass reads about 7-9° west of true north in Japan",
 
         # ===== Env types =====
         "env_urban":            "Urban",
@@ -693,6 +698,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_computing":      "Updating the verdict…",
         "webui_input":          "Waiting for input",
         "webui_distance":       "Distance",
+        "webui_aim":            "Antenna aim",
         "webui_no_terrain":     "No terrain",
         "webui_error":          "Could not calculate",
         "webui_link_word":      "Unknown",
@@ -1146,6 +1152,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         "pl_f1_depth":          "F1侵入深さ",
         "pl_slant_dist":        "斜距離",
         "pl_horiz_dist":        "水平距離",
+        "pl_aim_tx":            "TX指向 (AZ/EL)",
+        "pl_aim_rx":            "RX指向 (AZ/EL)",
+        "tip_aim":              "方位角は真北から時計回り、仰角は水平から上が正です。最初に向ける値なので、"
+                                "最後は現場で受信レベルが最大になる方向に合わせます。"
+                                "磁石のコンパスは、日本では真北から西へ約 7〜9° ずれます。",
 
         # ===== Env types =====
         "env_urban":            "市街地",
@@ -1446,6 +1457,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_computing":      "判定を更新しています…",
         "webui_input":          "入力待ち",
         "webui_distance":       "距離",
+        "webui_aim":            "アンテナの指向",
         "webui_no_terrain":     "地形なし",
         "webui_error":          "計算できませんでした",
         "webui_link_word":      "不明",

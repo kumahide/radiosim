@@ -175,6 +175,13 @@ _DISTANCES = (
     ("horiz", "pl_horiz_dist", "m"),
 )
 
+#: アンテナの向きの項目（距離の表の下の別の表・B-436）＝(見出しの鍵, 字の鍵, 単位)。
+#: 3.9 の帳票の「TX指向 (AZ/EL)」と同じ語。値は「真方位 / 仰角」の 1 つの字。
+_AIMS = (
+    ("aim_tx", "pl_aim_tx", "°"),
+    ("aim_rx", "pl_aim_rx", "°"),
+)
+
 
 def _choices(key: str) -> "list[list[str]] | None":
     """選択式の欄の [値, 語] の並び。文字で打つ欄は None。"""
@@ -235,11 +242,22 @@ def distances() -> "list[dict[str, Any]]":
             for n, k, u in _DISTANCES]
 
 
+def aims() -> "list[dict[str, Any]]":
+    """アンテナの向きの項目の行の表（値は見出しの同じ名前の欄＝整形済みの字・B-436）。
+
+    行を指すと出る説明＝真北が基準であることと、磁石のコンパスとのずれ（3.9 と同じ注記）。
+    """
+    tip = i18n.t("tip_aim")
+    return [{"name": n, "label": i18n.t(k), "unit": u, "text": True, "tip": tip}
+            for n, k, u in _AIMS]
+
+
 def labels() -> "dict[str, str]":
     """画面の字の表（JS に日本語を直書きしない）。"""
     return {
         "budget": i18n.t("panel_link_budget"),
         "distance": i18n.t("webui_distance"),
+        "aim": i18n.t("webui_aim"),
         "computing": i18n.t("webui_computing"),
         "fetching_pct": i18n.t("status_fetching_pct"),
         "input": i18n.t("webui_input"),
@@ -567,6 +585,7 @@ class WebServer:
             snap["form"] = form()
             snap["breakdown"] = breakdown()
             snap["distances"] = distances()
+            snap["aims"] = aims()
             snap["sheet_spec"] = sheet_spec()
             snap["db_digits"] = units.DB_DECIMALS
             snap["basemap"] = self.basemap_payload()
