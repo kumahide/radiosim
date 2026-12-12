@@ -7,7 +7,9 @@ const DEBOUNCE_MS = 300;
 
 let labels = {};
 // 結果の表（リンクバジェットと距離の項目）＝表の id → サーバーの行の表
-const readoutRows = { breakdown: [], distances: [], aims: [] };
+const readoutRows = { breakdown: [], distances: [], aims: [], clearances: [] };
+// 選んだ行の値を出す左の列の節（計算中・切断中は前の値を薄く出す）
+const READOUT_SECTIONS = ["budget", "distance", "aim", "clearance"];
 let dbDigits = 1;                          // dB の桁（サーバーの `units.DB_DECIMALS` で上書き）
 let revision = 0;
 let map = null;
@@ -113,10 +115,11 @@ function fillReadout(id, src) {
 function showRowReadouts() {
   const fresh = !!headline && headline.kind === "sheet" && headline.workspace === workspace;
   const it = selected === null ? null : sheetItems[selected];
-  for (const id of ["budget", "distance", "aim"]) document.getElementById(id).dataset.stale = fresh ? "" : "1";
+  for (const id of READOUT_SECTIONS) document.getElementById(id).dataset.stale = fresh ? "" : "1";
   fillReadout("breakdown", it || {});
   fillReadout("distances", it || {});
   fillReadout("aims", it || {});
+  fillReadout("clearances", it || {});
   showProfileTitle(it);
 }
 
@@ -290,7 +293,7 @@ function showLink() {
   document.getElementById("band-detail").textContent = why;
   for (const id of ["band-all", "band-range", "band-flipped", "band-notes"]) document.getElementById(id).textContent = "";
   showBandScope([]);
-  for (const id of ["sheet", "profile", "budget", "distance"]) document.getElementById(id).dataset.stale = "1";
+  for (const id of ["sheet", "profile", ...READOUT_SECTIONS]) document.getElementById(id).dataset.stale = "1";
   drawSheetLines();
 }
 
@@ -685,12 +688,14 @@ function drawProfile() {
   const p = profile;
   // 絵の代わりの 1 文（I-260）＝選んだ行の名前・判定・距離と、数値の載っている左の表の名前
   const shown = (selected !== null && sheetItems[selected]) || {};
+  const xMax = p.rx[0] || 1;
+  const [lo, hi] = profileExtent(p);
+  // 曲率補正込みの注記（B-438）＝長い経路だけ。絵の代わりの 1 文にも同じ字を足す
+  const note = curveNoteText(p, xMax, hi - lo, w - PAD.l - PAD.r, h - PAD.t - PAD.b);
   canvas.setAttribute("aria-label", fmt(labels.profile_alt || "", {
     name: shown.label || "", word: shown.word || "", km: ((p.rx[0] || 0) / 1000).toFixed(2),
     budget: labels.budget || "", distance: labels.distance || "",
-  }));
-  const xMax = p.rx[0] || 1;
-  const [lo, hi] = profileExtent(p);
+  }) + (note ? ` ${note}` : ""));
   const px = (d) => PAD.l + (d / xMax) * (w - PAD.l - PAD.r);
   const py = (v) => h - PAD.b - ((v - lo) / (hi - lo)) * (h - PAD.t - PAD.b);
 
@@ -772,7 +777,10 @@ function drawProfile() {
     g.beginPath(); g.moveTo(px(d), py(foot)); g.lineTo(px(d), py(top)); g.stroke();
   });
 
-  // ホバーの位置
+  // 曲率の注記は線の上に描く（保存の PNG もこの絵を写すので一緒に載る）
+  const noteLines = drawCurveNote(g, note, w - PAD.l - PAD.r, muted);
+
+  // ホバーの位置（字は注記の下＝重ねない）
   if (hoverFrac !== null) {
     const d = hoverFrac * xMax;
     const x = px(d);
@@ -784,8 +792,41 @@ function drawProfile() {
     g.fillStyle = fg;
     const tw = g.measureText(text).width;
     g.textAlign = "left";
-    g.fillText(text, Math.min(x + 6, w - PAD.r - tw), PAD.t + 12);
+    g.fillText(text, Math.min(x + 6, w - PAD.r - tw), PAD.t + 12 + noteLines * NOTE_LINE_PX);
   }
+}
+
+const NOTE_LINE_PX = 14;
+
+// 縦倍率＝縦方向が横方向の何倍に引き伸ばされて見えるか（`models.vertical_exaggeration` と同じ式）。
+// 描いた軸の幅と高さ（px）と、軸に載せた距離と高さの幅（m）から出す＝窓の大きさで変わる
+function verticalExaggeration(xSpan, ySpan, wPx, hPx) {
+  if (!(ySpan > 0 && wPx > 0 && hPx > 0)) return 0;
+  return (xSpan / ySpan) * (hPx / wPx);
+}
+
+// 「地形は等価地球の曲率補正込み・実標高ではない」の 1 文（3.9 の旧画面と同じ語・B-438）。
+// k とふくらみはサーバーが差し込み済み（`webui/profile.py` の `curve_note`）・縦倍率だけここで
+// 埋める。短い経路はサーバーが送らない＝空
+function curveNoteText(p, xSpan, ySpan, plotW, plotH) {
+  if (!p.curve_note) return "";
+  return fmt(p.curve_note, { vexag: String(Math.round(verticalExaggeration(xSpan, ySpan, plotW, plotH))) });
+}
+
+// 注記を図の左上に描く（3.9 の旧画面と同じ所）。描いた行数を返す
+function drawCurveNote(g, text, plotW, color) {
+  if (!text) return 0;
+  g.save();
+  g.font = 'italic 11px "Segoe UI", "Yu Gothic UI", sans-serif';
+  g.fillStyle = color;
+  g.textAlign = "left";
+  // 図の幅に入らなければ括弧の前で 2 行に割る（狭い窓でも右端で切れない）
+  let lines = [text];
+  const cut = Math.max(text.lastIndexOf("（"), text.lastIndexOf(" ("));
+  if (g.measureText(text).width > plotW - 12 && cut > 0) lines = [text.slice(0, cut), text.slice(cut).trim()];
+  lines.forEach((t, i) => g.fillText(t, PAD.l + 6, PAD.t + 12 + i * NOTE_LINE_PX));
+  g.restore();
+  return lines.length;
 }
 
 function setHover(frac) {
@@ -2786,6 +2827,7 @@ async function poll() {
         buildReadout("breakdown", s.breakdown || []);
         buildReadout("distances", s.distances || []);
         buildReadout("aims", s.aims || []);
+        buildReadout("clearances", s.clearances || []);
         if (Number.isInteger(s.db_digits)) dbDigits = s.db_digits;
         if (!map) initMap(s.basemap || { id: "pale" });
         sheetExports = s.sheet_exports || [];       // 面を並べる前に（道具の列が読む・13a）

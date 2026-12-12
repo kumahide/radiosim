@@ -47,6 +47,7 @@ class _Result:
     gas_loss = 0.0
     total_loss = 103.0
     slant_dist_km = 12.3456
+    blocked_ratio = 250.0          # F1 半径の 2.5 倍まで突き抜けた＝率は 100% で止まる（B-437）
 
 
 def _endpoints_key(params):
@@ -556,6 +557,42 @@ def test_a_scenario_row_aims_with_its_own_antenna_height():
     assert float(cond["aim_rx"].split(" / ")[1]) > float(base["aim_rx"].split(" / ")[1])
 
 
+def test_the_fresnel_clearance_sits_in_its_own_table_below_the_aim():
+    # B-437＝3.9 の旧画面の「伝搬環境」の枠の F1遮蔽率・F1侵入深さが Link の画面から消えていた。
+    # 指向の下の別の表に出す。見出しは断面図の凡例と同じ「第1フレネルゾーン」
+    from core import i18n, units
+    rows = webserver.clearances()
+    assert [r["name"] for r in rows] == ["f1_obs", "f1_depth"]
+    assert [r["label"] for r in rows] == [i18n.t("pl_f1_obs"), i18n.t("pl_f1_depth")]
+    assert [r["unit"] for r in rows] == ["%", units.F1_DEPTH_UNIT]
+    assert all(r["text"] and r["tip"] for r in rows)
+    taken = {r["name"] for t in (webserver.breakdown(), webserver.distances(), webserver.aims())
+             for r in t}
+    assert not {r["name"] for r in rows} & taken
+    html = (pathlib.Path(webserver.STATIC_ROOT) / "index.html").read_text(encoding="utf-8")
+    assert html.index('id="aims"') < html.index('id="clearances"')
+    assert webserver.labels()["clearance"] == i18n.t("legend_fresnel")
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    body = js[js.index("function showRowReadouts"):]
+    body = body[:body.index("\n}\n")]
+    assert 'fillReadout("clearances", it' in body
+    assert 'buildReadout("clearances", s.clearances' in js
+    # 計算中・切断中に薄くする節の並びに、値を出す 4 つの節が全部入っている
+    sections = js[js.index("const READOUT_SECTIONS"):].split("\n", 1)[0]
+    for sec in ("budget", "distance", "aim", "clearance"):
+        assert f'"{sec}"' in sections and f'<section id="{sec}">' in html
+
+
+def test_the_fresnel_clearance_uses_the_csv_digits_and_cap():
+    # 値は CSV（`f1_pct`・`f1_depth_x`）と同じ `units` の関数＝率は 100% で頭打ち・深さは打ち切らない
+    from core import units
+    st = AppState()
+    _fake_worker(st).step()
+    head = _row(st)
+    assert head["f1_obs"] == units.csv_blocked_ratio(_Result.blocked_ratio) == "100.0"
+    assert head["f1_depth"] == units.csv_f1_depth(_Result.blocked_ratio) == "2.50"
+
+
 def test_without_a_terrain_profile_the_aim_stays_empty():
     st = AppState()
     _fake_worker(st).step()                              # 地形が文字列の偽物
@@ -604,6 +641,59 @@ def test_the_profile_draws_the_same_lines_as_the_report():
     assert p["los"][0] == p["tx"][2] and p["los"][-1] == p["rx"][2]
     assert p["tx"][2] == round(p["tx"][1] + params.h_tx, 2)
     assert p["veg_h"] == params.veg_h
+
+
+def _long_terrain(km_north: float):
+    """北へ約 `km_north` km の経路の地形（曲率の注記の試験＝B-438）。"""
+    import numpy as np
+
+    from core import config, models
+    params = sim.SimParams(dict(config.DEFAULT_CONFIG))
+    n = len(params.sample_fracs)
+    raw = 50.0 + 20.0 * np.sin(np.linspace(0.0, 6.0, n))
+    lat_rx = params.lat_tx + km_north / 111.0
+    return models.calculate_terrain_profile(
+        raw, params.lat_tx, params.lon_tx, lat_rx, params.lon_tx,
+        frac_axis=params.sample_fracs), params
+
+
+def test_a_long_profile_says_its_terrain_is_curvature_corrected():
+    # B-438＝3.9 の旧画面は 30 km 以上の断面図に「曲率補正込み・実標高ではない」を出していた。
+    # k とふくらみはサーバーで差し込み、縦倍率は描く大きさで変わるので画面が埋める（`{vexag}` を残す）
+    from core import i18n
+    from webui.profile import CURVE_NOTE_MIN_KM, profile_fields
+    terrain, params = _long_terrain(45.0)
+    assert terrain.horiz_dist_km >= CURVE_NOTE_MIN_KM
+    note = profile_fields(terrain, params)["curve_note"]
+    bulge = float(max(terrain.elevs_with_curve - terrain.raw_elevs))
+    assert bulge > 20.0                                  # 45 km の中央は約 30 m 持ち上がる（k=4/3）
+    assert note == i18n.t("graph_curve_note").format(k=terrain.earth_k, bulge=bulge, vexag="{vexag}")
+    assert f"{terrain.earth_k:.2f}" in note and f"+{bulge:.0f} m" in note and "{vexag}" in note
+
+
+def test_a_short_profile_has_no_curvature_note():
+    from webui.profile import CURVE_NOTE_MIN_KM, profile_fields
+    terrain, params = _long_terrain(CURVE_NOTE_MIN_KM - 5.0)
+    assert profile_fields(terrain, params)["curve_note"] is None
+    terrain, params = _real_terrain()
+    assert profile_fields(terrain, params)["curve_note"] is None
+
+
+def test_the_curvature_note_is_drawn_with_the_drawn_exaggeration():
+    # 画面は描いた軸の幅と高さから縦倍率を出して `{vexag}` を埋め、図の中と絵の代わりの 1 文に出す。
+    # 保存の PNG は画面の canvas を写す＝注記も一緒に載る（別に描く口は無い）
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    draw = js[js.index("function drawProfile"):]
+    draw = draw[:draw.index("\n}\n")]
+    assert "curveNoteText(p, xMax, hi - lo," in draw
+    assert "drawCurveNote(g, note," in draw and "(note ? ` ${note}` : \"\")" in draw
+    note_fn = js[js.index("function curveNoteText"):]
+    assert "fmt(p.curve_note, { vexag:" in note_fn[:note_fn.index("\n}\n")]
+    vex = js[js.index("function verticalExaggeration"):]
+    assert "(xSpan / ySpan) * (hPx / wPx)" in vex[:vex.index("\n}\n")]
+    png = js[js.index("async function saveProfilePng"):]
+    png = png[:png.index("\n}\n")]
+    assert "drawProfile();" in png and "g.drawImage(src, 0, head);" in png
 
 
 def test_the_selected_row_has_a_small_profile():

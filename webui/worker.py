@@ -106,6 +106,7 @@ def _item_fields(label: str, result: Any = None, params: Any = None,
         applied = scn._apply(params, overrides) if overrides else params
         item.update(_param_numbers(applied))
         item.update(_distance_fields(result, params))
+        item.update(_clearance_fields(result))
         if isinstance(terrain, models.TerrainProfile):
             item.update(_aim_fields(terrain, applied))
         item["scope"] = _scope_lines(result, params, overrides)
@@ -127,6 +128,18 @@ def _distance_fields(result: Any, params: Any) -> "dict[str, str]":
                                              params.lat_rx, params.lon_rx)
     return {"slant": units.format_distance(result.slant_dist_km, unit=False),
             "horiz": units.format_distance(horiz_km, unit=False)}
+
+
+def _clearance_fields(result: Any) -> "dict[str, str]":
+    """「第1フレネルゾーン」の項目（`server.clearances`）の値＝F1 遮蔽率と F1 侵入深さの字（B-437）。
+
+    CSV の `f1_pct`・`f1_depth_x` と同じ `units` の関数と桁（率は 100% で頭打ち・深さは打ち切らない）。
+    どちらも結果の `blocked_ratio`（上限なしの生値）から出す＝率が 100% のとき、突き抜けた深さは
+    侵入深さでしか読めない（3.x の I-077）。
+    """
+    pct = float(result.blocked_ratio)
+    return {"f1_obs": units.format_blocked_ratio(pct, unit=False),
+            "f1_depth": units.format_f1_depth(pct, unit=False)}
 
 
 def _aim_fields(terrain: Any, params: Any) -> "dict[str, str]":

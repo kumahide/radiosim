@@ -264,6 +264,7 @@ class _Result:
     actual_margin = p_rx = eirp = fspl = diff_loss = veg_loss = 0.0
     env_loss = rain_loss = gas_loss = total_loss = 0.0
     slant_dist_km = 1.5
+    blocked_ratio = 0.0
 
 
 @pytest.fixture
@@ -370,6 +371,7 @@ class _Word:
     verdict = None
     eirp = fspl = diff_loss = veg_loss = env_loss = rain_loss = gas_loss = total_loss = 0.0
     slant_dist_km = 1.5
+    blocked_ratio = 0.0
 
     def __init__(self, word: str, margin: float) -> None:
         self.status, self.actual_margin, self.p_rx = word, margin, -80.0

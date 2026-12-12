@@ -321,7 +321,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         # ===== Graph =====
         "graph_dist_axis":      "Distance [m]",
         "graph_alt_axis":       "Altitude [m]",
-        "graph_curve_note":     "Terrain shown with equivalent-earth (k={k:.2f}) curvature: not true elevation (mid-path bulge +{bulge:.0f} m; vertical exaggeration approx x{vexag:.0f})",
+        "graph_curve_note":     "Terrain shown with equivalent-earth (k={k:.2f}) curvature: not true elevation (mid-path bulge +{bulge:.0f} m; vertical exaggeration approx x{vexag})",
         "legend_terrain":       "Terrain",
         "legend_vegetation":    "Vegetation",
         "legend_los":           "Line of Sight",
@@ -365,6 +365,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "tip_aim":              "Azimuth from true north (clockwise) / elevation above the horizontal. "
                                 "A starting direction; fine-tune on site by peaking the received level. "
                                 "A magnetic compass reads about 7-9° west of true north in Japan",
+        "tip_f1":               "The obstruction share stops at 100%. How far an obstacle reaches past "
+                                "the first Fresnel zone is read from the depth, in multiples of the F1 radius",
 
         # ===== Env types =====
         "env_urban":            "Urban",
@@ -1114,7 +1116,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         # ===== Graph =====
         "graph_dist_axis":      "距離 [m]",
         "graph_alt_axis":       "高度 [m]",
-        "graph_curve_note":     "地形は等価地球(k={k:.2f})曲率補正込み・実標高ではありません（中央ふくらみ +{bulge:.0f} m・縦倍率 約×{vexag:.0f}）",
+        "graph_curve_note":     "地形は等価地球(k={k:.2f})曲率補正込み・実標高ではありません（中央ふくらみ +{bulge:.0f} m・縦倍率 約×{vexag}）",
         "legend_terrain":       "地形",
         "legend_vegetation":    "植生",
         "legend_los":           "見通し線",
@@ -1157,6 +1159,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "tip_aim":              "方位角は真北から時計回り、仰角は水平から上が正です。最初に向ける値なので、"
                                 "最後は現場で受信レベルが最大になる方向に合わせます。"
                                 "磁石のコンパスは、日本では真北から西へ約 7〜9° ずれます。",
+        "tip_f1":               "遮蔽率は 100% で止まります。障害物が第 1 フレネルゾーンを突き抜けた深さは、"
+                                "侵入深さ（F1 半径の倍数）で読みます。",
 
         # ===== Env types =====
         "env_urban":            "市街地",

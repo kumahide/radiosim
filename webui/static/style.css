@@ -213,12 +213,15 @@ main { flex: 1; display: flex; min-height: 0; }
 #inputs label.row select { width: 132px; flex: none; }
 /* リンクバジェット（損失の内訳）と距離の項目は選んだ行の値（I-263＝どの面も出す） */
 /* 「結果」の下の小見出し＝「結果」より一段小さく（入力の枠の語〔legend〕と同じ重さ） */
-#budget h2, #distance h2, #aim h2 { font-size: 13px; font-weight: 600; margin: 2px 0 4px; }
+#budget h2, #distance h2, #aim h2, #clearance h2 { font-size: 13px; font-weight: 600; margin: 1px 0 2px; }
 #budget[data-stale="1"] .readout, #distance[data-stale="1"] .readout,
-#aim[data-stale="1"] .readout { opacity: 0.45; }
+#aim[data-stale="1"] .readout, #clearance[data-stale="1"] .readout { opacity: 0.45; }
+/* 結果の表の行は 18px（B-437＝第1フレネルゾーンの表を足して、左の列を実機の 990px に収める。
+   21px のままだと日本語で 49px はみ出す＝1920×990 で実測） */
 .readout { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.readout th { text-align: left; font-weight: normal; color: var(--muted); padding: 1px 0; }
-.readout td.num { text-align: right; padding: 1px 4px; }
+.readout th, .readout td { line-height: 18px; padding-top: 0; padding-bottom: 0; }
+.readout th { text-align: left; font-weight: normal; color: var(--muted); padding-left: 0; padding-right: 0; }
+.readout td.num { text-align: right; padding-left: 4px; padding-right: 4px; }
 .readout td.unit { color: var(--muted); width: 3em; }
 #breakdown tr[data-name="total_loss"] th, #breakdown tr[data-name="total_loss"] td,
 #breakdown tr[data-name="margin"] th, #breakdown tr[data-name="margin"] td {

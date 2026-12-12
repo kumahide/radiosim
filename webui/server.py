@@ -96,6 +96,7 @@ from webui import files as files_mod
 from webui import map_cache
 from webui import native_files
 from webui import project_io
+from webui.readouts import aims, breakdown, clearances, distances
 from webui import settings as settings_mod
 from webui import sheets as sheets_mod
 from webui import support
@@ -148,41 +149,6 @@ _FORM = (
 #: 数の欄は単位が語に・範囲が吹き出しにある＝付けない（⑧ 二度言わない）。
 _HINTS = {"start": "webui_hint_start", "end": "webui_hint_end"}
 
-#: 損失の内訳（入力の列の下）＝(見出しの鍵, 字の鍵, 単位)。上から足し引きの順。
-_BREAKDOWN = (
-    ("eirp", "pl_eirp", "dBm"),
-    ("fspl", "pl_fspl", "dB"),
-    ("diff_loss", "pl_diff_loss", "dB"),
-    ("veg_loss", "pl_veg_loss", "dB"),
-    ("env_loss", "pl_env_loss", "dB"),
-    ("rain_loss", "pl_rain_loss", "dB"),
-    ("gas_loss", "pl_gas_loss", "dB"),
-    ("total_loss", "pl_total_loss", "dB"),
-    ("gain_rx", "pl_rx_ant_g", "dBi"),
-    ("p_rx", "pl_rx_level", "dBm"),
-    ("sens", "pl_threshold", "dBm"),
-    ("margin", "pl_act_margin", "dB"),
-)
-
-#: 内訳の主な数値の短い説明（I-261＝初めての人向け・指したときだけ出す）＝見出し → 字の鍵。
-#: 🔑 説明を足しすぎない（⑧）＝式で言える 3 つだけ。損失の項は名前が意味を言う。
-_BREAKDOWN_TIPS = {"eirp": "tip_pl_eirp", "fspl": "tip_pl_fspl", "margin": "tip_pl_margin"}
-
-#: 距離の項目（リンクバジェットの下の別の表）＝(見出しの鍵, 字の鍵, 単位)。
-#: リンクバジェットの足し引きの項ではないので、同じ表に混ぜない（2026-11-10 経営者の指示）。
-_DISTANCES = (
-    ("slant", "pl_slant_dist", "m"),
-    ("horiz", "pl_horiz_dist", "m"),
-)
-
-#: アンテナの向きの項目（距離の表の下の別の表・B-436）＝(見出しの鍵, 字の鍵, 単位)。
-#: 3.9 の帳票の「TX指向 (AZ/EL)」と同じ語。値は「真方位 / 仰角」の 1 つの字。
-_AIMS = (
-    ("aim_tx", "pl_aim_tx", "°"),
-    ("aim_rx", "pl_aim_rx", "°"),
-)
-
-
 def _choices(key: str) -> "list[list[str]] | None":
     """選択式の欄の [値, 語] の並び。文字で打つ欄は None。"""
     if key == "env_type":
@@ -222,42 +188,13 @@ def form() -> "list[dict[str, Any]]":
     return groups
 
 
-def breakdown() -> "list[dict[str, Any]]":
-    """損失の内訳の行の表（値は見出しの同じ名前の欄・桁は `units.DB_DECIMALS`）。"""
-    rows = [{"name": n, "label": i18n.t(k), "unit": u, "digits": units.DB_DECIMALS}
-            for n, k, u in _BREAKDOWN]
-    for r in rows:
-        if r["name"] in _BREAKDOWN_TIPS:
-            r["tip"] = i18n.t(_BREAKDOWN_TIPS[r["name"]])
-    return rows
-
-
-def distances() -> "list[dict[str, Any]]":
-    """距離の項目の行の表（値は見出しの同じ名前の欄）。
-
-    見出しには整形済みの字（`units.format_distance`＝桁区切りあり）が載る＝`text` の行は
-    JS が桁をそろえずそのまま出す。
-    """
-    return [{"name": n, "label": i18n.t(k), "unit": u, "text": True}
-            for n, k, u in _DISTANCES]
-
-
-def aims() -> "list[dict[str, Any]]":
-    """アンテナの向きの項目の行の表（値は見出しの同じ名前の欄＝整形済みの字・B-436）。
-
-    行を指すと出る説明＝真北が基準であることと、磁石のコンパスとのずれ（3.9 と同じ注記）。
-    """
-    tip = i18n.t("tip_aim")
-    return [{"name": n, "label": i18n.t(k), "unit": u, "text": True, "tip": tip}
-            for n, k, u in _AIMS]
-
-
 def labels() -> "dict[str, str]":
     """画面の字の表（JS に日本語を直書きしない）。"""
     return {
         "budget": i18n.t("panel_link_budget"),
         "distance": i18n.t("webui_distance"),
         "aim": i18n.t("webui_aim"),
+        "clearance": i18n.t("legend_fresnel"),
         "computing": i18n.t("webui_computing"),
         "fetching_pct": i18n.t("status_fetching_pct"),
         "input": i18n.t("webui_input"),
@@ -586,6 +523,7 @@ class WebServer:
             snap["breakdown"] = breakdown()
             snap["distances"] = distances()
             snap["aims"] = aims()
+            snap["clearances"] = clearances()
             snap["sheet_spec"] = sheet_spec()
             snap["db_digits"] = units.DB_DECIMALS
             snap["basemap"] = self.basemap_payload()

@@ -18,12 +18,33 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from core import i18n
 from core import models
 from core import terrain_grid
 from core import units
 
 #: 1 本の折れ線の点数の上限（画面の幅より多くても見えない・見出しは毎回送る）。
 MAX_POINTS = 1200
+
+#: 曲率の注記を出す経路の長さの下限（km・B-438）＝3.9 の旧画面（`views/graph.py` の
+#: `_CURVE_NOTE_MIN_KM`）と同じ。ふくらみが目に見えて地形と読み違える長さから名乗る。
+CURVE_NOTE_MIN_KM = 30.0
+
+
+def curve_note(terrain: Any) -> "str | None":
+    """断面図の中に出す「曲率補正込み・実標高ではない」の 1 文（B-438）。短い経路は None。
+
+    断面図の地表は `elevs_with_curve`（等価地球の曲率で中央を持ち上げた標高）で描く＝長い経路では
+    中央のふくらみを実際の地形の高まりと読み違える。k と中央のふくらみ（実標高との差の最大）は
+    ここで差し込み、縦倍率は `{vexag}` のまま残す＝描く大きさで変わるので画面（`app.js`）が埋める。
+    """
+    if float(terrain.horiz_dist_km) < CURVE_NOTE_MIN_KM:
+        return None
+    lifted = [c - r for c, r in zip(terrain.elevs_with_curve, terrain.raw_elevs)
+              if math.isfinite(float(c)) and math.isfinite(float(r))]
+    bulge = max(lifted, default=0.0)
+    return i18n.t("graph_curve_note").format(k=float(terrain.earth_k), bulge=float(bulge),
+                                             vexag="{vexag}")
 
 
 def thin(n: int, limit: int = MAX_POINTS) -> "list[int]":
@@ -47,6 +68,7 @@ def profile_fields(terrain: Any, params: Any) -> "dict[str, Any]":
     - `ground_d`／`ground`＝地表の折れ線（m）。植生の上端は `ground + veg_h`
     - `d`／`los`／`f1`＝標本の位置・見通し線・第 1 フレネルの半径（帯は `los ± f1`）
     - `tx`／`rx`＝空中線の [距離, 足元の標高, 絶対高]
+    - `curve_note`＝曲率補正込みの注記（`curve_note`・短い経路は None・B-438）
     """
     elevs = terrain.elevs_with_curve
     d_m = units.km_to_m(terrain.d_km_axis)
@@ -70,4 +92,5 @@ def profile_fields(terrain: Any, params: Any) -> "dict[str, Any]":
         "f1": [_num(f1[i]) for i in si],
         "tx": [0.0, _num(elevs[0]), _num(tx_abs)],
         "rx": [_num(length), _num(elevs[-1]), _num(rx_abs)],
+        "curve_note": curve_note(terrain),
     }
