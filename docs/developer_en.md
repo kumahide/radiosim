@@ -1077,7 +1077,7 @@ A format that bundles **the whole input set** into one JSON file. It is read and
 ### How saving and opening work
 
 - **Saving**: a workspace with unreadable values (Multiple Paths rows, relay waypoints) is left out of the save on its own, and a warning appears in the notice area (being able to save mid-input comes first, and nothing is dropped silently). A table with no rows and a relay with no waypoints are not written as sections at all.
-- **Opening**: the input and the three workspaces are **replaced all together** (nothing of the previous input is left). Input field keys missing from the file get their defaults, and sections missing from the file become empty workspaces. A file that cannot be read changes nothing, and the reason is shown in red in the notice area. Half-typed input from just before opening is discarded (so that old half-typed input does not overwrite the file just opened).
+- **Opening**: the input and the three workspaces are **replaced all together** (nothing of the previous input is left). Input field keys missing from the file get their defaults, and sections missing from the file become empty workspaces (the exception is a file saved from the Single Link workspace: `project_io.load` makes one Multiple Paths row from its endpoints). A file that cannot be read (a newer format, or broken contents: `ProjectError` in `report/project.py`) changes nothing, and the reason is shown in red in the notice area. Half-typed input from just before opening is discarded (so that old half-typed input does not overwrite the file just opened).
 
 ---
 

@@ -560,8 +560,8 @@ Bundles **the whole input set into one file** so you can pick the work up later.
 
 ### Opening
 
-- The input and the three workspaces are **replaced all at once** (nothing of the previous input is kept). Fields missing from the file take their defaults, and workspaces missing from the file come up empty. Input you were typing just before opening is discarded.
-- A file is refused only when **its format is newer than this version understands** (saved by a newer version after the format changed). A file that cannot be read changes nothing, and the reason appears in the message area. A file saved by a newer version still opens as long as the format has not changed.
+- The input and the three workspaces are **replaced all at once** (nothing of the previous input is kept). Fields missing from the file take their defaults, and workspaces missing from the file come up empty (a file saved from the Single Link workspace, which has no table, opens as one Multiple Paths row made from its endpoints). Input you were typing just before opening is discarded.
+- A file is refused in two cases: when **its format is newer than this version understands** (saved by a newer version after the format changed), and when **its contents are broken** (a number field holds something that cannot be read as a number or `null`, an entry has the wrong shape, and so on). Either way nothing changes, and the reason appears in the message area. A file saved by a newer version still opens as long as the format has not changed.
 - **Files saved by 3.x open in RadioSim Link 1.0.** They are calculated with the same method as 3.9.x (calculation profile v1) and stay on v1 when saved again. Input you start fresh is calculated with the new method (v2). What is reproduced is the calculation method, not the past numbers themselves (re-fetching the elevation data can change the numbers). Files saved by 2.x open too, but they are calculated with the 3.9.x method.
 
 ---
