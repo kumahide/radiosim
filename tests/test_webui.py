@@ -714,6 +714,77 @@ def test_the_curvature_note_is_drawn_with_the_drawn_exaggeration():
     assert "drawProfile();" in png and "g.drawImage(src, 0, head);" in png
 
 
+_WRAP_PROBE = r"""
+const fs = require("fs");
+const js = fs.readFileSync(process.argv[2], "utf8").replace(/\r\n/g, "\n");
+const pick = (head) => { const s = js.indexOf(head); return js.slice(s, js.indexOf("\n}\n", s) + 3); };
+const consts = js.split("\n").filter((l) => /^const (WIDE_CHAR|NO_LINE_HEAD) =/.test(l)).join("\n");
+const wrap = new Function(`${consts}\n${pick("function wrapCanvasText")}\nreturn wrapCanvasText;`)();
+// 字の幅＝和字 11 px・それ以外 6 px（canvas の代わり）
+const g = { measureText: (t) => ({ width: [...t].reduce((s, c) => s + (/[^\x00-\x7f]/.test(c) ? 11 : 6), 0) }) };
+const en = "Terrain shown with equivalent-earth (k=4/3) curvature: not true elevation (mid-path bulge +30 m; vertical exaggeration approx x120)";
+const ja = "地形は等価地球(k=4/3)曲率補正込み・実標高ではありません（中央ふくらみ +30 m・縦倍率 約×120）";
+const out = {};
+for (const [name, text] of [["en", en], ["ja", ja]]) {
+  for (const w of [2000, 500, 300, 160, 90]) out[`${name}${w}`] = wrap(g, text, w);
+}
+out.long = wrap(g, "Supercalifragilisticexpialidocious", 60);
+out.empty = wrap(g, "", 100);
+process.stdout.write(JSON.stringify({ out, widths: Object.fromEntries(Object.entries(out).map(
+  ([k, v]) => [k, v.map((t) => g.measureText(t).width)])) }));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node が無い環境")
+def test_canvas_text_is_wrapped_to_the_drawn_width(tmp_path):
+    # B-441＝曲率の注記は括弧の前で 2 行に割るだけで、割った後の 1 行目が幅を超えると右端で切れた。
+    # どの幅でも各行が幅に入り、字を落とさず（空白を除いて元と同じ）、英語は語の途中で割らない
+    en = ("Terrain shown with equivalent-earth (k=4/3) curvature: not true elevation "
+          "(mid-path bulge +30 m; vertical exaggeration approx x120)")
+    ja = "地形は等価地球(k=4/3)曲率補正込み・実標高ではありません（中央ふくらみ +30 m・縦倍率 約×120）"
+    probe = tmp_path / "probe.js"
+    probe.write_text(_WRAP_PROBE, encoding="utf-8")
+    r = subprocess.run(["node", str(probe), str(pathlib.Path(webserver.STATIC_ROOT) / "app.js")],
+                       capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    out, widths = got["out"], got["widths"]
+    assert out["en2000"] == [en] and out["ja2000"] == [ja]         # 入るなら割らない
+    for name, text in (("en", en), ("ja", ja)):
+        for w in (500, 300, 160, 90):
+            lines = out[f"{name}{w}"]
+            assert len(lines) >= 2
+            assert all(x <= w for x in widths[f"{name}{w}"]), (name, w, lines)
+            assert "".join(lines).replace(" ", "") == text.replace(" ", "")
+    en_words = set(en.split())
+    for w in (500, 300, 160):                     # 幅 90 は 1 語（equivalent-earth）が入らない＝字で割る
+
+        assert all(word in en_words for line in out[f"en{w}"] for word in line.split())
+    # 括弧の前で割るのを先に（幅に入るなら従来の 2 行のまま）
+    assert out["ja500"][1].startswith("（")
+    # 行の頭に閉じ括弧・句読点を置かない
+    assert not any(line[0] in "、。）」・" for w in (300, 160, 90) for line in out[f"ja{w}"])
+    # 1 語でも入らない語は字で割る
+    assert all(x <= 60 for x in widths["long"]) and "".join(out["long"]) == "Supercalifragilisticexpialidocious"
+    assert out["empty"] == []
+
+
+def test_every_text_drawn_on_the_profile_canvas_is_fitted_to_its_width():
+    # B-441 のクラス点検＝断面図に描く字（注記・行を選ぶ前の案内・ホバーの字・保存の PNG の見出しと
+    # 凡例）は、どれも描く幅で割るか、幅の中へ寄せる
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    draw = js[js.index("function drawProfile"):]
+    draw = draw[:draw.index("\n}\n")]
+    assert "said.flatMap((t) => wrapCanvasText(g, t, w - 24))" in draw
+    assert "Math.max(PAD.l, Math.min(x + 6, w - PAD.r - tw))" in draw
+    note = js[js.index("function drawCurveNote"):]
+    assert "wrapCanvasText(g, text, plotW - 12)" in note[:note.index("\n}\n")]
+    png = js[js.index("async function saveProfilePng"):]
+    png = png[:png.index("\n}\n")]
+    assert "wrapCanvasText(m, cap[0], W - PAD.l - PAD.r)" in png
+    assert "PAD.l + lastW + 24 + legendW > W - PAD.r" in png
+
+
 def test_the_selected_row_has_a_small_profile():
     terrain, params = _real_terrain()
     st = AppState()

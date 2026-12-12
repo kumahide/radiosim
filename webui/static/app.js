@@ -681,7 +681,9 @@ function drawProfile() {
     // 行を選ぶ前は「入力すると自動で計算」を先に（I-261＝初めての人が実行ボタンを探さない）
     const lines = why ? [why] : pick ? [labels.auto_calc, labels.pick_row] : [labels.profile_later];
     const said = lines.filter(Boolean);
-    said.forEach((t, i) => g.fillText(t, w / 2, h / 2 + (i - (said.length - 1) / 2) * 20));
+    // 狭い窓でも両端で切れないよう、1 文ずつ描く幅で割る（B-441 のクラス点検）
+    const drawn = said.flatMap((t) => wrapCanvasText(g, t, w - 24));
+    drawn.forEach((t, i) => g.fillText(t, w / 2, h / 2 + (i - (drawn.length - 1) / 2) * 20));
     canvas.setAttribute("aria-label", said.join(" "));  // 絵の代わりの 1 文＝描いた字と同じ（I-260）
     return;
   }
@@ -792,7 +794,8 @@ function drawProfile() {
     g.fillStyle = fg;
     const tw = g.measureText(text).width;
     g.textAlign = "left";
-    g.fillText(text, Math.min(x + 6, w - PAD.r - tw), PAD.t + 12 + noteLines * NOTE_LINE_PX);
+    // 右端で折り返す。狭くて入りきらなければ左端（図の左の縁）から描く（B-441 のクラス点検）
+    g.fillText(text, Math.max(PAD.l, Math.min(x + 6, w - PAD.r - tw)), PAD.t + 12 + noteLines * NOTE_LINE_PX);
   }
 }
 
@@ -820,13 +823,48 @@ function drawCurveNote(g, text, plotW, color) {
   g.font = 'italic 11px "Segoe UI", "Yu Gothic UI", sans-serif';
   g.fillStyle = color;
   g.textAlign = "left";
-  // 図の幅に入らなければ括弧の前で 2 行に割る（狭い窓でも右端で切れない）
-  let lines = [text];
-  const cut = Math.max(text.lastIndexOf("（"), text.lastIndexOf(" ("));
-  if (g.measureText(text).width > plotW - 12 && cut > 0) lines = [text.slice(0, cut), text.slice(cut).trim()];
+  // 図の幅に入るよう割る（狭い窓でも右端で切れない＝B-441）
+  const lines = wrapCanvasText(g, text, plotW - 12);
   lines.forEach((t, i) => g.fillText(t, PAD.l + 6, PAD.t + 12 + i * NOTE_LINE_PX));
   g.restore();
   return lines.length;
+}
+
+// 和字（かな・漢字・全角の記号）＝1 字ずつ割れる。それ以外は空白で割る（英語は語の途中で割らない）
+const WIDE_CHAR = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+// 行の頭に置かない字（閉じ括弧・句読点）＝前の行の末に付ける
+const NO_LINE_HEAD = /^[\u3001\u3002\uff0c\uff0e\uff09\u300d\u300f\uff3d\uff5d\u3015\u30fb]$/;
+
+// canvas に描く 1 文を、幅 maxW に入る行に割る（B-441）。入るならそのまま 1 行。
+// 入らなければ括弧の前で割るのを先に（注記の本文と括弧の中の数字を分ける）、それでも入らない
+// 部分は語（英語）か字（日本語）の切れ目で割る。1 語でも入らない語は字で割る
+function wrapCanvasText(g, text, maxW) {
+  if (!text) return [];
+  const fits = (t) => g.measureText(t).width <= maxW;
+  if (fits(text)) return [text];
+  const cut = Math.max(text.lastIndexOf("（"), text.lastIndexOf(" ("));
+  const parts = cut > 0 ? [text.slice(0, cut), text.slice(cut).trim()] : [text];
+  const out = [];
+  parts.forEach((part) => {
+    const tokens = [];
+    (part.match(/\s+|\S/gu) || []).forEach((ch) => {
+      const prev = tokens.length ? tokens[tokens.length - 1] : "";
+      const joins = !/\s/.test(ch) && !WIDE_CHAR.test(ch) && prev && !/\s/.test(prev) && !WIDE_CHAR.test(prev.slice(-1));
+      if (joins) tokens[tokens.length - 1] += ch;
+      else tokens.push(ch);
+    });
+    let line = "";
+    const flush = () => { if (line.trim()) out.push(line.trim()); line = ""; };
+    tokens.forEach((tok) => {
+      if (NO_LINE_HEAD.test(tok) || fits(line + tok)) { line += tok; return; }
+      flush();
+      if (/\s/.test(tok)) return;
+      if (fits(tok)) { line = tok; return; }
+      [...tok].forEach((ch) => { if (line && !fits(line + ch)) flush(); line += ch; });
+    });
+    flush();
+  });
+  return out;
 }
 
 function setHover(frac) {
@@ -2023,7 +2061,24 @@ async function saveProfilePng() {
   hoverFrac = null;
   drawProfile();
   const dpr = window.devicePixelRatio || 1;
-  const head = Math.round(26 * dpr);
+  const W = src.width / dpr;
+  // 上の字の行割り（B-441 のクラス点検）＝見出しは描く幅で割り、凡例は見出しの最後の行の右に
+  // 入らなければ次の行へ（狭い窓で見出しと凡例が重ならず、右端で切れない）
+  const CAP_FONT = '600 14px "Segoe UI", "Yu Gothic UI", sans-serif';
+  const LEGEND_FONT = '12px "Segoe UI", "Yu Gothic UI", sans-serif';
+  const m = el("canvas").getContext("2d");
+  m.font = CAP_FONT;
+  const capLines = wrapCanvasText(m, cap[0], W - PAD.l - PAD.r);
+  const lastW = m.measureText(capLines[capLines.length - 1] || "").width;
+  m.font = LEGEND_FONT;
+  const legend = [["legend_fresnel", "--pf-fresnel"], ["legend_los", "--pf-los"],
+    ["legend_vegetation", "--pf-vegetation"], ["legend_terrain", "--pf-terrain"]]
+    .filter(([k]) => k !== "legend_vegetation" || profile.veg_h)
+    .map(([k, c]) => [k, c, labels[k] || ""]);
+  const legendW = legend.reduce((s, [, , t]) => s + m.measureText(t).width + 30, -14);
+  const legendRow = PAD.l + lastW + 24 + legendW > W - PAD.r;   // 凡例に 1 行を足すか
+  const rows = capLines.length + (legendRow ? 1 : 0);
+  const head = Math.round((6 + rows * 20) * dpr);              // 1 行なら 26 px（従来どおり）
   const out = el("canvas", { width: src.width, height: src.height + head });
   const g = out.getContext("2d");
   g.fillStyle = getComputedStyle(document.body).backgroundColor;
@@ -2033,27 +2088,25 @@ async function saveProfilePng() {
   drawProfile();
   g.scale(dpr, dpr);
   g.textBaseline = "middle";
-  g.font = '600 14px "Segoe UI", "Yu Gothic UI", sans-serif';
+  g.font = CAP_FONT;
   g.fillStyle = verdictColor(cap[1]);
   g.textAlign = "left";
-  g.fillText(cap[0], PAD.l, 13);
+  capLines.forEach((t, i) => g.fillText(t, PAD.l, 13 + i * 20));
   // 凡例（画面では canvas の外の字＝画像だけ見ても線が読めるように右に並べる）
-  g.font = '12px "Segoe UI", "Yu Gothic UI", sans-serif';
-  let x = out.width / dpr - PAD.r;
-  [["legend_fresnel", "--pf-fresnel"], ["legend_los", "--pf-los"],
-    ["legend_vegetation", "--pf-vegetation"], ["legend_terrain", "--pf-terrain"]].forEach(([k, c]) => {
-    if (k === "legend_vegetation" && !profile.veg_h) return;
-    const t = labels[k] || "";
+  g.font = LEGEND_FONT;
+  const ly = 13 + (rows - 1) * 20;
+  let x = W - PAD.r;
+  legend.forEach(([k, c, t]) => {
     x -= g.measureText(t).width;
     g.fillStyle = getComputedStyle(document.body).color;
-    g.fillText(t, x, 13);
+    g.fillText(t, x, ly);
     x -= 16;
     g.fillStyle = cssColor(c);
-    g.fillRect(x, 8, 11, 11);
+    g.fillRect(x, ly - 5, 11, 11);
     if (k === "legend_fresnel") {
       g.strokeStyle = cssColor("--pf-fresnel-edge");
       g.lineWidth = 1;
-      g.strokeRect(x + 0.5, 8.5, 10, 10);
+      g.strokeRect(x + 0.5, ly - 4.5, 10, 10);
     }
     x -= 14;
   });
