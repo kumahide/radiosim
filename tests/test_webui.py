@@ -667,8 +667,10 @@ def test_a_long_profile_says_its_terrain_is_curvature_corrected():
     note = profile_fields(terrain, params)["curve_note"]
     bulge = float(max(terrain.elevs_with_curve - terrain.raw_elevs))
     assert bulge > 20.0                                  # 45 km の中央は約 30 m 持ち上がる（k=4/3）
-    assert note == i18n.t("graph_curve_note").format(k=terrain.earth_k, bulge=bulge, vexag="{vexag}")
-    assert f"{terrain.earth_k:.2f}" in note and f"+{bulge:.0f} m" in note and "{vexag}" in note
+    # k は字で採点する（`4/3`）＝実装と同じ整形の式で期待値を作らない（その形が 1.33 を素通しした）
+    assert "k=4/3" in note and "1.33" not in note
+    assert note == i18n.t("graph_curve_note").format(k="4/3", bulge=bulge, vexag="{vexag}")
+    assert f"+{bulge:.0f} m" in note and "{vexag}" in note
 
 
 def test_a_short_profile_has_no_curvature_note():

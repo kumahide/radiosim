@@ -20,7 +20,21 @@ GUI・ネットワーク・ファイル I/O を一切持たない（models.py / 
   集約する（設計哲学⑦＝単一源泉の精神）。
 """
 
+from fractions import Fraction
+
 KM_TO_M = 1000.0
+
+
+def format_fraction(value: float) -> str:
+    """比の値を分数の字にする（等価地球半径係数の `4/3` の float → `"4/3"`）。
+
+    ⚠️ **`.2f` の小数（`1.33`）は名乗らない**（B-220）＝公開文書はすべて `4/3` と書く。
+    「1.33」はライス K と取り違えられた数字でもある（B-175）。帳票の刻印（`core/disclosure.py`）と
+    断面図の曲率の注記（`webui/profile.py`・B-438 の後）の両方がここを通る。
+    `limit_denominator` で浮動小数の丸め誤差を吸収する（分母 10 で足りる＝変わらない定数）。
+    """
+    frac = Fraction(float(value)).limit_denominator(10)
+    return f"{frac.numerator}/{frac.denominator}"
 
 
 def km_to_m(km):

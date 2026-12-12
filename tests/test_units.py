@@ -21,6 +21,29 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from core import units  # noqa: E402
 
 
+def test_the_earth_k_is_named_as_a_fraction():
+    # B-220＝k は `4/3` と名乗る（`1.33` は使わない）。
+    from core import models
+    assert units.format_fraction(4 / 3) == "4/3"
+    assert units.format_fraction(models.EARTH_K_STANDARD) == "4/3"
+
+
+def test_no_wording_formats_the_earth_k_as_a_decimal():
+    # B-220 の後に残っていた口＝断面図の曲率の注記（`graph_curve_note` の `{k:.2f}`）が
+    # 3.9 の旧画面でも Link 1.0 の画面でも「k=1.33」を出していた（B-438 で見つけた）。
+    # 守りの試験は帳票と一緒に公開側から外れていた（`22f41eb`）＝どの言語の字にも
+    # k の小数の書式と「1.33」が無いことを、ここで全キーに対して固定する。
+    import re
+
+    from core import i18n
+    bad = []
+    for lang, table in i18n._STRINGS.items():
+        for key, text in table.items():
+            if re.search(r"\{k:[^}]*f\}", text) or "1.33" in text:
+                bad.append(f"{lang}:{key}")
+    assert bad == []
+
+
 class TestKmToM:
     def test_scalar(self):
         assert units.km_to_m(1.5) == 1500.0

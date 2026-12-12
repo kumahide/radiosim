@@ -19,13 +19,12 @@ HTML 帳票の**両方**がこの字を引くため。層の向きは `views →
 
 from __future__ import annotations
 
-from fractions import Fraction
-
 from core import calc_profile
 from core import dem_sources
 from core import i18n
 from core import models
 from core import terrain_grid
+from core import units
 from core import verdict
 from core.sensitivity import VEG_PERTURB_FRAC
 
@@ -36,14 +35,11 @@ def _m(value: float) -> str:
 
 
 def _fraction(value: float) -> str:
-    """比の値を分数の字にする（`4/3` の float 表現 → `"4/3"`）。
+    """比の値を分数の字にする（`4/3` の float 表現 → `"4/3"`・B-220）。
 
-    ⚠️ **`.2f` の小数（`1.33`）は名乗らない**（B-220）＝公開文書はすべて `4/3` と
-    書いており、帳票だけ小数だと同じ前提の表記が割れる。`limit_denominator` で
-    浮動小数の丸め誤差を吸収する（分母 10 で十分＝この値は変わらない定数）。
+    本体は `units.format_fraction`＝断面図の曲率の注記と同じ字にする（B-438 の後）。
     """
-    frac = Fraction(float(value)).limit_denominator(10)
-    return f"{frac.numerator}/{frac.denominator}"
+    return units.format_fraction(value)
 
 
 def _ghz(value: float) -> str:
