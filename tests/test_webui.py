@@ -776,6 +776,8 @@ def test_every_text_drawn_on_the_profile_canvas_is_fitted_to_its_width():
     draw = js[js.index("function drawProfile"):]
     draw = draw[:draw.index("\n}\n")]
     assert "said.flatMap((t) => wrapCanvasText(g, t, w - 24))" in draw
+    # ホバーの字も図の幅で割ってから寄せる（B-445＝割らずに寄せると、図より長い字が右へはみ出す）
+    assert "wrapCanvasText(g, text, w - PAD.l - PAD.r).forEach(" in draw
     assert "Math.max(PAD.l, Math.min(x + 6, w - PAD.r - tw))" in draw
     note = js[js.index("function drawCurveNote"):]
     assert "wrapCanvasText(g, text, plotW - 12)" in note[:note.index("\n}\n")]

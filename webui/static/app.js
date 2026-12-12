@@ -792,10 +792,13 @@ function drawProfile() {
     const ground = groundAt(p, d);
     const text = `${Math.round(d)} m · ${labels.legend_terrain || ""} ${ground === null ? "-" : ground.toFixed(1)} m`;
     g.fillStyle = fg;
-    const tw = g.measureText(text).width;
     g.textAlign = "left";
-    // 右端で折り返す。狭くて入りきらなければ左端（図の左の縁）から描く（B-441 のクラス点検）
-    g.fillText(text, Math.max(PAD.l, Math.min(x + 6, w - PAD.r - tw)), PAD.t + 12 + noteLines * NOTE_LINE_PX);
+    // 図の幅で行に割り（B-445＝割らずに左の縁へ留めると、図より長い字が右へはみ出す）、
+    // 行ごとに線の右へ置く。右端に届く行は図の右の縁に揃える＝どの行も図の幅に入る
+    wrapCanvasText(g, text, w - PAD.l - PAD.r).forEach((t, i) => {
+      const tw = g.measureText(t).width;
+      g.fillText(t, Math.max(PAD.l, Math.min(x + 6, w - PAD.r - tw)), PAD.t + 12 + (noteLines + i) * NOTE_LINE_PX);
+    });
   }
 }
 
