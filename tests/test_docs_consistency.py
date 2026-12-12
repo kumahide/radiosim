@@ -1055,10 +1055,26 @@ def _visible_lines(doc: str):
         yield text.count("\n", 0, m.start()) + 1, unescape(m.group(2))
 
 
+def _every_visible_line(doc: str):
+    """(行番号, 利用者の目に映る字)。Markdown は**表の行とコードフェンスの中も含めた全行**。
+
+    🔴 2026-12-12 の規則点検で、公開文書に説明形が 26 か所残っていたのに上の検査は緑だった。
+    `_prose_lines` は用語の検査のために表の行とフェンスの中を飛ばしており、26 か所は
+    すべて表（設定・API・試験の一覧、用語集の本体）か、フェンスの中の日本語のコメントだった。
+    ⇒ 説明形の検査は飛ばさない。全角の「＝」はコードの構文にも数式にも使わない字なので、
+    表でもフェンスでも、読者に見える字に出たら説明形として扱う。SVG は描画される字だけ
+    （コメントは描画されない開発メモ）。
+    """
+    if doc.endswith(".svg"):
+        yield from _visible_lines(doc)
+        return
+    yield from enumerate(_read(doc).splitlines(), 1)
+
+
 @pytest.mark.parametrize("doc", _japanese_public_texts())
 def test_public_docs_never_use_the_equals_explanation_form(doc):
     """公開文書・図の字が「○○＝△△」の説明形を使っていないこと（I-150 の文書版）。"""
-    hits = [f"{doc}:{i} {line.strip()}" for i, line in _visible_lines(doc) if "＝" in line]
+    hits = [f"{doc}:{i} {line.strip()}" for i, line in _every_visible_line(doc) if "＝" in line]
     assert not hits, (
         "公開文書に「○○＝△△」の説明形が残っている"
         "（自然な日本語の文へ書き直すこと）: " + ", ".join(hits)
@@ -1072,7 +1088,10 @@ _UNRELEASED_HEADING_RE = re.compile(r"^## \[[^\]]+\][^\n]*未リリース")
 
 
 def _unreleased_changelog_lines() -> list[tuple[int, str]]:
-    """CHANGELOG の未リリースセクションの散文（行番号, 行）。セクションが無ければ空。"""
+    """CHANGELOG の未リリースセクションの全行（行番号, 行）。セクションが無ければ空。
+
+    表の行とフェンスの中も含める（理由は `_every_visible_line`）。
+    """
     text = _read("CHANGELOG.md")
     start = end = None
     for i, line in enumerate(text.splitlines(), 1):
@@ -1084,7 +1103,7 @@ def _unreleased_changelog_lines() -> list[tuple[int, str]]:
             end = i
     if start is None:
         return []
-    return [(i, line) for i, line in _prose_lines(text)
+    return [(i, line) for i, line in enumerate(text.splitlines(), 1)
             if start < i < (end if end is not None else 10 ** 9)]
 
 
@@ -1098,6 +1117,30 @@ def test_the_unreleased_changelog_never_uses_the_equals_explanation_form():
         "未リリースの CHANGELOG に「○○＝△△」の説明形が残っている"
         "（配布した後は書き換えられないので、出す前に直すこと）: " + ", ".join(hits)
     )
+
+
+def test_the_equals_form_gate_reads_tables_and_code_fences(monkeypatch):
+    """説明形の検査が、散文だけでなく表の行とフェンスの中の字まで拾うこと（変異検証）。
+
+    実ファイルは直した後なので「＝」が無く、それだけでは拾う範囲を証明できない
+    （2026-12-12 まで表とフェンスを飛ばしたまま緑だった）。合成した文書で 3 種とも拾うことを見る。
+    """
+    fake = (
+        "# 合成\n"
+        "散文の行＝ここ\n"
+        "| 設定 | `key`＝`\"on\"` |\n"
+        "```bash\n"
+        "# コメント＝ここ\n"
+        "```\n"
+        "| 普通の表 | 値 |\n"
+    )
+    monkeypatch.setattr(f"{__name__}._read", lambda name: fake)
+    hits = [i for i, line in _every_visible_line("docs/fake_ja.md") if "＝" in line]
+    assert hits == [2, 3, 5], f"拾った行が違う（散文・表・フェンスの 3 行のはず）: {hits}"
+    fake_changelog = "# CHANGELOG\n\n## [1.0] — 未リリース（RC）\n\n| 表＝ここ |\n\n## [0.9] — 2026-01-01\n\n| 昔＝ここ |\n"
+    monkeypatch.setattr(f"{__name__}._read", lambda name: fake_changelog)
+    hits = [i for i, line in _unreleased_changelog_lines() if "＝" in line]
+    assert hits == [5], f"未リリースの節の表を拾えていないか、古い版まで拾っている: {hits}"
 
 
 def test_the_equals_form_gate_covers_the_bundled_figure():
