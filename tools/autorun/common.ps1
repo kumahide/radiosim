@@ -154,6 +154,13 @@ function Format-WaitNotice([int]$No, [string]$Id, [string]$Name, [TimeSpan]$Elap
     return $s
 }
 
+# 引き継ぎ書を書かずに手が空いたままの通知の本文（B-452）。最後の手があれば載る
+function Format-IdleNotice([int]$No, [string]$Id, [string]$Name, [TimeSpan]$Elapsed, $Move) {
+    $s = "$No 本目が引き継ぎ書を書かずに手を止めています（$([int][Math]::Floor($Elapsed.TotalMinutes)) 分）。claude attach $Id ／ Remote Control の「$Name」で見てください"
+    if ($Move) { $s += "`n最後の手：$($Move.what)" }
+    return $s
+}
+
 # --- 人へ知らせる（I-228・I-231）-------------------------------------------------------
 # リレーが `done` 以外で終わったとき・人の答えを待っているときに、Windows の通知を出す
 # （セッションが死んだときに届くのはこれだけ）。

@@ -104,7 +104,8 @@ def test_the_relay_stops_on_no_progress_not_on_a_small_cap(relay_plan):
     assert "if ((Get-ProgressMark $repoRoot) -eq $markBefore) { $stall++ } else { $stall = 0 }" in src
     assert "Get-Prompt $n $prev $stall" in src, "進まなかった本数を入力文の一言へ渡す"
     start = re.search(r"\$fwd = @\((?P<args>[^)]*)\)", src)
-    for need in ("'-StallSessions', $StallSessions", "'-WaitNoticeMinutes', $WaitNoticeMinutes"):
+    for need in ("'-StallSessions', $StallSessions", "'-WaitNoticeMinutes', $WaitNoticeMinutes",
+                 "'-IdleNoticeMinutes', $IdleNoticeMinutes"):
         assert start and need in start["args"], f"-Start で別の窓へ渡らない: {need}"
 
 
@@ -428,6 +429,19 @@ def test_waiting_for_a_person_sends_a_notice():
     assert "$WaitNoticeMinutes -gt 0" in branch["body"]
 
 
+def test_idle_without_a_handoff_sends_a_notice():
+    """引き継ぎ書なしで手が空いたまま続いたら通知し、続く間は出し直す（B-452）。
+
+    2026-12-06 に 1 本目がログイン切れで止まり、`idle` のまま 7.5 時間だれにも知らせなかった。
+    """
+    src = RELAY.read_text(encoding="utf-8")
+    branch = re.search(r"if \(\$IdleNoticeMinutes -gt 0 -and \$st -like 'idle\*' -and -not \(Test-Path \$handoffPath\)\) \{"
+                       r"(?P<body>.*?)\} else \{ \$idleSince = \$null", src, re.S)
+    assert branch, "引き継ぎ書なしの idle の通知の枝が無い"
+    assert "Send-DesktopNotice" in branch["body"] and "Format-IdleNotice" in branch["body"]
+    assert "$IdleNoticeMinutes" in branch["body"]
+
+
 @needs_pwsh
 def test_notice_parts(tmp_path):
     """通知の部品＝最後の 1 本の一言・終わりの題・待ちの本文・記録へ書く試しの口（I-227・I-228・I-231）。"""
@@ -440,6 +454,7 @@ def test_notice_parts(tmp_path):
                   "Write-Output (Get-EndTitle 'stall'); "
                   "$m = [pscustomobject]@{ what = '質問＝どれを直しますか'; at = $null }; "
                   "Write-Output ((Format-WaitNotice 2 'ab12' 'relay-2' ([TimeSpan]::FromMinutes(16)) $m) -replace \"`n\", ' / '); "
+                  "Write-Output ((Format-IdleNotice 1 'cd34' 'relay-1' ([TimeSpan]::FromMinutes(31)) $null) -replace \"`n\", ' / '); "
                   f"$env:RADIOSIM_RELAY_NOTICE_LOG = '{log}'; "
                   "Write-Output (Send-DesktopNotice '題' \"1 行目`n2 行目\")")
     assert out.splitlines() == [
@@ -449,6 +464,7 @@ def test_notice_parts(tmp_path):
         "True",
         "進まないので止まった",
         "2 本目が人の答えを待っています（16 分）。claude attach ab12 ／ Remote Control の「relay-2」 / 質問＝どれを直しますか",
+        "1 本目が引き継ぎ書を書かずに手を止めています（31 分）。claude attach cd34 ／ Remote Control の「relay-1」で見てください",
         "通知＝記録へ書いた（試し）",
     ], out
     assert log.read_text(encoding="utf-8-sig").strip() == "題\t1 行目 / 2 行目"

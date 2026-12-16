@@ -16,6 +16,7 @@
        `claude stop` で止める（会話は残る）。`continue` なら 2 へ・`done` なら窓を閉じて終わる。
        同じ状態が続く間も -BeatSeconds ごとに経過時間と最後の手を relay.log に書く（I-188）。
        人の答えを待つ（`waiting`）間は Windows の通知を出し、-WaitNoticeMinutes ごとに出し直す（I-231）。
+       引き継ぎ書を書かずに手が空いた（`idle`）まま -IdleNoticeMinutes 続いたときも通知する（B-452）。
     4. 止め方（I-229）＝続けて -StallSessions 本、コミットも台帳・版計画の変化も無ければ止める。
        -MaxSessions は暴走を防ぐ絶対の上限。最後になりうる 1 本には入力文で知らせる（I-227）。
     5. どの終わり方でも終わりの合図 `relay.end` を書く。`done`＋push 済み以外は Windows の
@@ -66,6 +67,7 @@ param(
     [int]$MaxSessions = 20,     # 暴走を防ぐ絶対の上限（I-229＝止める基準は -StallSessions）
     [int]$StallSessions = 2,    # 続けてこの本数、コミットも台帳・版計画の変化も無ければ止める（I-229）
     [int]$WaitNoticeMinutes = 15, # 人の答え待ちが続く間、この間隔で通知を出し直す（0＝出し直さない・I-231）
+    [int]$IdleNoticeMinutes = 15, # 引き継ぎ書なしで手が空いたままこの分数続いたら通知し、同じ間隔で出し直す（0＝知らせない・B-452）
     [int]$Trips,
     [string]$Model,
     [string]$PermissionMode = 'auto',
@@ -244,6 +246,7 @@ if ($DryRun) {
         max_sessions = $MaxSessions
         stall_sessions = $StallSessions
         wait_notice_minutes = $WaitNoticeMinutes
+        idle_notice_minutes = $IdleNoticeMinutes
         beat_seconds = $BeatSeconds
         watch_command = Get-WatchCommand
     } | ConvertTo-Json -Depth 5
@@ -308,7 +311,7 @@ if ($Start) {
     # -NoExit を付けない＝`done` で窓が閉じる。閉じない終わり方は -Foreground の側で待つ
     $fwd = @('-NoProfile', '-File', $PSCommandPath, '-Foreground',
              '-MaxSessions', $MaxSessions, '-StallSessions', $StallSessions, '-WaitNoticeMinutes', $WaitNoticeMinutes,
-             '-PermissionMode', $PermissionMode, '-PollSeconds', $PollSeconds, '-BeatSeconds', $BeatSeconds)
+             '-IdleNoticeMinutes', $IdleNoticeMinutes, '-PermissionMode', $PermissionMode, '-PollSeconds', $PollSeconds, '-BeatSeconds', $BeatSeconds)
     if ($Trips) { $fwd += '-Trips', $Trips }
     if ($Model) { $fwd += '-Model', $Model }
     if ($Handoff) { $fwd += '-Handoff', $handoffPath }
@@ -474,6 +477,7 @@ try {
 
         $idle = 0; $lastSt = ''; $stSince = Get-Date; $lastBeat = $stSince; $trPath = $null
         $waitSince = $null; $lastWaitNotice = $null
+        $idleSince = $null; $lastIdleNotice = $null
         while ($true) {
             Start-Sleep -Seconds $PollSeconds
             $agent = Get-Agent $id
@@ -500,6 +504,19 @@ try {
                     $lastWaitNotice = $now
                 }
             } else { $waitSince = $null; $lastWaitNotice = $null }
+            # 引き継ぎ書を書かずに手が空いたまま（B-452＝2026-12-06 に 1 本目がログイン切れで止まり、
+            # 7.5 時間だれにも知らせず待った）。-IdleNoticeMinutes 続いたら通知し、続く間は同じ
+            # 間隔で出し直す。止めはしない＝人が attach して一言送れば続きを書ける
+            if ($IdleNoticeMinutes -gt 0 -and $st -like 'idle*' -and -not (Test-Path $handoffPath)) {
+                if (-not $idleSince) { $idleSince = $now }
+                if (($now - $idleSince).TotalMinutes -ge $IdleNoticeMinutes -and
+                    (-not $lastIdleNotice -or ($now - $lastIdleNotice).TotalMinutes -ge $IdleNoticeMinutes)) {
+                    if (-not $trPath -and $agent) { $trPath = Find-Transcript $transcriptDir "$($agent.sessionId)" }
+                    $body = Format-IdleNotice $n $id $name ($now - $idleSince) (Get-LastMove $trPath)
+                    Write-Log "  $(Send-DesktopNotice 'RadioSim のリレー：引き継ぎ書なしで止まっている' $body)"
+                    $lastIdleNotice = $now
+                }
+            } else { $idleSince = $null; $lastIdleNotice = $null }
             if (Test-Path $handoffPath) {
                 # 書いた後に手が空いたら止める。2 回続けて見る＝Stop のフックが差し戻して
                 # もう 1 往復するあいだに止めない。

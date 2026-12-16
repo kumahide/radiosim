@@ -1991,7 +1991,9 @@ class TestStaleModuleRefs:
         """宣言された venv に在るライブラリのモジュールでは鳴らない（I-072 の本題）。"""
         if not os.environ.get("RADIOSIM_PYTHON"):
             pytest.skip("RADIOSIM_PYTHON 未宣言＝この環境ではライブラリを解決しない")
-        self._memo(tmp_path, "- `map_widget.py` の after 再スケジュールに注意\n")
+        # 例は宣言（requirements.txt）にある部品から取る＝撤去した部品（旧例の
+        # tkintermapview の `map_widget.py`）は venv から外したので在らない（I-284）
+        self._memo(tmp_path, "- `pyplot.py` の描画の後始末に注意\n")
         assert self._run(memcheck, tmp_path, monkeypatch) == []
 
     def test_a_module_that_exists_nowhere_is_still_flagged(
