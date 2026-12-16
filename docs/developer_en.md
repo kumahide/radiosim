@@ -131,6 +131,7 @@ build.bat
 
 - **Kept**: the virtual environment and the **repo-root** `terrain_cache/`, `results/`, `basemap_pale/` (data from source runs — expensive to refetch, or user-owned)
 - **Removed**: **everything** under the build output. ⚠️ **That includes the `terrain_cache/` and `results/` the app created next to itself when started from the distribution folder** — they are part of the build output and a normal build recreates them anyway.
+- **Removed (repo root)**: the Edge profiles of source runs, `edge_profile/` and `edge_profile_docs/` (several hundred MB together). The next start recreates them, but as Edge's first run (sign-ins and remembered save folders are gone). The repo-root `radiosim_conf.json` and `radiosim_session.json` (the last inputs) are kept.
 
 ### Output
 

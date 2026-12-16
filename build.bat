@@ -76,9 +76,15 @@ if /i "%~1"=="clean" (
     del /q radiosim.log 2>nul
     del /q radiosim_profile.log 2>nul
     del /q .coverage 2>nul
+    rem Edge user-data folders of source runs (I-285, ~540 MB). Recreated on the
+    rem next start, which is then Edge's first run (sign-ins and remembered
+    rem save folders are gone). radiosim_conf.json / radiosim_session.json are
+    rem the user's last inputs, not artifacts - kept.
+    if exist edge_profile      rmdir /s /q edge_profile
+    if exist edge_profile_docs rmdir /s /q edge_profile_docs
     echo [OK] Clean complete.
-    echo      kept    : venv / repo-root terrain_cache, results, basemap_pale / tools
-    echo      removed : build output incl. the app's own terrain_cache and results
+    echo      kept    : venv / repo-root terrain_cache, results, basemap_pale / tools / radiosim_conf.json, radiosim_session.json
+    echo      removed : build output incl. the app's own terrain_cache and results / edge_profile, edge_profile_docs
     endlocal
     exit /b 0
 )
