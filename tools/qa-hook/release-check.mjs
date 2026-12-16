@@ -20,7 +20,7 @@
 // リポジトリ全体を見て実際に拾っている（B-161・I-038・Deygout の未開示など）。
 //
 // Wired from three decision points (see .claude/commands/release.md): the
-// pre-push hook (version-tag push), /release step 4, and build.bat's tail
+// pre-push hook (version-tag push from this clone: v* / link-*), /release step 4, and build.bat's tail
 // (the only one the gh-release-create flow reliably passes through).
 //
 // The deterministic gate (tests/test_docs_consistency.py) stays the authority
