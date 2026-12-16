@@ -5901,3 +5901,70 @@ class TestGitHooksWired:
         assert hook.is_file(), f".git/hooks/{name} が無い"
         text = hook.read_text(encoding="utf-8")
         assert callee.rsplit("/", 1)[-1] in text and "exit 1" in text
+
+
+class TestHookFailuresAreSurfaced:
+    """B-454: 作業フォルダが消えるとフックが全部 `ENOENT` で起動できず、非阻止として素通りする。
+
+    同じ会話では知らせる口（フック）自体が動かない＝次の会話の立ち上げで会話記録から拾う。
+    """
+
+    @staticmethod
+    def _line(sid, ts, event, stderr, typ="hook_non_blocking_error"):
+        return json.dumps({"type": "attachment", "sessionId": sid, "timestamp": ts,
+                           "attachment": {"type": typ, "hookEvent": event, "stderr": stderr}})
+
+    _ENOENT = ("Failed with non-blocking status code: Error occurred while executing hook "
+               "command: its program could not be started (ENOENT)")
+
+    def test_gate_failures_say_commits_skipped_the_gate(self, hook):
+        recs = [{"session": "ee53b8a5-x", "ts": "2026-12-09T10:49:07Z", "event": "PreToolUse",
+                 "stderr": self._ENOENT},
+                {"session": "ee53b8a5-x", "ts": "2026-12-09T20:15:02Z", "event": "Stop",
+                 "stderr": self._ENOENT}]
+        (line,) = hook.hook_failure_lines(recs)
+        assert line.startswith("🔴") and "`ee53b8a5`" in line and "2 回" in line
+        assert "起動できず 2" in line and "作業フォルダが消えた" in line
+        assert "検査を通っていない" in line
+
+    def test_notice_only_failures_do_not_claim_gate_skipped(self, hook):
+        recs = [{"session": "69abe8f2", "ts": "2026-12-08T20:11:27Z", "event": "PostToolUse",
+                 "stderr": "Failed with non-blocking status code: Python was not found; run"}]
+        (line,) = hook.hook_failure_lines(recs)
+        assert "Python が無い 1" in line and "検査を通っていない" not in line
+
+    def test_quiet_when_nothing_failed(self, hook):
+        assert hook.hook_failure_lines([]) == []
+
+    def test_scan_reads_only_new_records(self, hook, tmp_path):
+        old = tmp_path / "old.jsonl"
+        old.write_text(self._line("old", "2026-12-01T00:00:00Z", "Stop", self._ENOENT) + "\n",
+                       encoding="utf-8")
+        os.utime(old, (1_000, 1_000))                    # 前回の点検より前＝読まない
+        new = tmp_path / "sub" / "new.jsonl"
+        new.parent.mkdir()
+        new.write_text("\n".join([
+            self._line("s1", "2026-12-09T10:49:07Z", "PreToolUse", self._ENOENT),
+            self._line("s1", "2000-01-01T00:00:00Z", "Stop", self._ENOENT),   # 前回より古い記録
+            self._line("s1", "2026-12-09T10:50:00Z", "Stop", "x", typ="hook_success"),
+            "壊れた行 hook_non_blocking_error",
+        ]) + "\n", encoding="utf-8")
+        since = 946_684_800 + 3600                        # 2000-01-01T01:00Z
+        recs = hook._scan_hook_failures(tmp_path, since)
+        assert [(r["session"], r["event"]) for r in recs] == [("s1", "PreToolUse")]
+
+    def test_shown_once_then_watermark_moves(self, hook, tmp_path, monkeypatch):
+        seen = tmp_path / "seen.json"
+        rec = tmp_path / "t.jsonl"
+        rec.write_text(self._line("s2", "2099-01-01T00:00:00Z", "Stop", self._ENOENT) + "\n",
+                       encoding="utf-8")
+        monkeypatch.setattr(hook, "HOOK_FAIL_SEEN", seen)
+        monkeypatch.setattr(hook, "TRANSCRIPT_DIR", tmp_path)
+        assert len(hook._hook_failures()) == 1 and seen.exists()
+        os.utime(rec, (1_000, 1_000))                     # 書き足しの無い記録＝もう出さない
+        assert hook._hook_failures() == []
+
+    def test_wired_into_session_start(self, hook):
+        src = pathlib.Path(_HOOK_PATH).read_text(encoding="utf-8")
+        main_src = src[src.index("def main() -> None:"):]
+        assert "_hook_failures()" in main_src
