@@ -247,7 +247,7 @@ radiosim/
 │   ├── engine.py         # The entry points into the calculation core (cancellable terrain fetch, calculation, one-item-at-a-time run of a workspace)
 │   ├── runtime_env.py    # Runtime facts (frozen or not, bundle root, resolved write targets)
 │   ├── env_facts.py      # Environment-facts collection layer (version, config, recent log, cache stats, env info; coordinates redacted)
-│   ├── diagnostics.py    # Builds the diagnostic-package zip (usernames masked in paths; artifacts opt-in)
+│   ├── diagnostics.py    # Builds the diagnostic-package zip (usernames masked in the storage-path list; artifacts opt-in)
 │   ├── i18n.py           # Multilingual string table + validation/loading of lang/*.json
 │   ├── failure.py        # The shape of failure messages (what happened / what to do next / details)
 │   ├── update_check.py   # Check for Updates (asks GitHub Releases; picking what to announce is a pure function)
@@ -1303,7 +1303,7 @@ therefore live in `qa_fixtures/` and are deployed after the build**.
 | `test_env_consistency.py` | Runtime environment vs requirements.txt pins (all lines pinned, installed versions match) |
 | `test_experiments_probes.py` | Static gate keeping the probes under `experiments/` in step with the product. Calls into `core`/`report` collected via AST must `bind` against the current signature, and a probe printing characters the default console cannot encode must rebuild `sys.stdout`. The probes are never executed here (their argument, data, network and hardware prerequisites differ too much for CI) — they are only read. The number of calls actually checked is asserted too, so the gate cannot pass silently |
 | `test_env_facts.py`      | Gate for the environment-facts collection layer (`core/env_facts.py`). TX/RX coordinates embedded in the log or config are redacted (`start`/`end`, the log's `start=(…) end=(…)`, the DEM warning's `lat=… lon=…`); a proxy URL keeps its host but has its credentials masked; `collect()` returns the 5 keys shared by the stamp and the diagnostics ZIP |
-| `test_diagnostics.py`    | Gate for the diagnostic package (`core/diagnostics.py`). Usernames in paths are masked; no artifact is included in the zip by default (only the ones explicitly picked land under `results/`); the zip is written atomically (no partial zip or leftover temp file on failure) |
+| `test_diagnostics.py`    | Gate for the diagnostic package (`core/diagnostics.py`). Usernames in the storage-path list are masked; no artifact is included in the zip by default (only the ones explicitly picked land under `results/`); the zip is written atomically (no partial zip or leftover temp file on failure) |
 | `test_repo_hygiene.py`   | Guard against files that must never be tracked (OneDrive sync-conflict copies, non-publishable classes, runtime logs, oversized files). Shares one decision path with `.git/hooks/pre-commit`, so commit time and CI enforce the same rule |
 | `test_claude_hooks.py`   | Local dev hook (`.claude/`) issue-ledger parsing: state annotations, ID 000, archive placement, and done-item evidence (commit refs). **Skipped in CI** because the target is git-ignored (local pytest only) |
 | `test_codex_review_tool.py` | Independent-review driver (`tools/codex_review/run.ps1`). Pins the **core of reviewer independence** (prompt read from a file, only the diff path and base substituted, `read-only` fixed, the raw answer written to a file before we read it) and the **claims the script must not make**: `-C` plus `read-only` do not narrow what Codex can read (measured with a canary), so an assertion to the contrary is banned — paired with a check that the honest disclosure has not been deleted |
@@ -1368,7 +1368,7 @@ Green gates are a necessary condition, not a sufficient one. **Whoever wrote the
 
 Please report bugs and feature requests via [GitHub Issues](https://github.com/kumahide/radiosim/issues).
 
-**Attach the zip created by Help → "Save Diagnostic Package..." (`core/diagnostics.py`).** It bundles the version, settings, recent log, cache statistics, environment info, and storage paths; coordinates, credentials, and usernames in paths are masked automatically (see [Help](#help)). Result files are unchecked by default, so you choose whether to include project data.
+**Attach the zip created by Help → "Save Diagnostic Package..." (`core/diagnostics.py`).** It bundles the version, settings, recent log, cache statistics, environment info, and storage paths; coordinates and credentials are masked automatically. Usernames are masked only in the storage-path list; paths inside the recent log and other items keep the username (see [Help](#help)). Result files are unchecked by default, so you choose whether to include project data.
 
 ---
 

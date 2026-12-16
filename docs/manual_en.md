@@ -262,7 +262,7 @@ Operations that reach out to files or to the OS.
 | Item         | Description                          |
 | ------------ | -------------------------------------- |
 | Open Documentation | Opens this document in a separate window that looks like the app |
-| Save Diagnostic Package... | Bundles version, settings, recent log, cache statistics, environment info, and storage paths into a zip. Clicking it first lists **what will go in**, in a small panel. Coordinates, credentials, and usernames are masked; result files are unchecked by default (they may hold project data, so you choose what to include). **Save** then asks where to save it. Attach this to a bug report |
+| Save Diagnostic Package... | Bundles version, settings, recent log, cache statistics, environment info, and storage paths into a zip. Clicking it first lists **what will go in**, in a small panel. Coordinates and credentials are masked (usernames are masked only in the storage-path list; paths inside the recent log and other items keep the username). Result files are unchecked by default (they may hold project data, so you choose what to include). **Save** then asks where to save it. Attach this to a bug report |
 | Check for Updates... | Asks GitHub's public release page only when you click it, and shows the answer in a small panel. If a newer version exists, you get its number and the URL of its release page (downloading and installing are left to your browser and you). Which versions you hear of follows Include Pre-releases. Follows the Proxy URL |
 | About        | Shows the installed version in a small panel |
 
@@ -1037,7 +1037,7 @@ The portable build keeps settings, cache and logs inside the extracted folder, s
 
 Please report bugs and feature requests via [GitHub Issues](https://github.com/kumahide/radiosim/issues).
 
-**Attach the zip created by "Save Diagnostic Package..." under ☰ ▸ Help.** It bundles the version, settings, recent log, cache statistics, environment info, and storage paths; coordinates, credentials, and usernames in paths are masked automatically (see [Help](#help)). Result files are unchecked by default, so you choose whether to include project data.
+**Attach the zip created by "Save Diagnostic Package..." under ☰ ▸ Help.** It bundles the version, settings, recent log, cache statistics, environment info, and storage paths; coordinates and credentials are masked automatically. Usernames are masked only in the storage-path list; paths inside the recent log and other items keep the username (see [Help](#help)). Result files are unchecked by default, so you choose whether to include project data.
 
 ---
 

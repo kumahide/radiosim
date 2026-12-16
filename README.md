@@ -79,7 +79,7 @@
 
 ### Windows 版（Python 不要）
 
-**インストーラ版（推奨）**: [Releases](https://github.com/kumahide/radiosim/releases) から `RadioSimLink-Setup-<版>.exe` をダウンロードして実行（管理者権限不要）。設定・キャッシュ・ログは OS 標準の場所（`%APPDATA%\RadioSim\Link\`／`%LOCALAPPDATA%\RadioSim\Link\`）へ保存されます。インストーラ版は 1 台に 1 つで、別の版を入れると置き換わります（古い版へ戻すときは確認します。詳細は [docs/manual_ja.md](docs/manual_ja.md#別の版を上から入れるとき)）。
+**インストーラ版（推奨）**: [Releases](https://github.com/kumahide/radiosim/releases) から `RadioSimLink-Setup-<版>.exe` をダウンロードして実行（管理者権限不要）。設定・キャッシュ・ログは OS 標準の場所（`%APPDATA%\RadioSim\Link\`／`%LOCALAPPDATA%\RadioSim\Link\`）へ保存されます（地形と背景地図のキャッシュだけは `%LOCALAPPDATA%\RadioSim\terrain_cache\` で、RadioSim Pro 3.9 と共有します）。インストーラ版は 1 台に 1 つで、別の版を入れると置き換わります（古い版へ戻すときは確認します。詳細は [docs/manual_ja.md](docs/manual_ja.md#別の版を上から入れるとき)）。
 
 **ポータブル版**: 同じく Releases から `RadioSimLink-<版>.zip` をダウンロードし、ZIP を展開して `RadioSimLink.cmd` をダブルクリック。設定・キャッシュ・ログは展開したフォルダの中に作られ、USB メモリ等で持ち運べます。**複数の版を並べて使うときはこちら**（版ごとに別のフォルダへ展開すれば、データごと分かれます）。
 

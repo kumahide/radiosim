@@ -247,7 +247,7 @@ radiosim/
 │   ├── engine.py         # 計算コアへの呼び口（取り消せる地形の取得・計算・作業面の 1 件ずつの実行）
 │   ├── runtime_env.py    # 実行環境の事実（frozen か・同梱物の根・書き込み先の解決）
 │   ├── env_facts.py      # 環境事実の収集層（版・設定・直近ログ・キャッシュ統計・環境情報。座標は伏せる）
-│   ├── diagnostics.py    # 診断パッケージの ZIP 生成（パス中のユーザー名を伏字化・成果物は既定除外）
+│   ├── diagnostics.py    # 診断パッケージの ZIP 生成（保存先パスの欄のユーザー名を伏字化・成果物は既定除外）
 │   ├── i18n.py           # 多言語文字列テーブル＋外部言語（lang/*.json）の検証と読み込み
 │   ├── failure.py        # 失敗メッセージの型（何が起きた／次に何をすべきか／詳細）
 │   ├── update_check.py   # 更新の確認（GitHub Releases へ問い合わせ・知らせる版の選択は純関数）
@@ -1260,7 +1260,7 @@ setx RADIOSIM_PYTHON D:\dev\radiosim\venv\Scripts\python.exe
 | `test_env_consistency.py` | 実行環境と requirements.txt ピンの整合（全行ピン形式・実インストール版の一致） |
 | `test_experiments_probes.py` | 探針（`experiments/`）が製品と一緒に動いているかの静的ゲート。AST で拾った `core`/`report` の呼び出しがいまのシグネチャに `bind` できること・既定のコンソールで出せない字を`print` する探針が `sys.stdout` を作り直していること。⚠️ **探針は実行せず、読むだけ**（引数・データ・ネットワーク・実機の前提がまちまちで CI に載らない）。照合できた呼び出しの数も数え、黙って通る経路を塞ぐ |
 | `test_env_facts.py`      | 環境事実の収集層（`core/env_facts.py`）のゲート。ログ・設定に混じる TX/RX 座標が伏せ字になること（`start`/`end`・ログの `start=(…) end=(…)`・DEM 警告の `lat=… lon=…`）・プロキシ URL の資格情報だけが伏せられホストは残ること・`collect()` が刻印/診断 ZIP が共有する 5 キーを返すこと |
-| `test_diagnostics.py`    | 診断パッケージ（`core/diagnostics.py`）のゲート。パス中のユーザー名が伏せ字になること・既定では成果物が 1 件も ZIP に入らないこと（選んだものだけ `results/` 配下に入る）・ZIP 生成が原子的であること（失敗時に壊れた ZIP や一時ファイルを残さない） |
+| `test_diagnostics.py`    | 診断パッケージ（`core/diagnostics.py`）のゲート。保存先パスの欄のユーザー名が伏せ字になること・既定では成果物が 1 件も ZIP に入らないこと（選んだものだけ `results/` 配下に入る）・ZIP 生成が原子的であること（失敗時に壊れた ZIP や一時ファイルを残さない） |
 | `test_repo_hygiene.py`   | 追跡してはいけないファイルのゲート（OneDrive の同期競合コピー・公開できないクラス・実行時ログ・巨大ファイルが追跡下に無いこと）。`.git/hooks/pre-commit` と**同じ判定を共有**し、コミット前とCIの二重で守る |
 | `test_claude_hooks.py`   | ローカル開発フック（`.claude/`）の課題台帳パース。状態の註釈・ID 000・アーカイブセクションの置き場・済の裏取り（コミット参照）を検証。**対象が git-ignore のため CI では skip**（ローカル pytest のみ） |
 | `test_codex_review_tool.py` | 独立レビュー駆動スクリプト（`tools/codex_review/run.ps1`）。**独立性のコア**（入力文はファイルから読む・差し込みは差分パスと比較元だけ・`read-only` 固定・返答は原文でファイルへ）と、**書いてはいけない主張**（`-C` と `read-only` は読み取り範囲を狭めないことを canary で実測した事実に反する断定を禁止し、その開示が消えていないことも対で検査）。**対象が git-ignore ではないが実行は Windows 前提** |
@@ -1324,7 +1324,7 @@ setx RADIOSIM_PYTHON D:\dev\radiosim\venv\Scripts\python.exe
 
 不具合や改善要望は [GitHub Issues](https://github.com/kumahide/radiosim/issues) からご報告ください。
 
-**報告の際は、☰ ▸ ヘルプの「診断パッケージを保存...」（`core/diagnostics.py`）で作成した ZIP を添付してください。** 版・設定・直近ログ・キャッシュ統計・環境情報・保存先パスがまとまっており、座標や資格情報、パス中のユーザー名は自動で伏字化されます（→ [ヘルプ](#ヘルプ)）。結果ファイルは既定でチェックが入らないため、案件情報を含めるかどうかはご自身で選べます。
+**報告の際は、☰ ▸ ヘルプの「診断パッケージを保存...」（`core/diagnostics.py`）で作成した ZIP を添付してください。** 版・設定・直近ログ・キャッシュ統計・環境情報・保存先パスがまとまっており、座標や資格情報は自動で伏字化されます。ユーザー名を伏せるのは保存先パスの欄だけで、直近ログなどの中のパスにはユーザー名が残ります（→ [ヘルプ](#ヘルプ)）。結果ファイルは既定でチェックが入らないため、案件情報を含めるかどうかはご自身で選べます。
 
 ---
 
