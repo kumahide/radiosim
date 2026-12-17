@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1408 1264" width="1408" height="1264"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1408 1284" width="1408" height="1284"
      role="img" aria-labelledby="ttl desc" font-family="Arial,Helvetica,'Segoe UI',sans-serif">
   <!-- Generated (B-209): do not edit by hand. Edit the table and regenerate (developer guide, “Layer Structure”). -->
   <title id="ttl">RadioSim Link layer structure</title>
@@ -21,7 +21,7 @@
     </style>
   </defs>
 
-  <rect width="1408" height="1264" fill="#ffffff"/>
+  <rect width="1408" height="1284" fill="#ffffff"/>
 
   <text x="20" y="34" font-size="21" font-weight="700" fill="#1f2430">RadioSim Link — Layer Structure</text>
   <text x="20" y="57" class="note">Layers are directories. The dependency runs one way: webui → report → core. Anything used by two layers moves down, never into a shared/ box.</text>
@@ -88,7 +88,7 @@
   <line class="arrow" x1="704" y1="646" x2="704" y2="670"/>
 
   <!-- core -->
-  <rect class="band" x="20" y="674" width="1368" height="528" rx="10" fill="#fff6e9" stroke="#f0dcbe"/>
+  <rect class="band" x="20" y="674" width="1368" height="548" rx="10" fill="#fff6e9" stroke="#f0dcbe"/>
   <text x="34" y="698" class="lname" fill="#7a4f16">core/ — the foundation (calculation, data, configuration)</text>
   <text x="1374" y="698" class="lrule" text-anchor="end">Imports neither tkinter nor matplotlib.</text>
   <g>
@@ -97,7 +97,7 @@
     <text x="46" y="760" class="mod">simulation.py</text> <text x="214" y="760" class="role">DEM fetch, terrain, calc</text>
     <text x="46" y="780" class="mod">scenario.py</text> <text x="214" y="780" class="role">condition explorer runner</text>
     <text x="46" y="800" class="mod">engine.py</text> <text x="214" y="800" class="role">core entry points (cancellable)</text>
-    <rect class="card" x="529" y="722" width="418" height="316" rx="6" stroke="#f0dcbe"/>
+    <rect class="card" x="529" y="722" width="418" height="336" rx="6" stroke="#f0dcbe"/>
     <text x="541" y="739" class="ctitle" fill="#7a4f16">Pure (no side effects)</text>
     <text x="541" y="760" class="mod">models.py</text> <text x="709" y="760" class="role">propagation calculation</text>
     <text x="541" y="780" class="mod">coords.py</text> <text x="709" y="780" class="role">coordinates (DD ⇔ DMS)</text>
@@ -106,13 +106,14 @@
     <text x="541" y="840" class="mod">batch_csv_schema.py</text> <text x="709" y="840" class="role">batch input CSV column spec</text>
     <text x="541" y="860" class="mod">terrain_grid.py</text> <text x="709" y="860" class="role">resolution → sample count</text>
     <text x="541" y="880" class="mod">diffraction.py</text> <text x="709" y="880" class="role">diffraction loss (Bullington)</text>
-    <text x="541" y="900" class="mod">ground_reflection.py</text> <text x="709" y="900" class="role">ground reflection envelope (two-ray)</text>
-    <text x="541" y="920" class="mod">sensitivity.py</text> <text x="709" y="920" class="role">perturbation re-run, margin range</text>
-    <text x="541" y="940" class="mod">verdict.py</text> <text x="709" y="940" class="role">verdict (every combination of assumptions)</text>
-    <text x="541" y="960" class="mod">residuals.py</text> <text x="709" y="960" class="role">measured residual, layered stats</text>
-    <text x="541" y="980" class="mod">disclosure.py</text> <text x="709" y="980" class="role">report disclosure wording</text>
-    <text x="541" y="1000" class="mod">calc_profile.py</text> <text x="709" y="1000" class="role">calculation profile, provenance hashes</text>
-    <text x="541" y="1020" class="mod">assumptions.py</text> <text x="709" y="1020" class="role">formula precondition declarations</text>
+    <text x="541" y="900" class="mod">atmosphere.py</text> <text x="709" y="900" class="role">rain and gas attenuation</text>
+    <text x="541" y="920" class="mod">ground_reflection.py</text> <text x="709" y="920" class="role">ground reflection envelope (two-ray)</text>
+    <text x="541" y="940" class="mod">sensitivity.py</text> <text x="709" y="940" class="role">perturbation re-run, margin range</text>
+    <text x="541" y="960" class="mod">verdict.py</text> <text x="709" y="960" class="role">verdict (every combination of assumptions)</text>
+    <text x="541" y="980" class="mod">residuals.py</text> <text x="709" y="980" class="role">measured residual, layered stats</text>
+    <text x="541" y="1000" class="mod">disclosure.py</text> <text x="709" y="1000" class="role">report disclosure wording</text>
+    <text x="541" y="1020" class="mod">calc_profile.py</text> <text x="709" y="1020" class="role">calculation profile, provenance hashes</text>
+    <text x="541" y="1040" class="mod">assumptions.py</text> <text x="709" y="1040" class="role">formula precondition declarations</text>
     <rect class="card" x="961" y="722" width="413" height="196" rx="6" stroke="#f0dcbe"/>
     <text x="973" y="739" class="ctitle" fill="#7a4f16">Config, environment, strings</text>
     <text x="973" y="760" class="mod">config.py</text> <text x="1141" y="760" class="role">config I/O, validation, log</text>
@@ -125,17 +126,17 @@
     <text x="973" y="900" class="mod">update_check.py</text> <text x="1141" y="900" class="role">check for updates (manual; startup opt-in)</text>
   </g>
   <g>
-    <rect class="card" x="34" y="1052" width="481" height="136" rx="6" stroke="#f0dcbe"/>
-    <text x="46" y="1069" class="ctitle" fill="#7a4f16">DEM layer</text>
-    <text x="46" y="1090" class="mod">dem.py</text> <text x="214" y="1090" class="role">DEM / tile single fetch, cache I/O</text>
-    <text x="46" y="1110" class="mod">dem_sources.py</text> <text x="214" y="1110" class="role">source declarations (URL, decoding)</text>
-    <text x="46" y="1130" class="mod">tile_sources.py</text> <text x="214" y="1130" class="role">background map source declarations (URL, max zoom)</text>
-    <text x="46" y="1150" class="mod">dem_cache.py</text> <text x="214" y="1150" class="role">cache inventory, coverage, deletion</text>
-    <text x="46" y="1170" class="mod">dem_prefetch.py</text> <text x="214" y="1170" class="role">area prefetch</text>
-    <text x="541" y="1078" class="note">HTTP, proxies and the disk cache exist inside dem.py only</text>
-    <text x="541" y="1098" class="note">— every other layer only ever sees elevations that were already fetched.</text>
+    <rect class="card" x="34" y="1072" width="481" height="136" rx="6" stroke="#f0dcbe"/>
+    <text x="46" y="1089" class="ctitle" fill="#7a4f16">DEM layer</text>
+    <text x="46" y="1110" class="mod">dem.py</text> <text x="214" y="1110" class="role">DEM / tile single fetch, cache I/O</text>
+    <text x="46" y="1130" class="mod">dem_sources.py</text> <text x="214" y="1130" class="role">source declarations (URL, decoding)</text>
+    <text x="46" y="1150" class="mod">tile_sources.py</text> <text x="214" y="1150" class="role">background map source declarations (URL, max zoom)</text>
+    <text x="46" y="1170" class="mod">dem_cache.py</text> <text x="214" y="1170" class="role">cache inventory, coverage, deletion</text>
+    <text x="46" y="1190" class="mod">dem_prefetch.py</text> <text x="214" y="1190" class="role">area prefetch</text>
+    <text x="541" y="1098" class="note">HTTP, proxies and the disk cache exist inside dem.py only</text>
+    <text x="541" y="1118" class="note">— every other layer only ever sees elevations that were already fetched.</text>
   </g>
 
-  <text x="20" y="1230" class="note">The entry point is webui/__main__.py (python -m webui). Upward dependencies and import-time cycles are stopped by tests/test_layers.py.</text>
-  <text x="20" y="1250" class="note">This figure is generated from a single table (no hand-written coordinates); see “Layer Structure” in the developer guide for how to regenerate and check it.</text>
+  <text x="20" y="1250" class="note">The entry point is webui/__main__.py (python -m webui). Upward dependencies and import-time cycles are stopped by tests/test_layers.py.</text>
+  <text x="20" y="1270" class="note">This figure is generated from a single table (no hand-written coordinates); see “Layer Structure” in the developer guide for how to regenerate and check it.</text>
 </svg>

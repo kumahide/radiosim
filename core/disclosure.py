@@ -70,6 +70,7 @@ def _scope_args(key: str) -> dict:
         "gas_extrapolated":  {"lo": _ghz(gas_lo), "hi": _ghz(gas_hi)},
         "veg_extrapolated":  {"lo": _ghz(veg_lo), "hi": _ghz(veg_hi)},
         "veg_discontinuous": {"hi": _ghz(veg_hi)},
+        "veg_end_clear":     {"m": _m(models.VEG_END_CLEAR_M)},
         **{
             f"resolution_{level}": _resolution_args(level, coarse)
             for level in spacing

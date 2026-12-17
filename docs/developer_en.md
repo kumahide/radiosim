@@ -224,6 +224,7 @@ radiosim/
 ├── core/                 # Foundation: calculation, data, config. Pulls neither tkinter nor matplotlib
 │   ├── models.py         # Pure calculation logic (no side effects)
 │   ├── diffraction.py    # Diffraction loss (Bullington edge; spherical-earth term NOT implemented)
+│   ├── atmosphere.py     # Rain attenuation (ITU-R P.838-3) and gas attenuation (P.676-13 Annex 2)
 │   ├── ground_reflection.py # Ground-reflection (two-ray) amplitude envelope, never mixed into received power (pure)
 │   ├── sensitivity.py    # Perturbation re-run, produces margin[dB] ranges (model unchanged; pure)
 │   ├── residuals.py      # Residual vs. measurement: layered median/spread by env class × band × distance band (pure)

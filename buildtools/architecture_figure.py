@@ -210,6 +210,7 @@ BANDS: list[Band] = [
                     ("batch_csv_schema.py", "バッチ入力 CSV の列仕様", "batch input CSV column spec"),
                     ("terrain_grid.py", "解像度の段階 → 点数", "resolution → sample count"),
                     ("diffraction.py", "回折損（Bullington・J(ν)）", "diffraction loss (Bullington)"),
+                    ("atmosphere.py", "降雨減衰・大気減衰", "rain and gas attenuation"),
                     ("ground_reflection.py", "地面反射の振幅包絡線（2波干渉）",
                      "ground reflection envelope (two-ray)"),
                     ("sensitivity.py", "摂動再計算で余裕度の幅を出す", "perturbation re-run, margin range"),

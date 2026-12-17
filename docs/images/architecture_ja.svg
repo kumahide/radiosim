@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1319 1264" width="1319" height="1264"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1319 1284" width="1319" height="1284"
      role="img" aria-labelledby="ttl desc" font-family="'BIZ UDPGothic','Meiryo','Yu Gothic','Hiragino Sans',sans-serif">
   <!-- 生成物（B-209）: 手で直さない。表を直して作り直す（開発者ガイド「レイヤー構成」）。 -->
   <title id="ttl">RadioSim Link レイヤー構成</title>
@@ -21,7 +21,7 @@
     </style>
   </defs>
 
-  <rect width="1319" height="1264" fill="#ffffff"/>
+  <rect width="1319" height="1284" fill="#ffffff"/>
 
   <text x="20" y="34" font-size="21" font-weight="700" fill="#1f2430">RadioSim Link — レイヤー構成</text>
   <text x="20" y="57" class="note">層はディレクトリで表す。依存は webui → report → core の一方向で、2 つの層から使うものは「下」へ置く（shared/ のような箱は作らない）。</text>
@@ -88,7 +88,7 @@
   <line class="arrow" x1="659" y1="646" x2="659" y2="670"/>
 
   <!-- core -->
-  <rect class="band" x="20" y="674" width="1279" height="528" rx="10" fill="#fff6e9" stroke="#f0dcbe"/>
+  <rect class="band" x="20" y="674" width="1279" height="548" rx="10" fill="#fff6e9" stroke="#f0dcbe"/>
   <text x="34" y="698" class="lname" fill="#7a4f16">core/ — 土台（計算・データ・設定）</text>
   <text x="1285" y="698" class="lrule" text-anchor="end">tkinter も matplotlib も引かない。</text>
   <g>
@@ -97,7 +97,7 @@
     <text x="46" y="760" class="mod">simulation.py</text> <text x="214" y="760" class="role">DEM 取得管理・地形・計算</text>
     <text x="46" y="780" class="mod">scenario.py</text> <text x="214" y="780" class="role">条件探索の共有ランナー</text>
     <text x="46" y="800" class="mod">engine.py</text> <text x="214" y="800" class="role">計算コアへの呼び口（取り消せる）</text>
-    <rect class="card" x="473" y="722" width="399" height="316" rx="6" stroke="#f0dcbe"/>
+    <rect class="card" x="473" y="722" width="399" height="336" rx="6" stroke="#f0dcbe"/>
     <text x="485" y="739" class="ctitle" fill="#7a4f16">純粋（副作用ゼロ）</text>
     <text x="485" y="760" class="mod">models.py</text> <text x="653" y="760" class="role">伝搬計算</text>
     <text x="485" y="780" class="mod">coords.py</text> <text x="653" y="780" class="role">座標表記（DD ⇔ DMS）</text>
@@ -106,13 +106,14 @@
     <text x="485" y="840" class="mod">batch_csv_schema.py</text> <text x="653" y="840" class="role">バッチ入力 CSV の列仕様</text>
     <text x="485" y="860" class="mod">terrain_grid.py</text> <text x="653" y="860" class="role">解像度の段階 → 点数</text>
     <text x="485" y="880" class="mod">diffraction.py</text> <text x="653" y="880" class="role">回折損（Bullington・J(ν)）</text>
-    <text x="485" y="900" class="mod">ground_reflection.py</text> <text x="653" y="900" class="role">地面反射の振幅包絡線（2波干渉）</text>
-    <text x="485" y="920" class="mod">sensitivity.py</text> <text x="653" y="920" class="role">摂動再計算で余裕度の幅を出す</text>
-    <text x="485" y="940" class="mod">verdict.py</text> <text x="653" y="940" class="role">判定の口（前提を振った全組み合わせ）</text>
-    <text x="485" y="960" class="mod">residuals.py</text> <text x="653" y="960" class="role">実測との残差を層別に集計</text>
-    <text x="485" y="980" class="mod">disclosure.py</text> <text x="653" y="980" class="role">帳票の開示の字（前提・適用範囲）</text>
-    <text x="485" y="1000" class="mod">calc_profile.py</text> <text x="653" y="1000" class="role">計算プロファイルと出所のハッシュ</text>
-    <text x="485" y="1020" class="mod">assumptions.py</text> <text x="653" y="1020" class="role">式の前提の宣言の器</text>
+    <text x="485" y="900" class="mod">atmosphere.py</text> <text x="653" y="900" class="role">降雨減衰・大気減衰</text>
+    <text x="485" y="920" class="mod">ground_reflection.py</text> <text x="653" y="920" class="role">地面反射の振幅包絡線（2波干渉）</text>
+    <text x="485" y="940" class="mod">sensitivity.py</text> <text x="653" y="940" class="role">摂動再計算で余裕度の幅を出す</text>
+    <text x="485" y="960" class="mod">verdict.py</text> <text x="653" y="960" class="role">判定の口（前提を振った全組み合わせ）</text>
+    <text x="485" y="980" class="mod">residuals.py</text> <text x="653" y="980" class="role">実測との残差を層別に集計</text>
+    <text x="485" y="1000" class="mod">disclosure.py</text> <text x="653" y="1000" class="role">帳票の開示の字（前提・適用範囲）</text>
+    <text x="485" y="1020" class="mod">calc_profile.py</text> <text x="653" y="1020" class="role">計算プロファイルと出所のハッシュ</text>
+    <text x="485" y="1040" class="mod">assumptions.py</text> <text x="653" y="1040" class="role">式の前提の宣言の器</text>
     <rect class="card" x="886" y="722" width="399" height="196" rx="6" stroke="#f0dcbe"/>
     <text x="898" y="739" class="ctitle" fill="#7a4f16">設定・環境・文字列</text>
     <text x="898" y="760" class="mod">config.py</text> <text x="1066" y="760" class="role">設定 I/O・検証・ログ</text>
@@ -125,17 +126,17 @@
     <text x="898" y="900" class="mod">update_check.py</text> <text x="1066" y="900" class="role">更新の確認（手動＋起動時は既定オフ）</text>
   </g>
   <g>
-    <rect class="card" x="34" y="1052" width="425" height="136" rx="6" stroke="#f0dcbe"/>
-    <text x="46" y="1069" class="ctitle" fill="#7a4f16">DEM 層</text>
-    <text x="46" y="1090" class="mod">dem.py</text> <text x="214" y="1090" class="role">DEM・タイルの取得とキャッシュ I/O</text>
-    <text x="46" y="1110" class="mod">dem_sources.py</text> <text x="214" y="1110" class="role">DEM ソースの宣言（URL・復号）</text>
-    <text x="46" y="1130" class="mod">tile_sources.py</text> <text x="214" y="1130" class="role">背景地図ソースの宣言（URL・最大ズーム）</text>
-    <text x="46" y="1150" class="mod">dem_cache.py</text> <text x="214" y="1150" class="role">キャッシュ棚卸し・カバレッジ・削除</text>
-    <text x="46" y="1170" class="mod">dem_prefetch.py</text> <text x="214" y="1170" class="role">面での事前取得</text>
-    <text x="485" y="1078" class="note">HTTP・プロキシ・ディスクキャッシュは dem.py の中だけ。</text>
-    <text x="485" y="1098" class="note">つまり、ほかの層は「取れた標高」しか知らない。</text>
+    <rect class="card" x="34" y="1072" width="425" height="136" rx="6" stroke="#f0dcbe"/>
+    <text x="46" y="1089" class="ctitle" fill="#7a4f16">DEM 層</text>
+    <text x="46" y="1110" class="mod">dem.py</text> <text x="214" y="1110" class="role">DEM・タイルの取得とキャッシュ I/O</text>
+    <text x="46" y="1130" class="mod">dem_sources.py</text> <text x="214" y="1130" class="role">DEM ソースの宣言（URL・復号）</text>
+    <text x="46" y="1150" class="mod">tile_sources.py</text> <text x="214" y="1150" class="role">背景地図ソースの宣言（URL・最大ズーム）</text>
+    <text x="46" y="1170" class="mod">dem_cache.py</text> <text x="214" y="1170" class="role">キャッシュ棚卸し・カバレッジ・削除</text>
+    <text x="46" y="1190" class="mod">dem_prefetch.py</text> <text x="214" y="1190" class="role">面での事前取得</text>
+    <text x="485" y="1098" class="note">HTTP・プロキシ・ディスクキャッシュは dem.py の中だけ。</text>
+    <text x="485" y="1118" class="note">つまり、ほかの層は「取れた標高」しか知らない。</text>
   </g>
 
-  <text x="20" y="1230" class="note">入口は webui/__main__.py（python -m webui）。層をまたぐ逆流と import 時の循環は tests/test_layers.py が機械で止める。</text>
-  <text x="20" y="1250" class="note">この図は 1 つの表から生成している（座標を手で書かない）。作り直し方と検査は開発者ガイドの「レイヤー構成」にある。</text>
+  <text x="20" y="1250" class="note">入口は webui/__main__.py（python -m webui）。層をまたぐ逆流と import 時の循環は tests/test_layers.py が機械で止める。</text>
+  <text x="20" y="1270" class="note">この図は 1 つの表から生成している（座標を手で書かない）。作り直し方と検査は開発者ガイドの「レイヤー構成」にある。</text>
 </svg>

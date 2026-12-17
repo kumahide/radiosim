@@ -224,6 +224,7 @@ radiosim/
 ├── core/                 # 土台。計算・データ・設定。tkinter も matplotlib も引かない
 │   ├── models.py         # 純粋計算ロジック（副作用ゼロ）
 │   ├── diffraction.py    # 回折損（Bullington 等価ナイフエッジ。球面回折は未実装）
+│   ├── atmosphere.py     # 降雨減衰（ITU-R P.838-3）と大気減衰（P.676-13 Annex 2）
 │   ├── ground_reflection.py # 地面反射（2波干渉）の振幅包絡線・受信電力へは混ぜない（純関数）
 │   ├── sensitivity.py    # 摂動再計算。余裕度[dB]の幅を出す（モデル無変更・純関数）
 │   ├── residuals.py      # 実測との残差。環境区分×帯域×距離帯の中央値・ばらつき（純関数）

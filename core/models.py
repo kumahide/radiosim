@@ -25,7 +25,6 @@ numpy / math のみに依存し、matplotlib / tkinter / requests を一切 impo
                Delta-Bullington の第 2 項）も clutter も ducting も持たない。
                → `_spherical_earth_loss`（席）と刻印 `diff_bullington`。
 """
-import bisect
 import math
 from dataclasses import dataclass
 
@@ -36,6 +35,16 @@ import numpy as np
 #    `models._diffraction_loss_fk` / `models.DIFF_METHOD_MULTI` は今までどおり動く。
 from core import calc_profile, terrain_grid
 from core.assumptions import DISCLOSED, Assumption
+# 降雨と大気は `core/atmosphere.py` が持つ（Link 1.1 で割った・再輸出は回折と同じ理由）。
+from core.atmosphere import (  # noqa: F401  （再輸出）
+    GAS_RANGE_GHZ,
+    RAIN_MIN_GHZ,
+    RAIN_TABLE_MAX_GHZ,
+    _P838_TABLE,
+    _p838_coeffs,
+    calculate_gas_loss,
+    calculate_rain_loss,
+)
 from core.diffraction import (  # noqa: F401  （再輸出）
     DIFF_METHOD_ALIASES,
     DIFF_METHOD_KEYS,
@@ -102,26 +111,23 @@ ENV_DEFAULT: str = "los"
 #
 # 🔴 **範囲の数字は、式が実際に使っている数字と同じものを指す**。刻印だけ別に書くと
 # 「0 dB として扱ったのに、そうは書いていない」が静かに起きる（開示は片方だけ直ると
-# 嘘になる面）。⇒ 下の定数を `calculate_rain_loss` / `calculate_gas_loss` /
-# `_vegetation_loss` が**そのまま**参照し、`scope_notes()` も同じ定数から引く。
+# 嘘になる面）。⇒ 定数を `calculate_rain_loss` / `calculate_gas_loss`（降雨と大気の範囲は
+# `core/atmosphere.py` が持つ）/ `_vegetation_loss` が**そのまま**参照し、`scope_notes()` も同じ定数から引く。
 # `tests/test_models.py` が「0 になったのに刻印が無い」周波数を掃いて落とす。
 # ============================================================
-
-#: 降雨減衰（P.838-3）を計算する下限 [GHz]。これ未満は 0 dB として扱う。
-RAIN_MIN_GHZ: float = 1.0
-
-#: P.838-3 の係数表が持つ上限 [GHz]。これを超える周波数は**端値でクランプ**する
-#: ＝内挿ではなく外挿なので、刻印の対象。
-RAIN_TABLE_MAX_GHZ: float = 40.0
-
-#: 大気減衰（P.676-13 Annex 2）の有効範囲 [GHz]。下側の外は 0 dB として扱う。
-GAS_RANGE_GHZ: tuple[float, float] = (1.0, 350.0)
 
 #: 植生減衰の係数分岐の境目 [GHz]（`_vegetation_loss`）。**この内側が本来の定義**で、
 #: 外側（1 GHz 未満 / 6 GHz 以上）は同じ形の式を伸ばして使っている。
 #: 🔑 **v2 は下側の枝を使わない**（B-262）＝1 GHz の崖を実測が支持しなかった。ただし下限は
 #: 残す＝v1 の再現と、3.4 の帯域の分類（`core/residuals.py`）がこの数字を指している。
 VEG_COEFF_RANGE_GHZ: tuple[float, float] = (1.0, 6.0)
+
+#: 両端から何 m 以内の植生を**回折の面へ足さない**か（v3・B-435・`calc_profile.clears_vegetation_near_ends`）。
+#: 吸収（植生減衰）は一律のまま数える＝アンテナが樹冠の中にあっても、樹冠を通る損失は残る。
+#: 🔑 **経験則の定数**（アンテナの周りの開けた幅）＝刻印 `veg_end_clear` で名乗る。
+#: 測り＝植生高を 0.1 m 刻みで上げたときの最大の段差（両端 10 m の回線）は v2 の 25.6 dB → 5.8 dB
+#: （`issue_evidence/B-435_04_R_sweep.py`）。10 m では 12.3 dB 残る。
+VEG_END_CLEAR_M: float = 30.0
 
 #: 等価地球半径係数 K の標準大気値（**製品はこの 1 値だけを使う**＝利用者は選べない）。
 #: ⚠️ **ライス K ファクターとは無関係**（名前が似ているだけ・`k_factor` は別物）。
@@ -157,6 +163,7 @@ SCOPE_RESOLUTION: tuple[str, ...] = tuple(
 SCOPE_NOTE_ORDER: tuple[str, ...] = (
     "dem_surface",
     "veg_uniform",        # 植生高は入力した一律値（植生を入れた回線だけ）
+    "veg_end_clear",      # 両端の近くの植生は回折に入れず吸収だけ（v3・植生を入れた回線だけ＝B-435）
     "env_empirical",
     "ground_reflection",
     "earth_k_fixed",
@@ -186,6 +193,9 @@ ASSUMPTIONS: tuple[Assumption, ...] = tuple(
          "test_the_vegetation_coefficient_branch_is_declared", "B-262"),
         ("uniform_vegetation_height", "植生高は入力した一律値を経路全体に当てる",
          ("veg_uniform",), "test_the_uniform_height_assumption_is_declared_only_with_vegetation", ""),
+        ("vegetation_clear_near_ends",
+         "両端から 30 m 以内の植生は回折の障害物に入れず、植生減衰（吸収）だけで数える（v3・経験則の幅）",
+         ("veg_end_clear",), "test_the_end_clearing_is_declared_only_for_v3_with_vegetation", "B-435"),
         ("diffraction_and_vegetation_add", "遮蔽区間では回折損と植生減衰を直列に足す",
          ("diff_veg_serial",), "test_the_serial_sum_is_declared_only_when_there_is_vegetation", "B-132"),
         ("bare_earth_surface", "DEM は地表面＝建物・樹木を含まない",
@@ -247,6 +257,8 @@ def scope_notes(
     if float(veg_h) > 0.0:
         # 植生を入れた回線だけが「一律値を経路全体に適用した」の当事者（I-116）。
         hits.add("veg_uniform")
+        if calc_profile.clears_vegetation_near_ends(profile):
+            hits.add("veg_end_clear")
         veg_lo, veg_hi = VEG_COEFF_RANGE_GHZ
         if profile == calc_profile.V1:
             if freq_ghz < veg_lo or freq_ghz >= veg_hi:
@@ -592,7 +604,14 @@ def calculate_propagation(
 
     # veg_h は validate_config で 0〜100m に制限されているため
     # elevs + veg_h >= elevs が常に成立し np.maximum は不要。
-    obstruction_surface = elevs + veg_h
+    # 🔑 **v3 は両端の近くの植生を回折の面へ足さない**（B-435）＝植生高がアンテナ高を超えた瞬間に
+    # アンテナの真横の標本が壁になり、回折損が数十 dB 跳んでいた。吸収（下の `veg_top`）は一律のまま。
+    # 回折 2 方式と遮蔽率は**この同じ面**を読む＝口はここ 1 つ。
+    veg_on_surface = np.full(len(elevs), float(veg_h))
+    if calc_profile.clears_vegetation_near_ends(profile):
+        near_end = (d_m_axis <= VEG_END_CLEAR_M) | (total_dist_m - d_m_axis <= VEG_END_CLEAR_M)
+        veg_on_surface[near_end] = 0.0
+    obstruction_surface = elevs + veg_on_surface
 
     # ── 回折損の計算（モデル切り替え） ──────────────────────────
     # 🔴 **ここでも正規化する**＝`SimParams` を通さずに直接呼ぶ経路（探針・外部
@@ -790,182 +809,6 @@ def _env_loss(
     env = base
     env += slant_dist_km * dist_c
     return float(max(min_db, min(max_db, env)))
-
-
-# ============================================================
-# 降雨減衰  ITU-R P.838-3
-# ============================================================
-
-# 係数テーブル (freq_GHz, kH, aH, kV, aV)
-# 出典: ITU-R P.838-3 Table 1 & 2（水平・垂直偏波）
-# 対数補間用に log10(freq) を使う
-_P838_TABLE: list[tuple] = [
-    #  GHz      kH        aH       kV        aV
-    (  1.0, 0.0000387, 0.912,  0.0000352, 0.880),
-    (  2.0, 0.000154,  0.963,  0.000138,  0.923),
-    (  4.0, 0.000650,  1.121,  0.000591,  1.075),
-    (  6.0, 0.00175,   1.308,  0.00155,   1.265),
-    (  7.0, 0.00301,   1.332,  0.00265,   1.312),
-    (  8.0, 0.00454,   1.327,  0.00395,   1.310),
-    ( 10.0, 0.0101,    1.276,  0.00887,   1.264),
-    ( 12.0, 0.0188,    1.217,  0.0168,    1.200),
-    ( 15.0, 0.0367,    1.154,  0.0335,    1.128),
-    ( 20.0, 0.0751,    1.099,  0.0691,    1.065),
-    ( 25.0, 0.124,     1.061,  0.113,     1.030),
-    ( 30.0, 0.187,     1.021,  0.167,     1.000),
-    ( 35.0, 0.263,     0.979,  0.233,     0.963),
-    ( 40.0, 0.350,     0.939,  0.310,     0.929),
-]
-
-
-def _p838_coeffs(freq_mhz: float) -> tuple[float, float]:
-    """
-    P.838-3 の係数 k, α を対数補間で返す（水平偏波固定）。
-    範囲外は端値でクランプ。
-    """
-    freq_ghz = freq_mhz / 1000.0
-    freqs = [r[0] for r in _P838_TABLE]
-
-    if freq_ghz <= freqs[0]:
-        row = _P838_TABLE[0]
-        return row[1], row[2]
-    if freq_ghz >= freqs[-1]:
-        row = _P838_TABLE[-1]
-        return row[1], row[2]
-
-    # 対数補間
-    idx = bisect.bisect_left(freqs, freq_ghz)
-    f0, kH0, aH0 = freqs[idx-1], _P838_TABLE[idx-1][1], _P838_TABLE[idx-1][2]
-    f1, kH1, aH1 = freqs[idx],   _P838_TABLE[idx][1],   _P838_TABLE[idx][2]
-
-    t = math.log10(freq_ghz / f0) / math.log10(f1 / f0)
-    k = 10 ** (math.log10(kH0) + t * (math.log10(kH1) - math.log10(kH0)))
-    a = aH0 + t * (aH1 - aH0)
-    return k, a
-
-
-def calculate_rain_loss(
-    freq_mhz: float,
-    slant_dist_km: float,
-    rain_rate: float,
-) -> float:
-    """
-    降雨減衰 [dB]（ITU-R P.838-3）。
-
-    Args:
-        freq_mhz     : 周波数 [MHz]
-        slant_dist_km: スラント距離 [km]
-        rain_rate    : 降雨率 [mm/h]（0 なら 0 dB を返す）
-
-    Notes:
-        - 偏波: 水平（H）固定。
-                H は V より減衰が大きい傾向があり、
-                スクリーニング用途では安全側の推定になる。
-                V 列は _P838_TABLE に定義済みだが現在未使用。
-        - 等価路程長補正: 地上短距離用途では d_eff = d_slant で近似
-        - 1 GHz 未満: 降雨減衰は実用上無視できるため 0 dB
-          （下限は `RAIN_MIN_GHZ`＝**刻印 `scope_notes` と同じ定数**）
-    """
-    if rain_rate <= 0.0 or freq_mhz < RAIN_MIN_GHZ * 1000.0:
-        return 0.0
-    k, alpha = _p838_coeffs(freq_mhz)
-    gamma_r  = k * (rain_rate ** alpha)   # 比減衰量 [dB/km]
-    return float(gamma_r * slant_dist_km)
-
-
-# ============================================================
-# 大気減衰  ITU-R P.676-13 Annex 2（簡易式）
-# ============================================================
-
-def calculate_gas_loss(
-    freq_mhz: float,
-    slant_dist_km: float,
-    temperature_c: float = 20.0,
-    water_vapor_density: float = 7.5,
-) -> float:
-    """
-    大気減衰 [dB]（ITU-R P.676-13 Annex 2 簡易式）。
-
-    酸素吸収と水蒸気吸収の比減衰量を計算し、スラント距離をかける。
-
-    Args:
-        freq_mhz            : 周波数 [MHz]
-        slant_dist_km       : スラント距離 [km]
-        temperature_c       : 気温 [℃]（デフォルト 20℃）
-        water_vapor_density : 水蒸気密度 [g/m³]（デフォルト 7.5 g/m³）
-
-    Notes:
-        - 有効範囲: 1〜350 GHz（P.676-13 Annex 2）＝`GAS_RANGE_GHZ`
-          （**刻印 `scope_notes` と同じ定数**）
-        - 1 GHz 未満は誤差が大きくなるため 0 dB を返す
-        - 60 GHz 付近の酸素吸収ピーク（約 15 dB/km）も再現する
-    """
-    freq_ghz = freq_mhz / 1000.0
-    if freq_ghz < GAS_RANGE_GHZ[0]:
-        return 0.0
-
-    T  = temperature_c + 273.15   # 絶対温度 [K]
-    p  = 1013.25                   # 標準大気圧 [hPa]
-    rho = water_vapor_density      # 水蒸気密度 [g/m³]
-
-    # ── 酸素吸収（P.676-13 Annex 2 式 (3)）──────────────────────
-    f  = freq_ghz
-    r_p = p / 1013.25
-    r_t = 288.15 / T
-
-    # 式 (3a)
-    # NOTE: (54.0 - f) は f > 54 GHz で負になるため abs() で実数化する。
-    #       P.676-13 Annex 2 の経験式は 54 GHz 付近の酸素吸収ピークを
-    #       近似するもので、高周波側では絶対値を取るのが正しい扱い。
-    gamma_O2 = (
-        (7.2 * r_t**2.8) / (f**2 + 0.34 * r_p**2 * r_t**1.6)
-        + (0.62 * _xi3(r_p)) / (abs(54.0 - f) ** (1.16 * _xi1(r_p)) + 0.83 * _xi2(r_p))
-    ) * f**2 * r_p**2 * r_t**3 * 1e-3
-
-    # ── 水蒸気吸収（P.676-13 Annex 2 式 (4)）───────────────────
-    eta1 = 0.955 * r_p * r_t**0.68 + 0.006 * rho
-    eta2 = 0.735 * r_p * r_t**0.50 + 0.0353 * r_t**4 * rho
-
-    gamma_H2O = (
-        (3.98 * eta1 * math.exp(2.23 * (1 - r_t)))
-        / ((f - 22.235)**2 + 9.42 * eta1**2) * _g(f, 22.0)
-        + (11.96 * eta1 * math.exp(0.7 * (1 - r_t)))
-        / ((f - 183.310)**2 + 11.14 * eta1**2)
-        + (0.081 * eta1 * math.exp(6.44 * (1 - r_t)))
-        / ((f - 321.226)**2 + 6.29 * eta1**2)
-        + (3.66 * eta1 * math.exp(1.6 * (1 - r_t)))
-        / ((f - 325.153)**2 + 9.22 * eta1**2)
-        + (25.37 * eta1 * math.exp(1.09 * (1 - r_t)))
-        / ((f - 380.0)**2 + 1e-6)
-        + (17.4 * eta1 * math.exp(1.46 * (1 - r_t)))
-        / ((f - 448.0)**2 + 1e-6)
-        + (844.6 * eta1 * math.exp(0.17 * (1 - r_t)))
-        / ((f - 557.0)**2 + 1e-6) * _g(f, 557.0)
-        + (290.0 * eta1 * math.exp(0.41 * (1 - r_t)))
-        / ((f - 752.0)**2 + 1e-6) * _g(f, 752.0)
-        + (8.3328e4 * eta2 * math.exp(0.99 * (1 - r_t)))
-        / ((f - 1780.0)**2 + 1e-6) * _g(f, 1780.0)
-    ) * f**2 * r_t**2.5 * rho * 1e-4
-
-    gamma_total = max(0.0, gamma_O2) + max(0.0, gamma_H2O)
-    return float(gamma_total * slant_dist_km)
-
-
-def _xi1(r_p: float) -> float:
-    return _phi(r_p, 1.0, 0.0717, -1.8132, 0.0156, -1.6515)
-
-def _xi2(r_p: float) -> float:
-    return _phi(r_p, 1.0, 0.5146, -4.6368, -0.1921, -5.7416)
-
-def _xi3(r_p: float) -> float:
-    return _phi(r_p, 1.0, 0.3026, -4.4511, -0.1896, -4.8662)
-
-def _phi(r_p: float, r_t: float, a: float, b: float, c: float, d: float) -> float:
-    return r_p**a * r_t**b * math.exp(c * (1 - r_p) + d * (1 - r_t))
-
-def _g(f: float, f_i: float) -> float:
-    """P.676-13 式 (4) の線形形状因子 g(f, f_i)。"""
-    return 1.0 + ((f - f_i) / (f + f_i)) ** 2
 
 
 # ============================================================

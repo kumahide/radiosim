@@ -499,6 +499,53 @@ class TestCalculatePropagation:
 # ================================================================
 # calculate_link_budget
 # ================================================================
+class TestVegetationNearEnds:
+    """B-435（v3）＝両端から `VEG_END_CLEAR_M` 以内の植生は回折の面へ足さない（吸収は一律のまま）。
+
+    壊れていた不変条件＝「一律の植生高は、アンテナを立てた端点の真横を障害物にしない」。
+    平らな地形・両端 10 m・端の標本の間隔 約 0.46 m で植生高を 0.05 m 刻みに上げる。
+    """
+
+    @staticmethod
+    def _sweep(profile):
+        t = models.calculate_terrain_profile(np.zeros(4001), 34.54, 132.41, 34.54, 132.43)
+        return [models.calculate_propagation(t, 10.0, 10.0, 2400.0, float(v), 0.0, profile=profile)
+                for v in np.arange(9.0, 11.01, 0.05)]
+
+    def test_the_diffraction_loss_no_longer_jumps_when_the_canopy_passes_the_antenna(self):
+        """v2 は植生高が 10.00 → 10.05 m で回折損が約 29 dB 跳ぶ（アンテナの 0.46 m 先が壁になる）。"""
+        def worst_step(rs):
+            return max(b.diff_loss - a.diff_loss for a, b in zip(rs, rs[1:]))
+        assert worst_step(self._sweep(calc_profile.V2)) > 20.0
+        assert worst_step(self._sweep(calc_profile.V3)) < 5.0
+
+    def test_the_absorption_is_unchanged(self):
+        """吸収（植生減衰）は v2 と同じ＝樹冠の中を通る損失は端の近くでも数える（伐採の案は外した）。"""
+        for a, b in zip(self._sweep(calc_profile.V2), self._sweep(calc_profile.V3)):
+            assert b.veg_loss == pytest.approx(a.veg_loss)
+
+    def test_no_vegetation_gives_the_same_answer_as_v2(self, single_ridge_terrain):
+        for method in (models.DIFF_METHOD_MULTI, models.DIFF_METHOD_SINGLE):
+            a = models.calculate_propagation(single_ridge_terrain, 10.0, 10.0, 2400.0, 0.0, 0.0, method,
+                                             profile=calc_profile.V2)
+            b = models.calculate_propagation(single_ridge_terrain, 10.0, 10.0, 2400.0, 0.0, 0.0, method,
+                                             profile=calc_profile.V3)
+            assert (b.diff_loss, b.blocked_ratio) == (a.diff_loss, a.blocked_ratio)
+
+    def test_the_single_obstacle_method_reads_the_same_surface(self):
+        """単一障害物の方式も同じ面を読む（口は `obstruction_surface` 1 つ）。
+
+        遮蔽率は最も深く入る標本（この地形では中央）で決まるので、ここでは動かない。
+        """
+        t = models.calculate_terrain_profile(np.zeros(4001), 34.54, 132.41, 34.54, 132.43)
+        v2 = models.calculate_propagation(t, 10.0, 10.0, 2400.0, 11.0, 0.0, models.DIFF_METHOD_SINGLE,
+                                          profile=calc_profile.V2)
+        v3 = models.calculate_propagation(t, 10.0, 10.0, 2400.0, 11.0, 0.0, models.DIFF_METHOD_SINGLE,
+                                          profile=calc_profile.V3)
+        assert v3.diff_loss < v2.diff_loss
+        assert v3.blocked_ratio == v2.blocked_ratio
+
+
 class TestCalculateLinkBudget:
     def _prop(self, diff_method="single", env_type="los"):
         return models.PropagationResult(
@@ -1122,6 +1169,18 @@ class TestScopeNotes:
         keys = models.scope_notes(430.0, veg_h=veg_h)
         assert ("veg_uniform" in keys) is expected
         assert "veg_uniform" not in models.SCOPE_ALWAYS
+
+    @pytest.mark.parametrize("veg_h,profile,expected", [
+        (0.0, calc_profile.V3, False), (5.0, calc_profile.V3, True),
+        (5.0, calc_profile.V2, False), (5.0, calc_profile.V1, False),
+    ])
+    def test_the_end_clearing_is_declared_only_for_v3_with_vegetation(self, veg_h, profile, expected):
+        """B-435: 両端の近くの植生を回折に入れないのは v3 だけ＝**その式で計算した回線だけ**が名乗る。
+
+        植生高 0 の回線は当事者でない（I-116 の原則）。v1・v2 は端の植生も回折の面へ足している。
+        """
+        keys = models.scope_notes(2400.0, veg_h=veg_h, profile=profile)
+        assert ("veg_end_clear" in keys) is expected
 
     def test_the_order_still_lists_every_note_exactly_once(self):
         """並びの表が**出る条件から独立**していること（I-116 で 2 つが分かれた）。

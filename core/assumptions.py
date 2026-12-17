@@ -50,6 +50,7 @@ class Assumption:
 #: 式を持たないモジュール（モジュール名 → 理由）。式を持つなら `ASSUMPTIONS` を置き、ここから外す。
 FORMULA_FREE: dict[str, str] = {
     "assumptions":      "この器そのもの（純データ）",
+    "atmosphere":       "降雨と大気の式の前提（範囲の外を 0 dB・端値）は刻印と一緒に `models.ASSUMPTIONS` が宣言する",
     "batch_csv_schema": "入力 CSV の列の契約（純データ）",
     "calc_profile":     "計算の方式の識別子と、入力・地形のハッシュ（物理の式を持たない）",
     "config":           "設定の読み書きと入力の検証・ロガー",

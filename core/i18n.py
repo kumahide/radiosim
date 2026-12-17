@@ -455,6 +455,9 @@ _STRINGS: dict[str, dict[str, str]] = {
             "Elevations: bare-earth model (no buildings or trees).",
         "html_scope_veg_uniform":
             "Vegetation height: the single value entered, applied along the whole path.",
+        "html_scope_veg_end_clear":
+            "Vegetation within {m} m of either end: counted as attenuation only, not as a "
+            "diffraction obstacle (a rule-of-thumb clearing around the antennas).",
         "html_scope_env_empirical":
             "Environment loss: empirical figure for the area class.",
         "html_scope_ground_reflection":
@@ -1237,6 +1240,9 @@ _STRINGS: dict[str, dict[str, str]] = {
             "標高：地表面モデル（建物・樹木を含まない）",
         "html_scope_veg_uniform":
             "植生高：入力した一律の値を経路全体に適用",
+        "html_scope_veg_end_clear":
+            "両端から {m} m 以内の植生：回折の障害物に入れず、植生減衰だけで計上"
+            "（アンテナの周りの開けた幅としての経験則）",
         "html_scope_env_empirical":
             "環境損失：選んだ区分の経験値",
         "html_scope_ground_reflection":
