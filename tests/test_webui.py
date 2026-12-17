@@ -254,6 +254,7 @@ def test_the_calc_profile_is_always_named():
     assert st.wait(-1, 0)["calc_profile"] == "v2"
     lab = webserver.labels()
     assert "{id}" in lab["calc_profile"] and "v1" in lab["calc_profile_v1"]
+    assert "v2" in lab["calc_profile_v2"] and "{" not in lab["calc_profile_v2"]
 
 
 def test_ok_and_v1_carry_no_flipping_line():

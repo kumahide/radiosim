@@ -215,6 +215,7 @@ def labels() -> "dict[str, str]":
         "row_range": i18n.t("webui_row_range"),          # 作業面の選んだ行（B-384）
         "calc_profile": i18n.t("webui_calc_profile"),    # 計算方式を常に名乗る（B-383）
         "calc_profile_v1": i18n.t("webui_calc_profile_v1"),
+        "calc_profile_v2": i18n.t("webui_calc_profile_v2"),  # Link 1.0 のファイル（既定は v3）
         "scope_summary": i18n.t("webui_scope_summary"),  # この結果の前提（B-393）
         # 断面図（帳票と同じ語＝成果物の語を画面でも使う）
         "legend_terrain": i18n.t("legend_terrain"),

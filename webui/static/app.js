@@ -345,9 +345,10 @@ function showBandExtras() {
   flipped.textContent = (src && src.flipped) || "";
   notes.textContent = ((src && src.dem_notes) || []).join(" · ");
   showBandScope((src && src.scope) || []);
-  document.getElementById("band-profile").textContent = calcProfile === "v1"
-    ? labels.calc_profile_v1 || ""
-    : fmt(labels.calc_profile || "", { id: calcProfile || "" });
+  // 前の版の方式（v1＝3.9.x・v2＝Link 1.0）は何が違うかまで名乗る。既定（v3）は名前だけ
+  const older = { v1: labels.calc_profile_v1, v2: labels.calc_profile_v2 }[calcProfile];
+  document.getElementById("band-profile").textContent = older
+    || fmt(labels.calc_profile || "", { id: calcProfile || "" });
 }
 
 // この結果の前提（B-393）＝字はサーバーが帳票と同じ形で作る。開け閉めは利用者のまま（中身だけ差し替える）

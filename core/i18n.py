@@ -732,6 +732,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_calc_profile":   "Calculation profile: {id}",
         "webui_calc_profile_v1": "Calculation profile: v1 (3.9.x method: OK / NG from the "
                                  "default-assumption margin only; assumptions are not varied)",
+        "webui_calc_profile_v2": "Calculation profile: v2 (Link 1.0 method: without the Link 1.1 "
+                                 "fixes for vegetation near the ends, ground reflection over uneven "
+                                 "ground and the DEM elevation sensitivity)",
         "webui_scope_summary":  "Assumptions and scope of this result ({n})",
         "webui_sheet_progress": "{done} / {total}",
         "webui_pick_row":       "Select a row to see its terrain profile.",
@@ -1501,6 +1504,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_calc_profile":   "計算プロファイル：{id}",
         "webui_calc_profile_v1": "計算プロファイル：v1（3.9.x の方式。既定の前提のマージンだけで"
                                  " OK / NG を決め、前提は振らない）",
+        "webui_calc_profile_v2": "計算プロファイル：v2（Link 1.0 の方式。両端の近くの植生・平らでない地面の"
+                                 "地面反射・DEM 標高の感度の Link 1.1 の直しを含まない）",
         "webui_scope_summary":  "この結果の前提と適用範囲（{n} 件）",
         "webui_sheet_progress": "{done} / {total} 件",
         "webui_pick_row":       "行を選ぶと、その経路の断面図が出ます。",
