@@ -114,6 +114,96 @@ class TestEnvelopeForLink:
                                  diff_loss_db=0.0, profile="v9")
 
 
+#: B-434 の回線の形（`issue_evidence/B-434_*`）＝水平 1.6 km・両端 10 m・2.4 GHz の見通し。
+_B434_INPUT = {
+    "lat_tx": 35.44009, "lon_tx": 139.01084, "lat_rx": 35.43088, "lon_rx": 139.02477,
+    "h_tx": 10.0, "h_rx": 10.0, "freq_mhz": 2400.0, "p_tx": 16.0, "gain_tx": 2.0, "gain_rx": 2.0,
+    "sens": -95.0, "veg_h": 0.0, "k_factor": 1.33, "samples": 161, "env_type": "los",
+    "diff_method": "bullington", "rain_rate": 0.0,
+}
+
+
+def _shaped_link(dip_m: float, profile: str):
+    """両端 820 m／1015 m を結ぶ直線から、中央で `dip_m` だけ放物線で沈む地形の回線。
+
+    滑らかな放物線＝反射点の周りの粗さ（`detrended_rms`）はほぼ 0 で、素の式は深いヌルを出す。
+    `dip_m=360` は B-434 の谷（中央で見通し線が地面の約 370 m 上）に近い形。
+    """
+    params = _params(_B434_INPUT)
+    params.calc_profile = profile
+    f = np.asarray(params.sample_fracs, dtype=float)
+    raw = 820.0 + (1015.0 - 820.0) * f - 4.0 * dip_m * f * (1.0 - f)
+    terrain = models.calculate_terrain_profile(
+        raw_elevs=raw, lat_tx=params.lat_tx, lon_tx=params.lon_tx,
+        lat_rx=params.lat_rx, lon_rx=params.lon_rx, frac_axis=params.sample_fracs)
+    return params, terrain
+
+
+class TestFlatGround:
+    """平らな地面の前提＝v3 は反射点の地面が両端を結ぶ直線から外れる回線で幅を出さない（B-434）。"""
+
+    def _assess(self, params, terrain):
+        return gr.assess_link(terrain, params.h_tx, params.h_rx, params.freq_mhz,
+                              diff_loss_db=0.0, profile=params.calc_profile)
+
+    def test_a_valley_crossing_gets_no_envelope_in_v3(self):
+        """🔴 谷を越える回線＝v2 は素の式のまま深いヌルを出し、v3 は出さずに `off_plane` を立てる。"""
+        params, terrain = _shaped_link(360.0, "v2")
+        v2 = self._assess(params, terrain)
+        assert v2.envelope is not None and v2.envelope.null_depth_db > 10.0
+        assert v2.off_plane is False
+        params.calc_profile = "v3"
+        v3 = self._assess(params, terrain)
+        assert v3.envelope is None
+        assert v3.off_plane is True
+        assert gr.envelope_for_link(terrain, params.h_tx, params.h_rx, params.freq_mhz,
+                                    diff_loss_db=0.0, profile="v3") is None
+
+    def test_flat_ground_keeps_the_bare_envelope_in_v3(self):
+        """🔴 平らな斜面（両端を結ぶ直線そのもの）なら v3 も素の式と同じ値＝幅まで消さない。"""
+        params, terrain = _shaped_link(0.0, "v3")
+        bare = gr.compute_two_ray_envelope(terrain, params.h_tx, params.h_rx, params.freq_mhz)
+        got = self._assess(params, terrain)
+        assert bare is not None
+        assert got.envelope == bare and got.off_plane is False
+
+    @pytest.mark.parametrize(("dip_m", "holds"), [(9.0, True), (11.0, False), (-11.0, False)])
+    def test_the_threshold_is_the_lower_antenna_height(self, dip_m, holds):
+        """しきい値＝低いほうのアンテナ高（10 m）＝上へ盛り上がる外れも同じに数える。
+
+        曲率のふくらみ（1.6 km で約 4 cm）は外れに入るが、しきい値の前後を跨がない幅で置く。
+        """
+        params, terrain = _shaped_link(dip_m, "v3")
+        assert gr.ground_departure_m(terrain, 0.5) == pytest.approx(-dip_m, abs=0.1)
+        assert gr.flat_ground_holds(terrain, params.h_tx, params.h_rx, 0.5) is holds
+
+    def test_blocked_and_short_arm_links_do_not_raise_the_flag(self):
+        """`off_plane` は前提で止めた回線だけ＝遮られた経路は前からの扱いのまま（刻印を増やさない）。"""
+        params, terrain = _shaped_link(360.0, "v3")
+        got = gr.assess_link(terrain, params.h_tx, params.h_rx, params.freq_mhz,
+                             diff_loss_db=0.5, profile="v3")
+        assert got.envelope is None and got.off_plane is False
+
+    def test_the_verdict_does_not_vary_the_reflection_and_says_so(self):
+        """🔴 判定の口＝v3 は谷越えで地面反射を振らず、刻印 `reflection_off_plane` を名乗る。
+
+        「幅を消したので成立」と読ませない＝刻印が CSV の `scope_notes` 列と帳票の両方に届く。
+        """
+        from core import disclosure
+        from report import report_common
+        params, terrain = _shaped_link(360.0, "v2")
+        r2 = sim.run_calculation(terrain, params.h_tx, params.h_rx, params)
+        assert "ground_reflection" in r2.verdict.flipped_by
+        assert r2.verdict.reflection_off_plane is False
+        assert "reflection_off_plane" not in disclosure.scope_keys(params, result=r2)
+        params.calc_profile = "v3"
+        r3 = sim.run_calculation(terrain, params.h_tx, params.h_rx, params)
+        assert r3.verdict.reflection_off_plane is True
+        assert "ground_reflection" not in r3.verdict.flipped_by
+        assert "reflection_off_plane" in disclosure.scope_keys(params, result=r3)
+        assert "reflection_off_plane" in report_common.csv_scope_notes(params, r3).split(";")
+
+
 def test_does_not_change_existing_pipeline():
     """このモジュールを import・呼び出しても既存の計算結果は1桁も動かない（回帰）。"""
     link = LINKS["tokyo_urban_2400"]

@@ -171,7 +171,7 @@ def csv_scope_notes(params, result, overrides=None) -> str:
     """
     if params is None or result is None:
         return ""
-    return SCOPE_NOTES_SEP.join(disclosure.scope_keys(params, overrides))
+    return SCOPE_NOTES_SEP.join(disclosure.scope_keys(params, overrides, result))
 
 
 # ============================================================

@@ -1021,6 +1021,7 @@ def _save_report(
                 veg_h=params.veg_h,
                 resolution=params.resolution,
                 profile=params.calc_profile,
+                reflection_off_plane=bool(getattr(result.verdict, "reflection_off_plane", False)),
             ),
             dem_source_ids=params.dem_source,
             provenance=provenance_line([(params, terrain)]),

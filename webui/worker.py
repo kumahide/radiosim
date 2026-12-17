@@ -203,7 +203,7 @@ def _verdict_fields(result: Any) -> "dict[str, Any]":
 
 def _scope_lines(result: Any, params: Any, overrides: "dict | None" = None) -> "list[str]":
     """この結果に付く前提の刻印（B-393）＝帳票と同じ字・CSV の `scope_notes` 列と同じキー。"""
-    return disclosure.handling_lines(disclosure.scope_keys(params, overrides))
+    return disclosure.handling_lines(disclosure.scope_keys(params, overrides, result))
 
 
 class Worker:

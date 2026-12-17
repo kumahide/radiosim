@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from core import calc_profile
-from core.assumptions import GUARD, Assumption
+from core.assumptions import GUARD, OPEN, Assumption
 
 C_LIGHT: float = 299_792_458.0
 
@@ -65,6 +65,17 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
                "tests/test_model_preconditions.py::TestTwoRayEnvelopePreconditions"
                "::test_no_envelope_on_a_blocked_path",
                issue="B-338", origin="`experiments/phase0_two_ray.py`＝ドローン（機体は上空で直接波は常に届く）"),
+    # 🔑 **v3 は入口で確かめる**（`flat_ground_holds`・B-434）＝外れた回線は包絡線を出さず、
+    # 刻印 `reflection_off_plane` で「見積もれない」と名乗る。⚠️ 既定はまだ v2（地形の起伏を見ずに
+    # 出す）＝既定を v3 へ切り替えるコミットで GUARD（`enforced_by=("flat_ground_holds",)`）へ移す
+    # ＝`tests/test_model_preconditions.py::TestTwoRayEnvelopePreconditions
+    # ::test_the_flat_ground_declaration_follows_the_default_profile` が赤で知らせる。
+    Assumption("reflection_ground_is_flat",
+               "反射点の地面が、両端の地面を結ぶ直線から低いほうのアンテナ高以上は外れない"
+               "（平面大地の反射点と擦過角が実際の地形で成り立つ）",
+               OPEN, (),
+               "tests/test_ground_reflection.py::TestFlatGround::test_a_valley_crossing_gets_no_envelope_in_v3",
+               issue="B-434", origin="`experiments/phase0_two_ray.py`＝ドローン（反射面は地上局の前の平らな地面）"),
 )
 
 
@@ -188,6 +199,74 @@ def compute_two_ray_envelope(
     )
 
 
+def ground_departure_m(terrain, frac: float) -> float:
+    """反射点の地面が、両端の地面を結ぶ直線からどれだけ外れるか [m]（上が正・B-434）。
+
+    地面は曲率を足した標高（`elevs_with_curve`＝植生を含まない・`nan` を持たない）＝平面大地の
+    式は「両端のアンテナ高が反射面からの高さ」と置くので、地球のふくらみも反射面の外れに数える。
+    """
+    d_m = np.asarray(terrain.d_km_axis, dtype=float) * 1000.0
+    ground = np.asarray(terrain.elevs_with_curve, dtype=float)
+    at_point = float(np.interp(float(frac) * d_m[-1], d_m, ground))
+    chord = float(ground[0]) + (float(ground[-1]) - float(ground[0])) * float(frac)
+    return at_point - chord
+
+
+def flat_ground_holds(terrain, h_tx: float, h_rx: float, frac: float) -> bool:
+    """平らな地面の前提が、この回線の反射点で成り立つか（v3・B-434）。
+
+    🔑 **しきい値＝低いほうのアンテナ高**（2026-12-18 経営者の選択）＝反射点の地面が両端の地面を
+    結ぶ直線からそれ以上外れると、反射点と擦過角を両端の地上高だけで決める式
+    （`specular_point`）の幾何が、実際の地形と別物になる（谷を越える回線は谷底から数百 m 上を
+    通るのに、地上高 10 m ですれすれに当たる反射として数える）。
+    測り＝`issue_evidence/B-434_05_flatness_probe.py`（B-434 の回線 −360 m・ゴールデンで包絡線の
+    出る 2 本は +4.9 m／−5.5 m＝アンテナ高 20 m／15 m の内側）。
+    """
+    departure = ground_departure_m(terrain, frac)
+    return math.isfinite(departure) and abs(departure) < min(float(h_tx), float(h_rx))
+
+
+@dataclass(frozen=True)
+class ReflectionAssessment:
+    """製品の口の答え＝包絡線と、平らな地面の前提の外で出さなかったか。"""
+    envelope:  "TwoRayEnvelope | None"
+    off_plane: bool = False   # 前提の外で出さなかった（v3・B-434＝刻印 `reflection_off_plane` で名乗る）
+
+
+def assess_link(
+    terrain,
+    h_tx: float,
+    h_rx: float,
+    freq_mhz: float,
+    *,
+    diff_loss_db: float,
+    profile: str,
+) -> ReflectionAssessment:
+    """製品の口＝計算の方式に従って、1 本の回線の包絡線を出すか決める（B-338・B-434）。
+
+    🔴 **v2 以降は直接波が地形に遮られた経路（回折損 > 0）で出さない**＝2 波の干渉は直接波と
+    反射波が両方届く経路の話。遮られた経路で幅を出すと、前提の成り立たない数字が感度表に
+    載り、1 本の回線の帳票では「地面反射は含まない」の開示まで外れる。
+    🔴 **v3 は反射点の地面が平らでない経路でも出さず、`off_plane` で知らせる**（B-434）＝
+    呼び手は刻印で「見積もれない」と名乗る（「幅を消したので成立」と読ませない）。
+    v1 は 3.4〜3.9.x の方式のまま＝遮蔽を見ない（旧プロジェクトを当時の数字で開く）。
+
+    ⚠️ `off_plane` は**式が幅を出せたのに前提で止めた回線だけ**＝腕が短い（`MIN_ARM_M`）・
+    遮られた経路は前からの扱いのまま（刻印を増やさない）。
+
+    Args:
+        diff_loss_db: 基準の回折損 [dB]（`models.calculate_propagation` の `diff_loss`）。
+        profile:      計算のプロファイル（`core.calc_profile`）。
+    """
+    if calc_profile.two_ray_needs_clear_path(profile) and diff_loss_db > 0.0:
+        return ReflectionAssessment(None)
+    envelope = compute_two_ray_envelope(terrain, h_tx, h_rx, freq_mhz)
+    if (envelope is not None and calc_profile.checks_reflection_plane(profile)
+            and not flat_ground_holds(terrain, h_tx, h_rx, envelope.frac)):
+        return ReflectionAssessment(None, off_plane=True)
+    return ReflectionAssessment(envelope)
+
+
 def envelope_for_link(
     terrain,
     h_tx: float,
@@ -197,17 +276,6 @@ def envelope_for_link(
     diff_loss_db: float,
     profile: str,
 ) -> "TwoRayEnvelope | None":
-    """製品の口＝計算の方式に従って、1 本の回線の包絡線を出すか決める（B-338）。
-
-    🔴 **v2 は直接波が地形に遮られた経路（回折損 > 0）で `None`**＝2 波の干渉は直接波と
-    反射波が両方届く経路の話。遮られた経路で幅を出すと、前提の成り立たない数字が感度表に
-    載り、1 本の回線の帳票では「地面反射は含まない」の開示まで外れる。
-    v1 は 3.4〜3.9.x の方式のまま＝遮蔽を見ない（旧プロジェクトを当時の数字で開く）。
-
-    Args:
-        diff_loss_db: 基準の回折損 [dB]（`models.calculate_propagation` の `diff_loss`）。
-        profile:      計算のプロファイル（`core.calc_profile`）。
-    """
-    if calc_profile.two_ray_needs_clear_path(profile) and diff_loss_db > 0.0:
-        return None
-    return compute_two_ray_envelope(terrain, h_tx, h_rx, freq_mhz)
+    """`assess_link` の包絡線だけ（感度表＝帳票の面が引く）。"""
+    return assess_link(terrain, h_tx, h_rx, freq_mhz,
+                       diff_loss_db=diff_loss_db, profile=profile).envelope

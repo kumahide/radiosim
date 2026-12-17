@@ -8,7 +8,8 @@ core/verdict.py
 🔑 **語の意味**（判断点 ①・2026-10-23／着手で決めたこと・2026-11-07）
 - **OK**＝評価した前提の範囲（下の振り幅）で、どの組み合わせでも余裕度 ≥ 0。
   「評価した前提の範囲で成立」であって、振っていない前提（解像度〔B-231〕・DEM 標高 ±3 m
-  〔B-232〕・地面反射の適用外）まで保証するものではない＝開示で名乗る。
+  〔B-232〕・地面反射の適用外〔v3 は反射点の地面が平らでない回線＝B-434・刻印
+  `reflection_off_plane`〕）まで保証するものではない＝開示で名乗る。
 - **NG**＝どの組み合わせでも余裕度 < 0。
 - **REVIEW**＝前提の取り方で裏返る（**両向き**＝基準 OK で最悪の組が NG・基準 NG で最良の組が
   OK）＝現地確認。幅は「誤差」でなく**前提依存性**（語の正典は `docs/glossary.md`）。
@@ -85,6 +86,7 @@ class Verdict:
     dem_invalid_pixel: int = 0               # 無効画素の標本の数
     dem_fetch_failed:  int = 0               # 通信の失敗の標本の数
     reviewed:          bool = False          # 前提を振る方式で判定した（v2）＝開示の字を出す
+    reflection_off_plane: bool = False       # 反射点の地面が平らでなく地面反射を振らなかった（v3・B-434）
 
 
 def word_for_margin(margin: float) -> str:
@@ -199,9 +201,10 @@ def judge(terrain: models.TerrainProfile, h_tx: float, h_rx: float, params,
         cases.append((frozenset(changed | {"diff_veg_compose"}), m_max))
     n_combos = len(cases)
 
-    # 地面反射の包絡線（v2 は遮られた経路で出さない＝B-338）。
-    envelope = ground_reflection.envelope_for_link(
+    # 地面反射の包絡線（v2 は遮られた経路で出さない＝B-338・v3 は平らでない地面でも出さない＝B-434）。
+    reflection = ground_reflection.assess_link(
         terrain, h_tx, h_rx, params.freq_mhz, diff_loss_db=base_diff_loss, profile=params.calc_profile)
+    envelope = reflection.envelope
     if envelope is not None:
         cases += [(c | {"ground_reflection"}, m + dm) for c, m in list(cases)
                   for dm in (-envelope.null_depth_db, envelope.constructive_gain_db)]
@@ -229,4 +232,4 @@ def judge(terrain: models.TerrainProfile, h_tx: float, h_rx: float, params,
         REVIEW if flips else base_word, base_margin,
         worst_margin=min(margins), best_margin=max(margins), flipped_by=flipped_by,
         combinations=n_combos, dem_no_tile=no_tile, dem_invalid_pixel=invalid,
-        dem_fetch_failed=failed, reviewed=True)
+        dem_fetch_failed=failed, reviewed=True, reflection_off_plane=reflection.off_plane)

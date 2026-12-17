@@ -166,6 +166,7 @@ SCOPE_NOTE_ORDER: tuple[str, ...] = (
     "veg_end_clear",      # 両端の近くの植生は回折に入れず吸収だけ（v3・植生を入れた回線だけ＝B-435）
     "env_empirical",
     "ground_reflection",
+    "reflection_off_plane",  # 反射点の地面が平らでなく、地面反射の幅を見積もれない（v3・その回線だけ＝B-434）
     "earth_k_fixed",
     "diff_bullington",    # Bullington は離れた尾根で小さめに出る＋球面項が無い
 ) + SCOPE_RESOLUTION + (
@@ -218,6 +219,7 @@ def scope_notes(
     veg_h: float = 0.0,
     resolution: str = "",
     profile: str = calc_profile.DEFAULT_PROFILE,
+    reflection_off_plane: bool = False,
 ) -> tuple[str, ...]:
     """この条件の結果に付く**適用範囲の刻印**を、帳票の並びで返す（純述語）。
 
@@ -231,6 +233,9 @@ def scope_notes(
                      言えないなら、名乗らないほうが正直（B-128）
         profile:     計算のプロファイル（`core/calc_profile.py`）。**使った式を名乗る
                      刻印なので、製品の経路は必ず渡す**（`tests/test_calc_profile.py`）
+        reflection_off_plane: その回線で、反射点の地面が平らでなく地面反射の包絡線を出さなかった
+                     （`verdict.Verdict.reflection_off_plane`・v3・B-434）。🔑 **地形で決まる
+                     唯一の刻印**＝式の定数だけでは決まらないので、判定の答えを受け取る
 
     ⚠️ **計算していない項目の刻印は付けない**＝降雨率 0 の回線に「降雨は範囲外」と
     書くと、読み手は*降雨を見込んだのに落とされた*と読む。**出したのは「使った式の
@@ -241,6 +246,9 @@ def scope_notes(
 
     if normalize_diff_method(diff_method) == DIFF_METHOD_MULTI:
         hits.add("diff_bullington")
+
+    if reflection_off_plane:
+        hits.add("reflection_off_plane")
 
     if float(rain_rate) > 0.0:
         if freq_ghz < RAIN_MIN_GHZ:

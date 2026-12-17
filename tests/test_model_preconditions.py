@@ -129,6 +129,12 @@ class TestTwoRayEnvelopePreconditions:
         got  = _envelope(params, terrain, result)
         bare = ground_reflection.compute_two_ray_envelope(
             terrain, params.h_tx, params.h_rx, params.freq_mhz)
+        # v3 は平らでない地面でも出さない（B-434）＝`short_veg_low_antenna_high` は v3 で見通しに
+        # なる（B-435）が、反射点の地面が直線から −118.6 m（アンテナ 3 m）の谷越え。
+        if (bare is not None and calc_profile.checks_reflection_plane(profile)
+                and not ground_reflection.flat_ground_holds(terrain, params.h_tx, params.h_rx, bare.frac)):
+            assert got is None
+            return
         assert got == bare
 
     def test_the_declaration_follows_the_default_profile(self):
@@ -145,6 +151,31 @@ class TestTwoRayEnvelopePreconditions:
         else:
             assert decl.handling == assumptions.OPEN
             assert decl.issue == "B-338"
+
+    def test_the_flat_ground_declaration_follows_the_default_profile(self):
+        """🔴 **宣言 `reflection_ground_is_flat` の扱いが、製品の既定の方式と合っている**こと。
+
+        既定が v2 の間は、製品は平らでない地面にも包絡線を出す＝`OPEN`（B-434）。
+        既定を v3 へ切り替えたら、入口（`flat_ground_holds`）で確かめる＝`GUARD` へ移す。
+        """
+        decl = {a.name: a for a in ground_reflection.ASSUMPTIONS}["reflection_ground_is_flat"]
+        if calc_profile.checks_reflection_plane(calc_profile.DEFAULT_PROFILE):
+            assert decl.handling == assumptions.GUARD
+            assert decl.enforced_by == ("flat_ground_holds",)
+        else:
+            assert decl.handling == assumptions.OPEN
+            assert decl.issue == "B-434"
+
+    @pytest.mark.parametrize("link", LINKS, ids=[link["id"] for link in LINKS])
+    def test_v3_keeps_every_golden_envelope(self, link):
+        """🔴 **ゴールデンの回線では、v3 も v2 と同じ包絡線を出す**こと（B-434 の測り）。
+
+        ゴールデンで包絡線が出る回線は、反射点の地面が両端を結ぶ直線から数 m しか外れない
+        （`issue_evidence/B-434_05_flatness_probe_output.txt`）＝検査がゴールデンの数字を動かすなら、
+        しきい値か式が測りと別物になっている。
+        """
+        env = {p: _envelope(*_build(link, p)) for p in (calc_profile.V2, calc_profile.V3)}
+        assert env[calc_profile.V3] == env[calc_profile.V2]
 
     def test_v2_drops_the_envelope_only_on_the_known_blocked_links(self):
         """🔴 **v1→v2 で包絡線が消える回線＝v1 の既知の反例と同じ集合**であること。

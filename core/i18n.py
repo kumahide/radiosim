@@ -462,6 +462,10 @@ _STRINGS: dict[str, dict[str, str]] = {
             "Environment loss: empirical figure for the area class.",
         "html_scope_ground_reflection":
             "Ground reflection (two-ray interference): not modelled.",
+        "html_scope_reflection_off_plane":
+            "Ground reflection range: cannot be estimated on this terrain — the ground at the "
+            "reflection point is not flat (it departs from the line joining the ground at the "
+            "two ends by at least the lower antenna height), so the verdict does not vary it.",
         "html_scope_earth_k_fixed":
             "Earth curvature: fixed at standard-atmosphere K = {k} "
             "(sub-refraction and ducting not covered).",
@@ -1247,6 +1251,9 @@ _STRINGS: dict[str, dict[str, str]] = {
             "環境損失：選んだ区分の経験値",
         "html_scope_ground_reflection":
             "地面反射（2 波干渉）：考慮なし",
+        "html_scope_reflection_off_plane":
+            "地面反射の幅：この地形では見積もれない（反射点の地面が、両端の地面を結ぶ直線から"
+            "低いほうのアンテナ高以上外れる）ため、判定で振っていない",
         "html_scope_earth_k_fixed":
             "地球曲率：標準大気 K = {k} 固定（サブリフラクション・ダクトは対象外）",
         "html_scope_diff_bullington":
