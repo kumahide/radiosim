@@ -125,6 +125,18 @@ def test_unknown_profile_is_refused_not_defaulted():
         _params(calc_profile="v99")
 
 
+@pytest.mark.parametrize("predicate", [
+    calc_profile.clears_vegetation_near_ends,
+    calc_profile.checks_reflection_plane,
+    calc_profile.perturbs_mid_terrain,
+])
+def test_v3_fixes_are_off_for_the_older_profiles(predicate):
+    """🔒 Link 1.1 の直し（B-435・B-434・B-232）は v3 の側にだけ＝v1・v2 のファイルは当時の数字で開く。"""
+    assert [predicate(p) for p in ("v1", "v2", "v3")] == [False, False, True]
+    with pytest.raises(ValueError):
+        predicate("v99")
+
+
 def test_profile_flows_through_the_batch_row(monkeypatch):
     monkeypatch.setattr(calc_profile, "PROFILES", ("v1", "v2"))
     row = batch.PathRow("p", 34.5, 132.4, 34.6, 132.5, 10.0, 10.0)

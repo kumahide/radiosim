@@ -35,11 +35,15 @@ from core import dem_sources
 #: 計算の方式の版＝3.9.x の方式。
 V1: str = "v1"
 
-#: 計算の方式の版＝4.0 の方式。🔑 数字が動く直しは**こちらの側にだけ**入れる（ステージ4）。
+#: 計算の方式の版＝4.0（Link 1.0）の方式。
 V2: str = "v2"
 
+#: 計算の方式の版＝Link 1.1 の方式。🔑 数字が動く直しは**こちらの側にだけ**入れる
+#: （Link 1.1 ステージ1＝B-435・B-434・B-232）。Link 1.0 で保存したファイルは v2 のまま開く。
+V3: str = "v3"
+
 #: この版が知っているプロファイル（**閉じた集合**・`.rsproj` の読みの許可値）。
-PROFILES: tuple[str, ...] = (V1, V2)
+PROFILES: tuple[str, ...] = (V1, V2, V3)
 
 #: 新しい計算の既定（4.0 ステージ4 の最後のコミットで v2 へ切り替えた・2026-11-07 の経営者の決定）。
 #: ⚠️ 関数の引数の既定値（`profile=calc_profile.DEFAULT_PROFILE`）は import 時に束縛される
@@ -106,6 +110,34 @@ def reviews_assumptions(profile: str) -> bool:
     （v2・4.0 ステージ6・`core/verdict.py`）。偽（v1）＝3.9.x の方式＝基準の余裕度だけで OK／NG。
     """
     return require(profile) != V1
+
+
+#: v3 で入った直し（下の 3 つの述語）を持たない方式。
+_BEFORE_V3: frozenset[str] = frozenset((V1, V2))
+
+
+def clears_vegetation_near_ends(profile: str) -> bool:
+    """その方式が、両端の近く（`models.VEG_END_CLEAR_M`）の植生を回折の面へ足さないか（v3・B-435）。
+
+    偽（v1・v2）＝植生高を端点を含む全標本の地表へ一律に足す＝植生高がアンテナ高を超えた
+    瞬間に、アンテナの真横の標本が壁になって回折損が数十 dB 跳ぶ。
+    """
+    return require(profile) not in _BEFORE_V3
+
+
+def checks_reflection_plane(profile: str) -> bool:
+    """その方式が、反射点の地面が平らな地面の前提から外れる回線で地面反射の包絡線を出さないか
+    （v3・B-434・`ground_reflection.flat_ground_holds`）。偽（v1・v2）＝地形の起伏を見ずに出す。
+    """
+    return require(profile) not in _BEFORE_V3
+
+
+def perturbs_mid_terrain(profile: str) -> bool:
+    """その方式の感度表が、両端を据え置いて途中の地形だけを ±3 m 動かす「DEM 標高」の軸を出すか
+    （v3・B-232・`sensitivity.perturb_mid_terrain`）。偽（v1・v2）＝軸を出さない（一律の
+    ずらしでは幅が原理的に 0 なので 3.4RC1 から伏せていた）。
+    """
+    return require(profile) not in _BEFORE_V3
 
 
 def _digest(prefix: str, payload: bytes) -> str:
