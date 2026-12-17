@@ -71,6 +71,8 @@ def _scope_args(key: str) -> dict:
         "veg_extrapolated":  {"lo": _ghz(veg_lo), "hi": _ghz(veg_hi)},
         "veg_discontinuous": {"hi": _ghz(veg_hi)},
         "veg_end_clear":     {"m": _m(models.VEG_END_CLEAR_M)},
+        "gain_off_boresight": {"deg": f"{models.GAIN_TILT_ELEV_DEG:g}",
+                               "dbi": f"{models.GAIN_TILT_MIN_DBI:g}"},
         **{
             f"resolution_{level}": _resolution_args(level, coarse)
             for level in spacing
@@ -100,6 +102,15 @@ def _resolution_args(level: str, coarse: dict) -> dict:
     }
 
 
+def verdict_elevations(v) -> "tuple[float, float] | None":
+    """判定が載せた両端の仰角 (TX→RX, RX→TX)（I-277）。判定が無い・仰角が無いなら None。"""
+    el_tx = getattr(v, "elev_tx_deg", None)
+    el_rx = getattr(v, "elev_rx_deg", None)
+    if el_tx is None or el_rx is None:
+        return None
+    return float(el_tx), float(el_rx)
+
+
 def scope_keys(params, overrides=None, result=None) -> tuple[str, ...]:
     """1 回線（条件探索は 1 条件）の結果に付く刻印のキー（B-393）。
 
@@ -112,7 +123,8 @@ def scope_keys(params, overrides=None, result=None) -> tuple[str, ...]:
         overrides: 条件探索の上書き（`ScenarioPoint.overrides`）。周波数・回折・降雨・植生・解像度を差し替える。
         result:    その行の結果（`LinkBudgetResult`）。判定が地面反射を前提の外で振らなかった
             （`Verdict.reflection_off_plane`・B-434）なら、その刻印を足す＝地形で決まる刻印なので
-            結果を持つ口は渡す。
+            結果を持つ口は渡す。両端の仰角（`Verdict.elev_tx_deg`／`elev_rx_deg`）も同じく結果から
+            読み、利得は上書きを見る（I-277）。
     """
     o = overrides or {}
     v = getattr(result, "verdict", None)
@@ -124,6 +136,8 @@ def scope_keys(params, overrides=None, result=None) -> tuple[str, ...]:
         resolution=o.get("resolution", params.resolution),
         profile=params.calc_profile,
         reflection_off_plane=bool(getattr(v, "reflection_off_plane", False)),
+        elev_deg=verdict_elevations(v),
+        gain_dbi=(o.get("gain_tx", params.gain_tx), o.get("gain_rx", params.gain_rx)),
     )
 
 

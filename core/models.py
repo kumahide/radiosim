@@ -129,6 +129,15 @@ VEG_COEFF_RANGE_GHZ: tuple[float, float] = (1.0, 6.0)
 #: （`issue_evidence/B-435_04_R_sweep.py`）。10 m では 12.3 dB 残る。
 VEG_END_CLEAR_M: float = 30.0
 
+#: 利得を正面の値のまま使っていると名乗る**仰角**のしきい値 [deg]（I-277・刻印 `gain_off_boresight`）。
+#: **その端の仰角の絶対値**がこれ以上で、かつ**その端の利得**が `GAIN_TILT_MIN_DBI` 以上のときだけ出す
+#: （2026-12-18 経営者の選択）＝効いていない回線では名乗らない（[[B-131]] の原則）。
+#: 計算は変えない（機種別の放射パターンは持たない＝Link 1.x でやらないこと）。全プロファイルで出す。
+#: 目安（無指向性の利得から縦の半値幅を見積もった概算）＝12 dBi は 3° で約 2.6 dB・8 dBi は 3° で約 0.4 dB。
+GAIN_TILT_ELEV_DEG: float = 3.0
+#: 同じ刻印の**利得**のしきい値 [dBi]（2 dBi 程度の無指向性では縦の半値幅が広く、効かない）。
+GAIN_TILT_MIN_DBI: float = 8.0
+
 #: 等価地球半径係数 K の標準大気値（**製品はこの 1 値だけを使う**＝利用者は選べない）。
 #: ⚠️ **ライス K ファクターとは無関係**（名前が似ているだけ・`k_factor` は別物）。
 #: 🔑 **刻印の対象**＝K が下がる時間帯（サブリフラクション）は地形の見かけの凸量が
@@ -167,6 +176,7 @@ SCOPE_NOTE_ORDER: tuple[str, ...] = (
     "env_empirical",
     "ground_reflection",
     "reflection_off_plane",  # 反射点の地面が平らでなく、地面反射の幅を見積もれない（v3・その回線だけ＝B-434）
+    "gain_off_boresight",    # 仰角が大きい端の高利得アンテナ＝利得は正面の値のまま（全プロファイル・I-277）
     "earth_k_fixed",
     "diff_bullington",    # Bullington は離れた尾根で小さめに出る＋球面項が無い
 ) + SCOPE_RESOLUTION + (
@@ -197,6 +207,10 @@ ASSUMPTIONS: tuple[Assumption, ...] = tuple(
         ("vegetation_clear_near_ends",
          "両端から 30 m 以内の植生は回折の障害物に入れず、植生減衰（吸収）だけで数える（v3・経験則の幅）",
          ("veg_end_clear",), "test_the_end_clearing_is_declared_only_for_v3_with_vegetation", "B-435"),
+        ("boresight_gain", "入力した利得は正面の値＝仰角の方向での利得の低下を計算に入れない"
+         f"（仰角 {GAIN_TILT_ELEV_DEG:g}° 以上かつ利得 {GAIN_TILT_MIN_DBI:g} dBi 以上の端だけ名乗る）",
+         ("gain_off_boresight",), "test_the_boresight_gain_is_declared_only_for_a_steep_high_gain_end",
+         "I-277"),
         ("diffraction_and_vegetation_add", "遮蔽区間では回折損と植生減衰を直列に足す",
          ("diff_veg_serial",), "test_the_serial_sum_is_declared_only_when_there_is_vegetation", "B-132"),
         ("bare_earth_surface", "DEM は地表面＝建物・樹木を含まない",
@@ -220,6 +234,8 @@ def scope_notes(
     resolution: str = "",
     profile: str = calc_profile.DEFAULT_PROFILE,
     reflection_off_plane: bool = False,
+    elev_deg: "tuple[float, float] | None" = None,
+    gain_dbi: "tuple[float, float]" = (0.0, 0.0),
 ) -> tuple[str, ...]:
     """この条件の結果に付く**適用範囲の刻印**を、帳票の並びで返す（純述語）。
 
@@ -235,7 +251,11 @@ def scope_notes(
                      刻印なので、製品の経路は必ず渡す**（`tests/test_calc_profile.py`）
         reflection_off_plane: その回線で、反射点の地面が平らでなく地面反射の包絡線を出さなかった
                      （`verdict.Verdict.reflection_off_plane`・v3・B-434）。🔑 **地形で決まる
-                     唯一の刻印**＝式の定数だけでは決まらないので、判定の答えを受け取る
+                     刻印**＝式の定数だけでは決まらないので、判定の答えを受け取る
+        elev_deg:    両端の仰角 (TX→RX, RX→TX) [deg]（`verdict.Verdict.elev_tx_deg`／`elev_rx_deg`
+                     ＝`end_elevation_angles`）。None なら仰角の刻印を出さない（地形の無い口）
+        gain_dbi:    両端の利得 (TX, RX) [dBi]（条件探索は上書きの値）。`elev_deg` と組で
+                     `gain_off_boresight` を決める（I-277・全プロファイル）
 
     ⚠️ **計算していない項目の刻印は付けない**＝降雨率 0 の回線に「降雨は範囲外」と
     書くと、読み手は*降雨を見込んだのに落とされた*と読む。**出したのは「使った式の
@@ -249,6 +269,9 @@ def scope_notes(
 
     if reflection_off_plane:
         hits.add("reflection_off_plane")
+
+    if elev_deg is not None and gain_off_boresight(elev_deg, gain_dbi):
+        hits.add("gain_off_boresight")
 
     if float(rain_rate) > 0.0:
         if freq_ghz < RAIN_MIN_GHZ:
@@ -284,6 +307,30 @@ def scope_notes(
         hits.add(f"resolution_{resolution}")
 
     return tuple(k for k in SCOPE_NOTE_ORDER if k in hits)
+
+
+def gain_off_boresight(elev_deg, gain_dbi) -> bool:
+    """どちらかの端で、仰角が大きく利得も高い＝正面の利得のまま使うと効いてくる（I-277）。
+
+    🔑 **端ごとに組で見る**＝TX の仰角と RX の利得を組み合わせない（その端のアンテナの話）。
+    `nan` の仰角は「大きい」と言わない（比較が偽になる）。
+    """
+    return any(abs(float(el)) >= GAIN_TILT_ELEV_DEG and float(g) >= GAIN_TILT_MIN_DBI
+               for el, g in zip(elev_deg, gain_dbi))
+
+
+def end_elevation_angles(terrain: "TerrainProfile", h_tx: float, h_rx: float) -> tuple[float, float]:
+    """両端から相手を見た仰角 (TX→RX, RX→TX) [deg]（I-277 の刻印・画面の「アンテナの向き」と同じ値）。
+
+    両端の標高は計算と同じ `elevs_with_curve` の端（曲率の補正は端で 0・欠けた標高は 0 m）＝
+    斜距離と同じ両端の高さ。曲率は地形の断面と同じ等価地球係数（`webui/worker.py::_aim_fields`）。
+    """
+    tx_abs = float(terrain.elevs_with_curve[0]) + float(h_tx)
+    rx_abs = float(terrain.elevs_with_curve[-1]) + float(h_rx)
+    dist_m = float(terrain.horiz_dist_km) * 1000.0
+    k = float(terrain.earth_k)
+    return (elevation_angle_deg(tx_abs, rx_abs, dist_m, earth_k=k),
+            elevation_angle_deg(rx_abs, tx_abs, dist_m, earth_k=k))
 
 
 def scope_notes_union(note_groups) -> tuple[str, ...]:

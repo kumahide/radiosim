@@ -87,6 +87,10 @@ class Verdict:
     dem_fetch_failed:  int = 0               # 通信の失敗の標本の数
     reviewed:          bool = False          # 前提を振る方式で判定した（v2）＝開示の字を出す
     reflection_off_plane: bool = False       # 反射点の地面が平らでなく地面反射を振らなかった（v3・B-434）
+    # 両端から相手を見た仰角 [deg]（`models.end_elevation_angles`・全プロファイル＝I-277 の刻印
+    # `gain_off_boresight` の材料）。判定の語は動かさない。
+    elev_tx_deg:       "float | None" = None
+    elev_rx_deg:       "float | None" = None
 
 
 def word_for_margin(margin: float) -> str:
@@ -171,13 +175,17 @@ def judge(terrain: models.TerrainProfile, h_tx: float, h_rx: float, params,
     """
     no_tile, invalid, failed = _status_counts(terrain.dem_status)
     base_word = word_for_margin(base_margin)
+    # 🔑 仰角は全プロファイルの全部の枝に載せる（I-277＝開示だけ・v1 の早い return も）。
+    el_tx, el_rx = models.end_elevation_angles(terrain, h_tx, h_rx)
     if not calc_profile.reviews_assumptions(params.calc_profile):
         return Verdict(base_word, base_margin, dem_no_tile=no_tile,
-                       dem_invalid_pixel=invalid, dem_fetch_failed=failed)
+                       dem_invalid_pixel=invalid, dem_fetch_failed=failed,
+                       elev_tx_deg=el_tx, elev_rx_deg=el_rx)
     raw = np.asarray(terrain.raw_elevs, dtype=float)
     if failed or bool(np.isnan(raw).any()):
         return Verdict(ERROR, base_margin, dem_no_tile=no_tile,
-                       dem_invalid_pixel=invalid, dem_fetch_failed=failed, reviewed=True)
+                       dem_invalid_pixel=invalid, dem_fetch_failed=failed, reviewed=True,
+                       elev_tx_deg=el_tx, elev_rx_deg=el_rx)
 
     veg = params.veg_h
     vegs = [veg] if veg <= 0.0 else [veg * (1 - VEG_PERTURB_FRAC), veg, veg * (1 + VEG_PERTURB_FRAC)]
@@ -232,4 +240,5 @@ def judge(terrain: models.TerrainProfile, h_tx: float, h_rx: float, params,
         REVIEW if flips else base_word, base_margin,
         worst_margin=min(margins), best_margin=max(margins), flipped_by=flipped_by,
         combinations=n_combos, dem_no_tile=no_tile, dem_invalid_pixel=invalid,
-        dem_fetch_failed=failed, reviewed=True, reflection_off_plane=reflection.off_plane)
+        dem_fetch_failed=failed, reviewed=True, reflection_off_plane=reflection.off_plane,
+        elev_tx_deg=el_tx, elev_rx_deg=el_rx)

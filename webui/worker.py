@@ -149,14 +149,10 @@ def _aim_fields(terrain: Any, params: Any) -> "dict[str, str]":
     両端の標高は計算と同じ `elevs_with_curve` の端（曲率の補正は端で 0・欠けた標高は計算と
     同じく 0 m）＝斜距離と同じ両端の高さから出す。仰角の曲率は地形の断面と同じ等価地球係数。
     """
-    tx_abs = float(terrain.elevs_with_curve[0]) + float(params.h_tx)
-    rx_abs = float(terrain.elevs_with_curve[-1]) + float(params.h_rx)
-    dist_m = float(terrain.horiz_dist_km) * 1000.0
-    k = float(terrain.earth_k)
     az_tx = models.bearing_deg(params.lat_tx, params.lon_tx, params.lat_rx, params.lon_rx)
     az_rx = models.bearing_deg(params.lat_rx, params.lon_rx, params.lat_tx, params.lon_tx)
-    el_tx = models.elevation_angle_deg(tx_abs, rx_abs, dist_m, earth_k=k)
-    el_rx = models.elevation_angle_deg(rx_abs, tx_abs, dist_m, earth_k=k)
+    # 仰角は判定の刻印（I-277）と同じ 1 本＝`models.end_elevation_angles`。
+    el_tx, el_rx = models.end_elevation_angles(terrain, params.h_tx, params.h_rx)
     return {"aim_tx": f"{az_tx:.1f} / {el_tx:+.1f}",
             "aim_rx": f"{az_rx:.1f} / {el_rx:+.1f}"}
 

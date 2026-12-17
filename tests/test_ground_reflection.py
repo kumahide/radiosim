@@ -204,6 +204,52 @@ class TestFlatGround:
         assert "reflection_off_plane" in report_common.csv_scope_notes(params, r3).split(";")
 
 
+class TestBoresightGain:
+    """I-277: 仰角の大きい回線で高利得のアンテナ＝利得を正面の値のまま使うと名乗る（計算は変えない）。"""
+
+    @pytest.mark.parametrize("profile", ["v1", "v2", "v3"])
+    def test_every_profile_carries_the_end_angles_and_names_the_high_gain_end(self, profile):
+        """🔴 B-434 の回線（仰角 約 ±6.8°）＝2 dBi では出ず、RX を 12 dBi にすると出る。
+
+        判定はどのプロファイルでも両端の仰角を載せ（v1 の早い return の枝も）、画面の「アンテナの
+        向き」と同じ 1 本（`models.end_elevation_angles`）の値。CSV の列と report.txt の口へ届く。
+        """
+        from core import disclosure
+        from report import report_common
+        params, terrain = _shaped_link(360.0, profile)
+        r = sim.run_calculation(terrain, params.h_tx, params.h_rx, params)
+        el = models.end_elevation_angles(terrain, params.h_tx, params.h_rx)
+        assert (r.verdict.elev_tx_deg, r.verdict.elev_rx_deg) == el
+        assert abs(el[0]) > 3.0 and abs(el[1]) > 3.0
+        assert "gain_off_boresight" not in disclosure.scope_keys(params, result=r)
+        margin = r.actual_margin
+        params.gain_rx = 12.0
+        r12 = sim.run_calculation(terrain, params.h_tx, params.h_rx, params)
+        assert r12.actual_margin == pytest.approx(margin + 12.0 - _B434_INPUT["gain_rx"])
+        assert "gain_off_boresight" in disclosure.scope_keys(params, result=r12)
+        assert "gain_off_boresight" in report_common.csv_scope_notes(params, r12).split(";")
+
+    def test_the_scenario_override_of_the_gain_is_what_counts(self):
+        """条件探索の上書きの利得で決まる（ベースの利得ではなく、その条件の利得）。"""
+        from core import disclosure
+        params, terrain = _shaped_link(360.0, "v2")
+        r = sim.run_calculation(terrain, params.h_tx, params.h_rx, params)
+        assert "gain_off_boresight" in disclosure.scope_keys(params, {"gain_tx": 10.0}, r)
+        assert "gain_off_boresight" not in disclosure.scope_keys(params, {"freq_mhz": 920.0}, r)
+
+    def test_report_txt_names_it(self, tmp_path):
+        """report.txt（`simulation` が `models.scope_notes` を直に呼ぶ口）にも届く。"""
+        from core import i18n
+        params, terrain = _shaped_link(360.0, "v2")
+        params.gain_tx = 12.0
+        r = sim.run_calculation(terrain, params.h_tx, params.h_rx, params)
+        sim._save_report(r, params, params.h_tx, params.h_rx, str(tmp_path), terrain=terrain)
+        text = (tmp_path / "report.txt").read_text(encoding="utf-8")
+        head = i18n.t("html_scope_gain_off_boresight").split("{")[0][:10]
+        assert head in text
+        assert "{deg}" not in text and "{dbi}" not in text
+
+
 def test_does_not_change_existing_pipeline():
     """このモジュールを import・呼び出しても既存の計算結果は1桁も動かない（回帰）。"""
     link = LINKS["tokyo_urban_2400"]

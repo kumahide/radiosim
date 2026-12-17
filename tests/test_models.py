@@ -1182,6 +1182,25 @@ class TestScopeNotes:
         keys = models.scope_notes(2400.0, veg_h=veg_h, profile=profile)
         assert ("veg_end_clear" in keys) is expected
 
+    @pytest.mark.parametrize("elev,gain,expected", [
+        ((3.0, -3.1), (8.0, 8.0), True),       # 両方の端が条件を満たす
+        ((-3.0, 0.5), (8.0, 12.0), True),      # 下向きも同じ（絶対値）
+        ((2.9, -2.9), (12.0, 12.0), False),    # 仰角が足りない
+        ((6.8, -6.8), (2.0, 2.0), False),      # 低利得（B-434 の回線＝2 dBi）
+        ((6.8, 0.5), (2.0, 12.0), False),      # 🔑 TX の仰角と RX の利得を組み合わせない
+        (None, (12.0, 12.0), False),           # 仰角を知らない口は名乗らない
+        ((float("nan"), 0.0), (12.0, 12.0), False),
+    ])
+    @pytest.mark.parametrize("profile", [calc_profile.V1, calc_profile.V2, calc_profile.V3])
+    def test_the_boresight_gain_is_declared_only_for_a_steep_high_gain_end(
+            self, elev, gain, expected, profile):
+        """I-277: 利得を正面の値のまま使うと名乗るのは、**その端**の仰角の絶対値 3° 以上かつ
+        利得 8 dBi 以上のときだけ（2026-12-18 経営者の選択）。全プロファイルで同じ（計算は変えない）。
+        """
+        keys = models.scope_notes(2400.0, profile=profile, elev_deg=elev, gain_dbi=gain)
+        assert ("gain_off_boresight" in keys) is expected
+        assert models.GAIN_TILT_ELEV_DEG == 3.0 and models.GAIN_TILT_MIN_DBI == 8.0
+
     def test_the_order_still_lists_every_note_exactly_once(self):
         """並びの表が**出る条件から独立**していること（I-116 で 2 つが分かれた）。
 
