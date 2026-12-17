@@ -120,10 +120,47 @@ _SKIP_SUFFIX = (".pyi", ".h", ".c", ".pxd", ".lib", ".a")
 #: 2 つの解釈系が同じかを比べる問い（版の 5 つ組とポインタの幅＝vendor の .pyd が載るか）。
 INTERPRETER_PROBE = "import struct, sys; print(tuple(sys.version_info), struct.calcsize('P') * 8)"
 
+#: `pythonw.exe` が隣に無いときに出す文（B-459）。日本語の行と英語の行。
+#: ⚠️ `;` を入れない（`findstr` の行を `;` で切る）。念のため cmd の特殊文字（`& | < > ^ %` と括弧）も避ける。
+LAUNCHER_MISSING_LINES = (
+    "pythonw.exe が、このファイルと同じフォルダにありません。",
+    "zip の展開が途中で止まったか、セキュリティ対策ソフトが取り除いた可能性があります。",
+    "zip を展開し直してから、もう一度起動してください。",
+    "",
+    "pythonw.exe was not found next to this file.",
+    "Please extract the zip again and start the app once more.",
+)
+
+
 #: ポータブル版の起こし方（zip のときだけ置く）。`start` で起こすので黒い窓は一瞬で閉じる。
 #: 作業フォルダを移さない＝基準は `pythonw.exe` の隣（`config.app_base_dir`）。
+#: `pythonw.exe` が無いときは、Windows の「見つかりません」の窓（パスしか言わない）の代わりに、
+#: 何をすればよいかを書いて止まる（B-459＝会社 PC で展開し直したら直った）。
+#: 🔑 文字コード＝UTF-8（BOM なし）。⛔ cmd に日本語の行を実行させない＝`chcp 65001` の後に
+#: `echo 日本語` を並べた形は、cmd が行を読み飛ばした（2026-12-17 の試験で 3 行中 2 行が
+#: 抜けた回があった）。知らせの文は `exit /b` より後ろに行頭 `::;` の注釈で置き、
+#: `findstr` で取り出して出す＝cmd が読んで実行する行は全部 ASCII のまま。
+LAUNCHER_MSG_PREFIX = "::;"
+
+
 def launcher_cmd(entry: str = DEFAULT_ENTRY) -> str:
-    return f'@echo off\r\nstart "" "%~dp0pythonw.exe" -m {entry}\r\n'
+    lines = [
+        "@echo off",
+        'if exist "%~dp0pythonw.exe" (',
+        f'  start "" "%~dp0pythonw.exe" -m {entry}',
+        "  exit /b 0",
+        ")",
+        "chcp 65001 >nul",
+        "echo.",
+        f'for /f "tokens=1* delims=;" %%a in (\'findstr /b /c:"{LAUNCHER_MSG_PREFIX}" "%~f0"\') do echo.%%b',
+        "echo.",
+        'echo "%~dp0"',
+        "echo.",
+        "pause",
+        "exit /b 1",
+        *[LAUNCHER_MSG_PREFIX + t for t in LAUNCHER_MISSING_LINES],
+    ]
+    return "".join(line + "\r\n" for line in lines)
 
 
 LAUNCHER_CMD = launcher_cmd()
@@ -578,7 +615,8 @@ def write_zip(root: str, zip_path: str, entry: str = DEFAULT_ENTRY, *,
     """ポータブル版＝portable.txt と起動の .cmd（`<name>.cmd`）を足して、フォルダごと固める。"""
     with open(os.path.join(root, "portable.txt"), "w", encoding="ascii") as f:
         f.write("\n")
-    with open(os.path.join(root, f"{name}.cmd"), "w", encoding="ascii", newline="") as f:
+    # UTF-8（BOM なし）＝BOM があると 1 行目の `@echo off` が読めない（B-459）
+    with open(os.path.join(root, f"{name}.cmd"), "w", encoding="utf-8", newline="") as f:
         f.write(launcher_cmd(entry))
     if os.path.exists(zip_path):
         os.remove(zip_path)

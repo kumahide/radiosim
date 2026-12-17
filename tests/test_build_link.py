@@ -14,6 +14,7 @@ import importlib.metadata as md
 import importlib.util
 import mimetypes
 import os
+import subprocess  # nosec B404 ─ 試験が自分で書いた起動の .cmd を cmd.exe で走らせるだけ
 import xml.etree.ElementTree as ET  # nosec B405 ─ リポジトリの SVG と試験の文字列だけ
 
 import pytest
@@ -259,9 +260,54 @@ class TestVersionAndFiles:
         assert bl.skip_file(rel) is skip
 
     def test_launcher_starts_pythonw_with_the_module_next_to_itself(self):
-        assert '"%~dp0pythonw.exe" -m webui' in bl.LAUNCHER_CMD
+        assert 'start "" "%~dp0pythonw.exe" -m webui\r\n' in bl.LAUNCHER_CMD
         assert bl.LAUNCHER_CMD.startswith("@echo off\r\n")
-        assert bl.LAUNCHER_CMD.isascii()
+
+    def test_launcher_runs_only_ascii_lines(self):
+        """cmd が実行する行は全部 ASCII＝日本語は `exit /b` の後ろの注釈行にだけある（B-459）。
+
+        🔴 `chcp 65001` の後に `echo 日本語` を並べた形は、cmd が行を読み飛ばした。
+        """
+        lines = bl.LAUNCHER_CMD.split("\r\n")
+        msg = [ln for ln in lines if ln.startswith(bl.LAUNCHER_MSG_PREFIX)]
+        run = lines[:lines.index(msg[0])]
+        assert all(ln.isascii() for ln in run)
+        assert run[-1] == "exit /b 1"  # 注釈行へは実行が届かない
+        assert [ln[len(bl.LAUNCHER_MSG_PREFIX):] for ln in msg] == list(bl.LAUNCHER_MISSING_LINES)
+        assert "\n" not in bl.LAUNCHER_CMD.replace("\r\n", "")
+
+    def test_missing_lines_have_no_cmd_metacharacters(self):
+        for t in bl.LAUNCHER_MISSING_LINES:
+            assert not set(t) & set(";&|<>^%()!\""), t
+
+    def test_written_launcher_is_utf8_without_bom(self, tmp_path):
+        root = tmp_path / bl.APP_DIR_NAME
+        root.mkdir()
+        bl.write_zip(str(root), str(tmp_path / "x.zip"))
+        raw = (root / f"{bl.APP_DIR_NAME}.cmd").read_bytes()
+        assert not raw.startswith(b"\xef\xbb\xbf")
+        assert raw.decode("utf-8") == bl.LAUNCHER_CMD
+
+    @pytest.mark.skipif(os.name != "nt", reason="cmd.exe は Windows だけ")
+    def test_launcher_explains_when_pythonw_is_missing(self, tmp_path):
+        """`pythonw.exe` の無いフォルダで走らせると、日本語の知らせを出して止まる（B-459）。
+
+        🔴 2026-12-17 に会社 PC で、展開したフォルダから起こしたのに Windows の
+        「pythonw.exe が見つかりません」の窓だけが出た（展開し直したら直った）。
+        """
+        d = tmp_path / "フォルダ (x86) & 試し"  # 空白・括弧・& の入った置き場でも崩れない
+        d.mkdir()
+        cmd = d / "RadioSimLink.cmd"
+        cmd.write_bytes(bl.LAUNCHER_CMD.encode("utf-8"))
+        # エクスプローラーのダブルクリックと同じ `cmd /c ""パス""` の形で渡す（リストで渡すと
+        # `&` を含むパスを cmd が切る＝試験の側の崩れで、.cmd の中身とは関係しない）
+        done = subprocess.run(f'cmd.exe /d /c ""{cmd}""', input=b"\r\n",
+                              capture_output=True, timeout=30)
+        out = done.stdout.decode("utf-8")
+        assert done.returncode == 1
+        got = [ln for ln in out.split("\r\n") if ln in bl.LAUNCHER_MISSING_LINES and ln]
+        assert got == [t for t in bl.LAUNCHER_MISSING_LINES if t]  # 抜けも重なりも無い
+        assert str(d) in out
 
 
 class TestOuterPackages:
@@ -316,7 +362,8 @@ class TestOuterPackages:
             bl.check_entry("nomain", pk)
 
     def test_launcher_follows_the_entry(self):
-        assert bl.launcher_cmd("outer").endswith('"%~dp0pythonw.exe" -m outer\r\n')
+        assert 'start "" "%~dp0pythonw.exe" -m outer\r\n' in bl.launcher_cmd("outer")
+        assert "-m webui" not in bl.launcher_cmd("outer")
         assert bl.LAUNCHER_CMD == bl.launcher_cmd(bl.DEFAULT_ENTRY)
 
 
