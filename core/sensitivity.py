@@ -14,9 +14,10 @@ sensitivity.py
   植生高±／環境区分1段／回折 single⇄bullington／
   回折+植生の合成（B-132・和⇄大きいほう）／解像度（B-128・要 DEM 再取得）／
   地面反射の包絡線（`core/ground_reflection.py`）。
-  ⛔ **DEM 標高±は 3.4RC1 から出さない**（B-232＝一律シフトでは幅が原理的に
-  ゼロで、帳票が「変化なし」と誤った開示を出していた）。多ホップの argmin も
-  同じ摂動を使うため注記ごと止めている（Pro の `radiosim_pro/report_multihop.py`）。設計し直しは 3.5。
+  DEM 標高±＝**計算プロファイル v3 だけが出す**（B-232・Link 1.1）＝両端を据え置き、途中の
+  地形だけを ±3 m 動かす（`perturb_mid_terrain`）。⛔ v1・v2 は出さない＝3.4RC1 から伏せた
+  一律シフトは幅が原理的にゼロで、帳票が「変化なし」と誤った開示を出していた。多ホップの
+  argmin の注記は Pro の `radiosim_pro/report_multihop.py` が止めたまま（表示はステージ4）。
 
 ステージ4 は**計算のみ**。帳票への表示配線はステージ6。
 """
@@ -38,13 +39,23 @@ from core.assumptions import OPEN, Assumption
 ASSUMPTIONS: tuple[Assumption, ...] = (
     Assumption("resolution_axis_reaches_no_report", "解像度の軸は計算できても、どの帳票にも出ない",
                OPEN, issue="B-231"),
-    Assumption("no_dem_elevation_axis", "DEM 標高 ±3 m の軸は一律シフトでは幅が常に 0 なので出さず、伏せたまま",
-               OPEN, test="tests/test_sensitivity.py::test_dem_elev_axis_is_not_emitted", issue="B-232"),
+    # ⚠️ 既定の方式（いまは v2）の話＝既定を v3 へ切り替えるコミットでこの行を外す
+    # （`tests/test_sensitivity.py::test_the_dem_axis_declaration_follows_the_default_profile` が赤で知らせる）。
+    Assumption("no_dem_elevation_axis",
+               "既定の方式（v2）は DEM 標高 ±3 m の軸を出さない（一律シフトでは幅が常に 0）＝v3 だけが途中の地形を動かして出す",
+               OPEN, test="tests/test_sensitivity.py::test_dem_elev_axis_is_not_emitted_before_v3", issue="B-232"),
 )
 
 #: DEM 標高の摂動量 [m]。根拠: `experiments/phase0_survey_accuracy.py` の
 #: 「10m メッシュ DEM 読み取り誤差 ±3.00m」（ユーザー確認済み・2026-09-13）。
 DEM_PERTURB_M: float = 3.0
+
+#: DEM 標高の摂動を両端から 0 → `DEM_PERTURB_M` へ線形に立ち上げる幅 [m]（v3・B-232）。
+#: 🔑 アンテナの足元（両端）は据え置く＝設置点の標高は測量や現地で分かる値で、誤るのは途中の
+#: DEM の読み、という想定。立ち上げずに途中だけ動かすと、アンテナの真横に 3 m の段が立って
+#: B-435 と同じ型の壁を作る。幅は B-435 の `models.VEG_END_CLEAR_M` と同じ 30 m
+#: （2026-12-18 経営者の選択）＝同じ値だが意味は別なので定数も別に持つ。
+DEM_PERTURB_RAMP_M: float = 30.0
 
 #: 植生高の摂動率。絶対量でなく相対値にする理由＝低木〜高木まで一律の絶対量では
 #: 非現実的な幅になる（ユーザー確認済み・2026-09-13）。
@@ -134,7 +145,10 @@ def rebuild_terrain(
 def shift_dem(terrain: models.TerrainProfile, delta_m: float) -> models.TerrainProfile:
     """`terrain` の標高を一律 `delta_m` だけ底上げ/沈める（緯度経度を使わない軽量版）。
 
-    🔑 **多ホップの argmin（ステージ6・Pro の `radiosim_pro/report_multihop.py`）専用**＝`rebuild_terrain` は
+    ⚠️ **余裕度を動かさない**（B-232＝`tests/test_sensitivity.py::test_uniform_dem_shift_is_inert` が
+    固定する根拠）＝製品の軸は v3 の `perturb_mid_terrain`。ここは「一律では幅が出ない」ことの証人。
+
+    🔑 3.4 では多ホップの argmin（ステージ6・Pro の `radiosim_pro/report_multihop.py`）専用だった＝`rebuild_terrain` は
     緯度経度から水平距離・曲率補正を作り直すが、DEM の系統誤差は**曲率と無関係に
     標高だけ動く**ので、既存の曲率補正量（`elevs_with_curve − raw_elevs`、`nan` は
     0 扱い）を保ったまま両方へ同じ量を足すだけでよい。`report.batch.PathResult`
@@ -153,6 +167,44 @@ def shift_dem(terrain: models.TerrainProfile, delta_m: float) -> models.TerrainP
         raw_elevs        = new_raw,
         elevs_with_curve = new_calc_base + curvature_correction,
     )
+
+
+def perturb_mid_terrain(
+    terrain: models.TerrainProfile, delta_m: float, ramp_m: float = DEM_PERTURB_RAMP_M,
+) -> models.TerrainProfile:
+    """両端を据え置き、途中の地形だけを `delta_m` 動かす（v3 の DEM 標高の軸・B-232）。
+
+    重み＝端からの距離 `min(d, D − d)` を `ramp_m` で割って [0, 1] に収めた値。両端の標本は
+    重み 0（見通し線の基準＝アンテナの足元が動かない）、端から `ramp_m` より内側は
+    `delta_m` そのもの。経路が `2 × ramp_m` より短いと、真ん中でも `delta_m` に届かない。
+
+    🔑 一律のずらし（`shift_dem`）と違い、見通し線と途中の地形の離れが変わる＝回折・遮蔽率・
+    植生の吸収が動く。曲率補正量は `shift_dem` と同じく保つ。`nan`（DEM 取得失敗の標本）は
+    `nan` のまま。標本の位置は `d_km_axis` で引く（等間隔とは限らない・B-150）。
+    """
+    raw = np.asarray(terrain.raw_elevs, dtype=float)
+    curve = np.asarray(terrain.elevs_with_curve, dtype=float)
+    curvature_correction = curve - np.where(np.isnan(raw), 0.0, raw)
+    d_m = np.asarray(terrain.d_km_axis, dtype=float) * 1000.0
+    total_m = terrain.horiz_dist_km * 1000.0
+    weight = np.clip(np.minimum(d_m, total_m - d_m) / ramp_m, 0.0, 1.0)
+    new_raw = raw + delta_m * weight
+    new_calc_base = np.where(np.isnan(new_raw), 0.0, new_raw)
+    return dataclasses.replace(
+        terrain,
+        raw_elevs        = new_raw,
+        elevs_with_curve = new_calc_base + curvature_correction,
+    )
+
+
+def mid_terrain_perturbation(delta_m: float) -> "Callable[[HopInputs], HopInputs]":
+    """`compute_multihop_argmin` に渡す摂動＝全ホップの途中の地形を同じ向きに `delta_m` 動かす（B-232）。
+
+    🔑 各ホップの両端（中継点のアンテナの足元）は据え置く＝単一回線の軸と同じ想定。
+    """
+    def _perturb(hop: HopInputs) -> HopInputs:
+        return dataclasses.replace(hop, terrain=perturb_mid_terrain(hop.terrain, delta_m))
+    return _perturb
 
 
 def compute_link_sensitivity(
@@ -180,10 +232,8 @@ def compute_link_sensitivity(
         p_tx, gain_tx, gain_rx, sens, profile,
     )
 
-    def margin_with(*, raw_elevs=None, veg_h_v=None, env_type_v=None, diff_method_v=None) -> float:
-        t = terrain
-        if raw_elevs is not None:
-            t = rebuild_terrain(terrain, lat_tx, lon_tx, lat_rx, lon_rx, raw_elevs)
+    def margin_with(*, terrain_v=None, veg_h_v=None, env_type_v=None, diff_method_v=None) -> float:
+        t = terrain if terrain_v is None else terrain_v
         return _margin_for(
             t, h_tx, h_rx, freq_mhz,
             veg_h if veg_h_v is None else veg_h_v,
@@ -195,16 +245,19 @@ def compute_link_sensitivity(
 
     axes: "dict[str, AxisRange]" = {}
 
-    # ── DEM 標高±（B-232 で 3.4RC1 から出さない）─────────────
+    # ── DEM 標高±（B-232・v3 だけ）─────────────────────────────
     # 🔴 **一律シフトでは幅が原理的にゼロになる**＝h_tx/h_rx は地表からの相対高
     # （AGL）なので、地形も両端も同じ量だけ動かすと LOS の基準線とクリアランスの
-    # 相対関係が一切変わらない。計算しても必ず `low == high == baseline` になり、
-    # 帳票は「変化なし：DEM 標高 ±3 m」と**事実に反する開示**を出していた
-    # （＝DEM の不確かさが margin に効かない、と読める）。⇒ **言えないなら名乗らない**
-    # （3.0a1 の刻印と同じ原則）。軸そのものをここで出さない。
-    # ⚠️ **摂動の与え方をどう設計し直すか（端点据え置き／区間ごと独立／軸を諦める）は
-    # 3.5 の判断**＝[[B-232]]。`DEM_PERTURB_M` と `shift_dem` はそのときのために残す。
-    # この性質は `tests/test_sensitivity.py::test_uniform_dem_shift_is_inert` が固定する。
+    # 相対関係が一切変わらない（`tests/test_sensitivity.py::test_uniform_dem_shift_is_inert`）。
+    # 3.4RC1〜v2 は帳票の「変化なし：DEM 標高 ±3 m」という**事実に反する開示**を止めるため
+    # 軸ごと伏せた（言えないなら名乗らない）。
+    # 🔑 v3 は両端を据え置き途中の地形だけを動かす（`perturb_mid_terrain`・2026-12-18 経営者の選択）。
+    # v1・v2 の帳票は当時のまま軸を出さない＝数字が動く直しは新しいプロファイルの側にだけ入れる。
+    if calc_profile.perturbs_mid_terrain(profile):
+        m_lo = margin_with(terrain_v=perturb_mid_terrain(terrain, -DEM_PERTURB_M))
+        m_hi = margin_with(terrain_v=perturb_mid_terrain(terrain, +DEM_PERTURB_M))
+        margins = [m_lo, m_hi, baseline_margin]
+        axes["dem_elev"] = AxisRange("dem_elev", baseline_margin, min(margins), max(margins))
 
     # ── 植生高± ────────────────────────────────────────────
     # 🔑 入力していない量は振らない（`scope_notes` の `veg_uniform` と同じ原則）。

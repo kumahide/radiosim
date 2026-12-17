@@ -17,6 +17,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from core import calc_profile
 from core import models
 from core import sensitivity as sv
 from core import simulation as sim
@@ -123,16 +124,90 @@ def test_dem_elev_perturbation_uses_documented_magnitude():
     assert sv.DEM_PERTURB_M == 3.0
 
 
+@pytest.mark.parametrize("profile", [calc_profile.V1, calc_profile.V2])
 @pytest.mark.parametrize("link_id", list(LINKS.keys()))
-def test_dem_elev_axis_is_not_emitted(link_id):
-    """DEM 標高の軸は出さない（B-232）。
+def test_dem_elev_axis_is_not_emitted_before_v3(link_id, profile):
+    """v1・v2 は DEM 標高の軸を出さない（B-232＝当時の帳票のまま）。
 
-    出すと帳票が「変化なし：DEM 標高 ±3 m」と**事実に反する開示**を書く
-    （下の `test_uniform_dem_shift_is_inert` が、その幅が原理的にゼロである
-    ことを示す）。3.5 で摂動の与え方を設計し直したら、このテストを外して
-    「幅が出ること」を要求する側へ書き換える。
+    一律シフトで出すと帳票が「変化なし：DEM 標高 ±3 m」と**事実に反する開示**を書く
+    （下の `test_uniform_dem_shift_is_inert` が、その幅が原理的にゼロであることを示す）。
     """
-    assert "dem_elev" not in _compute(link_id).axes
+    assert "dem_elev" not in _compute(link_id, profile=profile).axes
+
+
+@pytest.mark.parametrize("link_id", list(LINKS.keys()))
+def test_v3_emits_the_dem_elev_axis(link_id):
+    """v3 は DEM 標高の軸を出し、基準を挟む（B-232）。"""
+    result = _compute(link_id, profile=calc_profile.V3)
+    axis = result.axes["dem_elev"]
+    assert axis.low <= axis.baseline <= axis.high, (link_id, axis)
+
+
+def test_v3_dem_elev_axis_has_width_on_a_diffracting_link():
+    """回折の効く回線で、v3 の DEM 標高の軸に幅が出る（B-232 の症状＝幅 0 が消えた）。"""
+    axis = _compute("hiroshima_kure_ridge", profile=calc_profile.V3).axes["dem_elev"]
+    assert axis.high - axis.low > 0.1, axis
+
+
+def test_the_dem_axis_declaration_follows_the_default_profile():
+    """🔴 宣言 `no_dem_elevation_axis` が、製品の既定の方式と合っていること。
+
+    既定を v3 へ切り替えたら、既定の方式は軸を出す＝この宣言を外す（B-232）。
+    """
+    names = {a.name for a in sv.ASSUMPTIONS}
+    if calc_profile.perturbs_mid_terrain(calc_profile.DEFAULT_PROFILE):
+        assert "no_dem_elevation_axis" not in names
+    else:
+        assert "no_dem_elevation_axis" in names
+
+
+class TestPerturbMidTerrain:
+    """`perturb_mid_terrain`＝両端を据え置き、途中だけを動かす（B-232）。"""
+
+    @pytest.mark.parametrize("link_id", list(LINKS.keys()))
+    def test_ends_stay_and_the_middle_moves(self, link_id):
+        link = LINKS[link_id]
+        params = _params(link["input"])
+        terrain = _terrain(link, params)
+        moved = sv.perturb_mid_terrain(terrain, sv.DEM_PERTURB_M)
+        diff = np.asarray(moved.raw_elevs) - np.asarray(terrain.raw_elevs)
+        diff_curve = np.asarray(moved.elevs_with_curve) - np.asarray(terrain.elevs_with_curve)
+        assert diff[0] == 0.0 and diff[-1] == 0.0
+        # 曲率補正量は保つ＝計算に使う面も同じだけ動く。
+        finite = ~np.isnan(diff)
+        np.testing.assert_allclose(diff_curve[finite], diff[finite], atol=1e-9)
+        # 0〜3 m の間に収まり、端から 30 m より内側は 3 m そのもの。
+        assert np.all((diff[finite] >= 0.0) & (diff[finite] <= sv.DEM_PERTURB_M + 1e-12))
+        d_m = np.asarray(terrain.d_km_axis) * 1000.0
+        total_m = terrain.horiz_dist_km * 1000.0
+        inner = finite & (d_m >= sv.DEM_PERTURB_RAMP_M) & (total_m - d_m >= sv.DEM_PERTURB_RAMP_M)
+        np.testing.assert_allclose(diff[inner], sv.DEM_PERTURB_M)
+
+    def test_no_step_next_to_the_antenna(self):
+        """アンテナの真横に段を作らない＝隣り合う標本の差は傾き 3 m／30 m を超えない。"""
+        link = LINKS["hiroshima_kure_ridge"]
+        params = _params(link["input"])
+        terrain = _terrain(link, params)
+        moved = sv.perturb_mid_terrain(terrain, sv.DEM_PERTURB_M)
+        diff = np.asarray(moved.raw_elevs) - np.asarray(terrain.raw_elevs)
+        step = np.abs(np.diff(diff))
+        gap_m = np.diff(np.asarray(terrain.d_km_axis) * 1000.0)
+        slope_cap = sv.DEM_PERTURB_M / sv.DEM_PERTURB_RAMP_M
+        assert np.all(step <= gap_m * slope_cap + 1e-9)
+
+    def test_nan_stays_nan(self):
+        link = LINKS["tokyo_urban_2400"]
+        params = _params(link["input"])
+        terrain = _terrain(link, params)
+        raw = np.asarray(terrain.raw_elevs, dtype=float).copy()
+        raw[len(raw) // 2] = np.nan
+        holed = models.calculate_terrain_profile(
+            raw_elevs=raw, lat_tx=params.lat_tx, lon_tx=params.lon_tx,
+            lat_rx=params.lat_rx, lon_rx=params.lon_rx, frac_axis=params.sample_fracs,
+        )
+        moved = sv.perturb_mid_terrain(holed, sv.DEM_PERTURB_M)
+        assert np.isnan(moved.raw_elevs[len(raw) // 2])
+        assert np.isfinite(moved.elevs_with_curve).all()
 
 
 @pytest.mark.parametrize("link_id", list(LINKS.keys()))
@@ -195,3 +270,21 @@ def test_multihop_argmin_can_flip():
 
     flipped_idx, _ = sv.compute_multihop_argmin(hops, _flip)
     assert flipped_idx == 0
+
+
+def test_multihop_mid_terrain_perturbation_moves_the_hops():
+    """`mid_terrain_perturbation` を argmin へ渡すと、全ホップの余裕度が同じ向きの摂動で動く
+    （B-232＝一律シフトでは律速の入れ替わりが原理的に起きなかった）。"""
+    link = LINKS["hiroshima_kure_ridge"]
+    params = _params(link["input"])
+    hop = sv.HopInputs(
+        terrain=_terrain(link, params), h_tx=params.h_tx, h_rx=params.h_rx,
+        freq_mhz=params.freq_mhz, veg_h=params.veg_h, initial_k=params.k_factor,
+        diff_method=params.diff_method, env_type=params.env_type,
+        rain_rate=params.rain_rate, p_tx=params.p_tx, gain_tx=params.gain_tx,
+        gain_rx=params.gain_rx, sens=params.sens, profile=calc_profile.V3,
+    )
+    _, base = sv.compute_multihop_argmin([hop], lambda h: h)
+    _, up = sv.compute_multihop_argmin([hop], sv.mid_terrain_perturbation(+sv.DEM_PERTURB_M))
+    _, down = sv.compute_multihop_argmin([hop], sv.mid_terrain_perturbation(-sv.DEM_PERTURB_M))
+    assert up < base < down  # 途中の地形が上がれば回折が増えて余裕度が下がる
