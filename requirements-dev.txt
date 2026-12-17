@@ -15,11 +15,11 @@
 # To refresh: bump a pin, run the full suite + a build, then commit.
 
 # --- Test / coverage ---
-pytest==9.1.1
+pytest==9.2.0
 pytest-cov==7.1.0
 
 # --- Static analysis (same set the CI gates run) ---
 pyright==1.1.414
-ruff==0.17.2
+ruff==0.17.8
 bandit==1.9.4
 

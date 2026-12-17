@@ -58,14 +58,14 @@ def _same_content(a: str, b: str) -> bool:
 def _portable_dist_dir() -> str:
     """ポータブル版（`build.bat link`）の置き場＝名前は組み立てる道具に聞く（写さない）。"""
     sys.path.insert(0, os.path.join(_REPO, "buildtools"))
-    import build_link                # noqa: PLC0415（置き場の名前に必要なだけ）
+    import build_link                # noqa: PLC0415 （置き場の名前に必要なだけ）
     return os.path.join(_REPO, "dist", build_link.APP_DIR_NAME)
 
 
 def _appdata_config_dir() -> str:
     """インストーラ版（非ポータブル）が設定を読む場所を**製品のコードに聞く**。"""
     sys.path.insert(0, _REPO)
-    from core import config          # noqa: PLC0415（配置先の解決に必要なだけ）
+    from core import config          # noqa: PLC0415 （配置先の解決に必要なだけ）
     return os.path.dirname(config.USER_DEM_SOURCES_FILE.replace("/", os.sep))
 
 
