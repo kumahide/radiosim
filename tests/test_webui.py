@@ -26,6 +26,7 @@ import time
 
 import pytest
 
+from core import calc_profile
 from core import simulation as sim
 from core import units
 from webui import server as webserver
@@ -251,7 +252,7 @@ def test_the_row_names_dem_samples_used_as_0m():
 def test_the_calc_profile_is_always_named():
     # B-383＝状態の応答が計算方式を持ち、画面の字の表に v1／v2 の名乗りがある
     st = AppState()
-    assert st.wait(-1, 0)["calc_profile"] == "v2"
+    assert st.wait(-1, 0)["calc_profile"] == calc_profile.DEFAULT_PROFILE
     lab = webserver.labels()
     assert "{id}" in lab["calc_profile"] and "v1" in lab["calc_profile_v1"]
     assert "v2" in lab["calc_profile_v2"] and "{" not in lab["calc_profile_v2"]

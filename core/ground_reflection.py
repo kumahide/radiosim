@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from core import calc_profile
-from core.assumptions import GUARD, OPEN, Assumption
+from core.assumptions import GUARD, Assumption
 
 C_LIGHT: float = 299_792_458.0
 
@@ -55,7 +55,7 @@ CONSTRUCTIVE_GAIN_DB: float = 6.0
 ASSUMPTIONS: tuple[Assumption, ...] = (
     Assumption("arms_resolvable", "反射点から両端まで `MIN_ARM_M` 以上（端へ寄る反射点は 10m の DEM で分解できない）",
                GUARD, ("MIN_ARM_M",), "tests/test_ground_reflection.py::test_reflection_near_end_returns_none"),
-    # 🔑 **既定の v2 は入口で確かめる**（`envelope_for_link`＝回折損 > 0 なら出さない・B-338）。
+    # 🔑 **v2 以降（既定を含む）は入口で確かめる**（`envelope_for_link`＝回折損 > 0 なら出さない・B-338）。
     # ⚠️ v1（3.x のプロジェクトを当時の数字で開く旧方式）は遮蔽を見ずに出す＝旧方式の再現として
     # 意図して残す。製品の既定が v1 へ戻ったら open に戻す
     # ＝`tests/test_model_preconditions.py::TestTwoRayEnvelopePreconditions
@@ -65,15 +65,15 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
                "tests/test_model_preconditions.py::TestTwoRayEnvelopePreconditions"
                "::test_no_envelope_on_a_blocked_path",
                issue="B-338", origin="`experiments/phase0_two_ray.py`＝ドローン（機体は上空で直接波は常に届く）"),
-    # 🔑 **v3 は入口で確かめる**（`flat_ground_holds`・B-434）＝外れた回線は包絡線を出さず、
-    # 刻印 `reflection_off_plane` で「見積もれない」と名乗る。⚠️ 既定はまだ v2（地形の起伏を見ずに
-    # 出す）＝既定を v3 へ切り替えるコミットで GUARD（`enforced_by=("flat_ground_holds",)`）へ移す
-    # ＝`tests/test_model_preconditions.py::TestTwoRayEnvelopePreconditions
+    # 🔑 **既定の v3 は入口で確かめる**（`flat_ground_holds`・B-434）＝外れた回線は包絡線を出さず、
+    # 刻印 `reflection_off_plane` で「見積もれない」と名乗る。⚠️ v1・v2（前の版のファイルを当時の
+    # 数字で開く旧方式）は地形の起伏を見ずに出す＝旧方式の再現として意図して残す。製品の既定が
+    # v2 以前へ戻ったら OPEN に戻す＝`tests/test_model_preconditions.py::TestTwoRayEnvelopePreconditions
     # ::test_the_flat_ground_declaration_follows_the_default_profile` が赤で知らせる。
     Assumption("reflection_ground_is_flat",
                "反射点の地面が、両端の地面を結ぶ直線から低いほうのアンテナ高以上は外れない"
                "（平面大地の反射点と擦過角が実際の地形で成り立つ）",
-               OPEN, (),
+               GUARD, ("flat_ground_holds",),
                "tests/test_ground_reflection.py::TestFlatGround::test_a_valley_crossing_gets_no_envelope_in_v3",
                issue="B-434", origin="`experiments/phase0_two_ray.py`＝ドローン（反射面は地上局の前の平らな地面）"),
 )

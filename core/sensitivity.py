@@ -39,11 +39,10 @@ from core.assumptions import OPEN, Assumption
 ASSUMPTIONS: tuple[Assumption, ...] = (
     Assumption("resolution_axis_reaches_no_report", "解像度の軸は計算できても、どの帳票にも出ない",
                OPEN, issue="B-231"),
-    # ⚠️ 既定の方式（いまは v2）の話＝既定を v3 へ切り替えるコミットでこの行を外す
-    # （`tests/test_sensitivity.py::test_the_dem_axis_declaration_follows_the_default_profile` が赤で知らせる）。
-    Assumption("no_dem_elevation_axis",
-               "既定の方式（v2）は DEM 標高 ±3 m の軸を出さない（一律シフトでは幅が常に 0）＝v3 だけが途中の地形を動かして出す",
-               OPEN, test="tests/test_sensitivity.py::test_dem_elev_axis_is_not_emitted_before_v3", issue="B-232"),
+    # 🔑 DEM 標高の軸を出さない宣言（`no_dem_elevation_axis`・B-232）は、既定を v3 へ切り替えた
+    # コミットで外した＝既定の方式は途中の地形を動かして軸を出す。v1・v2 は旧方式の再現として出さない
+    # （`tests/test_sensitivity.py::test_dem_elev_axis_is_not_emitted_before_v3`）。既定が v2 以前へ
+    # 戻ったら宣言を戻す＝`test_the_dem_axis_declaration_follows_the_default_profile` が赤で知らせる。
 )
 
 #: DEM 標高の摂動量 [m]。根拠: `experiments/phase0_survey_accuracy.py` の

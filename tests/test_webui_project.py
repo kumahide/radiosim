@@ -166,14 +166,14 @@ def test_a_v1_file_opens_as_v1_and_is_saved_as_v1():
 
 
 def test_the_state_hands_the_method_to_the_calculation_and_to_the_terrain_key():
-    """方式は計算の写しから `SimParams` へ・地形の鍵（双線形か）も方式で変わる＝v2 の地形を使い回さない。"""
+    """方式は計算の写しから `SimParams` へ・地形の鍵（双線形か）も方式で変わる＝既定の地形を v1 で使い回さない。"""
     from core import simulation as sim
     st = AppState()
-    v2 = sim.SimParams(st.snapshot()[1])
+    default = sim.SimParams(st.snapshot()[1])
     st.update({}, profile=calc_profile.V1)
     v1 = sim.SimParams(st.snapshot()[1])
-    assert (v2.calc_profile, v1.calc_profile) == (calc_profile.V2, calc_profile.V1)
-    assert sim._terrain_cache_key(v1) != sim._terrain_cache_key(v2)
+    assert (default.calc_profile, v1.calc_profile) == (calc_profile.DEFAULT_PROFILE, calc_profile.V1)
+    assert sim._terrain_cache_key(v1) != sim._terrain_cache_key(default)
     with pytest.raises(ValueError):
         st.update({}, profile="v9")
     assert st.document()[2] == calc_profile.V1          # 知らない方式は何も変えない

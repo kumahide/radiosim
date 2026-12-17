@@ -311,8 +311,8 @@ def test_the_map_api_answers_409_before_a_result_503_without_tiles_then_the_png(
     png = base64.b64decode(body["png"])
     assert png.startswith(b"PNG:") and b"'A1'" in png
     # B-394＝絵の上に計算方式（画面の帯と同じ語）
-    from core import i18n
-    assert repr(i18n.t("webui_calc_profile").format(id="v2")).encode() in png
+    from core import calc_profile, i18n
+    assert repr(i18n.t("webui_calc_profile").format(id=calc_profile.DEFAULT_PROFILE)).encode() in png
     for bad in ({"item": "0"}, {"item": -1}, {"item": True}):
         assert _post_csv(web, "/api/image/map", bad)[0] == 400, bad
     assert _post_csv(web, "/api/image/map", {"item": 0})[0] == 200
