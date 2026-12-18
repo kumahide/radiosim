@@ -36,6 +36,7 @@ webui/worker.py
 行ごとの断面図（ステージ10c）＝見出しに全件の断面は載せない（1 件 1200 点×数十件で重い）。
 直近の作業面の各件の (地形, 入力) を版つきで手元に持ち、画面が行を選んだときに
 `profile_for(版, 件)` が 1 件だけ作る。版が今と違えば None（古い入力の断面を見せない）。
+REVIEW の件の「前提の内訳」（I-283）も同じ形＝`cases_for(版, 件)`（判定の組み合わせは全件で重い）。
 """
 
 from __future__ import annotations
@@ -53,6 +54,7 @@ from core import simulation as sim
 from core import scenario as scn
 from core import units
 from core import verdict as vd
+from core.sensitivity import VEG_PERTURB_FRAC
 from core.verdict import REVIEW
 from webui import sheets as sheets_mod
 from webui.profile import profile_fields
@@ -197,6 +199,76 @@ def _verdict_fields(result: Any) -> "dict[str, Any]":
     return fields
 
 
+#: 裏返る前提のうち、条件探索の入力で動かせるもの（I-283）＝植生高は掃引・環境区分と回折の方式は比較。
+#: 残り（合成・地面反射・無効画素の埋め直し）は利用者の入力ではない＝「入力では動かせない前提」と名乗る。
+_SENDABLE_AXES = ("veg_h", "env_type", "diff_method")
+#: 植生高を掃引で送るときの点数＝判定の振り幅（×(1±`VEG_PERTURB_FRAC`)）を 5% 刻みで（両端を含む）。
+_VEG_SWEEP_POINTS = 13
+
+
+def _case_text(axis: str, value: str) -> str:
+    """組み合わせで変えた前提 1 つの字（例「植生高 13 m」「環境区分 農村」）。"""
+    name = i18n.t(f"html_verdict_axis_{axis}")
+    if axis == "veg_h":
+        return f"{name} {value} m"
+    if axis == "env_type":
+        return f"{name} {i18n.t(f'env_{value}')}"
+    if axis == "diff_method":
+        return f"{name} {i18n.t(f'diff_opt_{value}')}"
+    if axis == "ground_reflection":
+        return f"{name} {value} dB"
+    if axis == "diff_veg_compose":
+        return i18n.t("webui_case_compose_max")
+    return i18n.t("webui_case_refilled")
+
+
+def _cases_fields(verdict: Any, params: Any) -> "dict | None":
+    """REVIEW の行の「前提の内訳」（I-283）＝判定が回した組み合わせごとの変えた前提・余裕度・判定と、
+    条件探索で確かめる口に渡す中身。REVIEW でない行・組を回していない行（v1・ERROR）は None。
+
+    並び＝基準を先頭に、裏返った組を上へ（変えた前提の少ない順・基準 OK なら悪い順・NG なら良い順）。
+    数値は判定と同じ（`Verdict.cases`）＝新しい計算はしない。
+    """
+    if verdict is None or verdict.word != REVIEW or not verdict.cases:
+        return None
+    base_word = vd.word_for_margin(verdict.base_margin)
+    sign = 1 if base_word == vd.OK else -1
+    rows = []
+    for moved, margin in verdict.cases:
+        word = vd.word_for_margin(margin)
+        rows.append({"moved": [_case_text(a, v) for a, v in moved], "n": len(moved),
+                     "margin": round(float(margin), units.DB_DECIMALS), "word": word,
+                     "flips": word != base_word})
+    rows.sort(key=lambda r: (r["n"] != 0, not r["flips"], r["n"], sign * r["margin"]))
+    fixed = [a for a in verdict.flipped_by if a not in _SENDABLE_AXES]
+    fields: dict[str, Any] = {"rows": rows}
+    if fixed:
+        fields["fixed"] = i18n.t("webui_cases_fixed").format(list=disclosure.flipped_list_text(fixed))
+    send: dict[str, Any] = {}
+    veg = float(params.veg_h)
+    if "veg_h" in verdict.flipped_by and veg > 0:
+        lo_v, hi_v = config.VALIDATION_RULES["veg_h"][:2]
+        lo = max(lo_v, veg * (1 - VEG_PERTURB_FRAC))
+        hi = min(hi_v, veg * (1 + VEG_PERTURB_FRAC))
+        send["sweep"] = {"axis": "veg_h", "from": f"{round(lo, 2):g}", "to": f"{round(hi, 2):g}",
+                         "points": str(_VEG_SWEEP_POINTS)}
+    compare: list[dict[str, str]] = []
+    if "env_type" in verdict.flipped_by:
+        env = params.env_type if params.env_type in models.ENV_COEFFS else models.ENV_DEFAULT
+        i = models.ENV_KEYS.index(env)
+        compare += [{"env_type": models.ENV_KEYS[j]} for j in (i - 1, i + 1)
+                    if 0 <= j < len(models.ENV_KEYS)]
+    if "diff_method" in verdict.flipped_by:
+        base_diff = models.normalize_diff_method(params.diff_method)
+        compare += [{"diff_method": d} for d in (models.DIFF_METHOD_SINGLE, models.DIFF_METHOD_MULTI)
+                    if d != base_diff]
+    if compare:
+        send["compare"] = compare
+    if send:
+        fields["send"] = send
+    return fields
+
+
 def _scope_lines(result: Any, params: Any, overrides: "dict | None" = None) -> "list[str]":
     """この結果に付く前提の刻印（B-393）＝帳票と同じ字・CSV の `scope_notes` 列と同じキー。"""
     return disclosure.handling_lines(disclosure.scope_keys(params, overrides, result))
@@ -268,12 +340,23 @@ class Worker:
             return None
         if not 0 <= item < len(shapes) or shapes[item] is None:
             return None
-        terrain, params = shapes[item]
+        terrain, params, _verdict = shapes[item]
         try:
             return self._profile(terrain, params)
         except Exception:
             logger.exception("webui: 行の断面図に失敗")
             return None
+
+    def cases_for(self, version: int, item: int) -> "dict | None":
+        """作業面の `item` 件目の「前提の内訳」（I-283）＝REVIEW の件だけ。版が古ければ None。"""
+        with self._lock:
+            shapes_version, shapes = self._shapes
+        if version != shapes_version or version != self.state.version:
+            return None
+        if not 0 <= item < len(shapes) or shapes[item] is None:
+            return None
+        _terrain, params, verdict = shapes[item]
+        return _cases_fields(verdict, params)
 
     def sheet_run(self) -> "tuple[str, Any] | None":
         """今の版の作業面の全件の結果＝`(面, 中身)`。そろっていなければ None（保存の元・10d）。
@@ -402,7 +485,8 @@ class Worker:
                     items.append(_item_fields(label, out.result, out.params, out.error,
                                               terrain=out.terrain))
                     has_shape = out.terrain is not None and out.params is not None
-                    shapes.append((out.terrain, out.params) if has_shape else None)
+                    shapes.append((out.terrain, out.params, getattr(out.result, "verdict", None))
+                                  if has_shape else None)
                     results.append(batch.PathResult(row=row, result=out.result, terrain=out.terrain,
                                                     params=out.params, error=out.error))
                 self._keep_shapes(version, list(shapes))     # 載せる前に＝行を選べば出る
@@ -447,8 +531,9 @@ class Worker:
                   "overrides": dict(p.overrides)}
                  for p in points]
         # 断面は全件が同じ地形＝空中線高の上書きだけが線を変える（`scenario._apply` と同じ入力）
-        self._keep_shapes(version, [(self._terrain, scn._apply(params, c.overrides))
-                                    for c in conds])
+        self._keep_shapes(version, [(self._terrain, scn._apply(params, c.overrides),
+                                     getattr(p.result, "verdict", None))
+                                    for c, p in zip(conds, points)])
         self._keep_run(version, "scenario", scn.ScenarioRun(
             kind=spec["mode"], base_params=params, terrain=self._terrain, points=points,
             axis=axis, axis_values=list(values)))

@@ -91,6 +91,16 @@ class Verdict:
     # `gain_off_boresight` の材料）。判定の語は動かさない。
     elev_tx_deg:       "float | None" = None
     elev_rx_deg:       "float | None" = None
+    # 判定が回した組み合わせ（I-283＝画面の「前提の内訳」の材料・語と幅は動かさない）＝
+    # ((変えた前提, その値の字) の並び, 余裕度 [dB]) の並び。前提の並びは `AXES` の順・
+    # 何も変えない組（基準）は前提が空。v1・ERROR は空（組を回していない）。値の字＝`CASE_*` の下。
+    cases:             tuple = ()
+
+
+#: 組み合わせの値の字（`Verdict.cases`）＝植生高は m の数（`f"{v:g}"`）・環境区分と回折の方式は
+#: 入力の鍵・地面反射は余裕度に足した dB（符号つき）・合成と埋め直しは下の字。
+CASE_COMPOSE_MAX: str = "max"
+CASE_REFILLED: str = "refilled"
 
 
 def word_for_margin(margin: float) -> str:
@@ -195,18 +205,22 @@ def judge(terrain: models.TerrainProfile, h_tx: float, h_rx: float, params,
     base_diff = models.normalize_diff_method(params.diff_method)
     diffs = [models.DIFF_METHOD_SINGLE, models.DIFF_METHOD_MULTI]
 
-    # (変えた前提の集合, 余裕度) を集める。
+    # (変えた前提の集合, 余裕度) を集める。`shown` は同じ並びで値の字つき（I-283＝内訳の画面へ）。
     cases: list[tuple[frozenset, float]] = []
+    shown: list[tuple[dict, float]] = []
     base_diff_loss = 0.0
     for v, e, d in itertools.product(vegs, envs, diffs):
-        changed = {name for name, moved in (
-            ("veg_h", v != veg), ("env_type", e != env), ("diff_method", d != base_diff)) if moved}
+        moved = {name: text for name, text, is_moved in (
+            ("veg_h", f"{v:g}", v != veg), ("env_type", e, e != env),
+            ("diff_method", d, d != base_diff)) if is_moved}
         m_sum, m_max, diff_loss = _margins(terrain, h_tx, h_rx, params, rain_rate,
                                            veg_h=v, env_type=e, diff_method=d)
-        if not changed:
+        if not moved:
             base_diff_loss = diff_loss
-        cases.append((frozenset(changed), m_sum))
-        cases.append((frozenset(changed | {"diff_veg_compose"}), m_max))
+        cases.append((frozenset(moved), m_sum))
+        cases.append((frozenset(moved) | {"diff_veg_compose"}, m_max))
+        shown.append((moved, m_sum))
+        shown.append(({**moved, "diff_veg_compose": CASE_COMPOSE_MAX}, m_max))
     n_combos = len(cases)
 
     # 地面反射の包絡線（v2 は遮られた経路で出さない＝B-338・v3 は平らでない地面でも出さない＝B-434）。
@@ -214,8 +228,10 @@ def judge(terrain: models.TerrainProfile, h_tx: float, h_rx: float, params,
         terrain, h_tx, h_rx, params.freq_mhz, diff_loss_db=base_diff_loss, profile=params.calc_profile)
     envelope = reflection.envelope
     if envelope is not None:
-        cases += [(c | {"ground_reflection"}, m + dm) for c, m in list(cases)
-                  for dm in (-envelope.null_depth_db, envelope.constructive_gain_db)]
+        deltas = (-envelope.null_depth_db, envelope.constructive_gain_db)
+        cases += [(c | {"ground_reflection"}, m + dm) for c, m in list(cases) for dm in deltas]
+        shown += [({**c, "ground_reflection": f"{dm:+.1f}"}, m + dm)
+                  for c, m in list(shown) for dm in deltas]
 
     filled = fill_invalid_pixels(raw, terrain.dem_status, terrain.frac_axis)
     if filled is not None:
@@ -226,6 +242,7 @@ def judge(terrain: models.TerrainProfile, h_tx: float, h_rx: float, params,
         m_fill, _, _ = _margins(t2, h_tx, h_rx, params, rain_rate,
                                 veg_h=veg, env_type=env, diff_method=base_diff)
         cases.append((frozenset({"dem_invalid_pixel"}), m_fill))
+        shown.append(({"dem_invalid_pixel": CASE_REFILLED}, m_fill))
 
     margins = [m for _, m in cases] + [base_margin]
     flips = [c for c, m in cases if word_for_margin(m) != base_word]
@@ -241,4 +258,5 @@ def judge(terrain: models.TerrainProfile, h_tx: float, h_rx: float, params,
         worst_margin=min(margins), best_margin=max(margins), flipped_by=flipped_by,
         combinations=n_combos, dem_no_tile=no_tile, dem_invalid_pixel=invalid,
         dem_fetch_failed=failed, reviewed=True, reflection_off_plane=reflection.off_plane,
-        elev_tx_deg=el_tx, elev_rx_deg=el_rx)
+        elev_tx_deg=el_tx, elev_rx_deg=el_rx,
+        cases=tuple((tuple((a, c[a]) for a in AXES if a in c), float(m)) for c, m in shown))

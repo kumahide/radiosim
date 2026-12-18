@@ -250,6 +250,17 @@ def labels() -> "dict[str, str]":
         "chart_alt_compare": i18n.t("webui_chart_alt_compare"),
         "chart_note_sweep": i18n.t("webui_chart_note_sweep"),
         "chart_note_compare": i18n.t("webui_chart_note_compare"),
+        # REVIEW の行の前提の内訳（I-283）
+        "fig_cases": i18n.t("webui_fig_cases"),
+        "cases_moved": i18n.t("webui_cases_moved"),
+        "cases_base": i18n.t("webui_cases_base"),
+        "cases_summary": i18n.t("webui_cases_summary"),
+        "cases_wait": i18n.t("webui_cases_wait"),
+        "cases_send_sweep": i18n.t("webui_cases_send_sweep"),
+        "cases_send_compare": i18n.t("webui_cases_send_compare"),
+        "cases_sent": i18n.t("webui_cases_sent"),
+        "axis_env_type": i18n.t("html_verdict_axis_env_type"),
+        "axis_diff_method": i18n.t("html_verdict_axis_diff_method"),
         # 長い処理の終わりの知らせ（I-236）＝窓の題の頭の印と、ブラウザの通知の 1 文
         "title_done": i18n.t("webui_title_done"),
         "title_failed": i18n.t("webui_title_failed"),
@@ -827,7 +838,11 @@ def _make_handler(app: WebServer) -> type:
                 shape = app.worker.profile_for(version, item)
                 if shape is None:                        # 版が古い・その件に地形が無い
                     return self._json(404, {"error": "no profile"})
-                return self._json(200, {"version": version, "item": item, "profile": shape})
+                body = {"version": version, "item": item, "profile": shape}
+                cases = app.worker.cases_for(version, item)   # REVIEW の件の前提の内訳（I-283）
+                if cases is not None:
+                    body["cases"] = cases
+                return self._json(200, body)
             m = _TILE_RE.match(parts.path)
             if m:
                 return self._serve_tile(m)

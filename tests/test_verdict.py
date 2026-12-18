@@ -153,6 +153,22 @@ def test_a_flip_that_needs_two_assumptions_at_once_is_review(monkeypatch):
     v = verdict.judge(t, p.h_tx, p.h_rx, p, p.rain_rate, base_margin=1.0)
     assert v.word == "REVIEW" and v.worst_margin == pytest.approx(-0.2)
     assert v.flipped_by == ("veg_h", "env_type")
+    # I-283＝組み合わせを値つきで持ち出す（語と幅は同じ組から）。基準の組は前提が空
+    assert len(v.cases) == v.combinations
+    assert min(m for _, m in v.cases) == pytest.approx(v.worst_margin)
+    assert ((), 1.0) in v.cases
+    moved = [dict(c) for c, m in v.cases if m == pytest.approx(-0.2)]
+    assert moved and all(set(c) >= {"veg_h", "env_type"} for c in moved)
+    assert all(list(c) == [a for a in verdict.AXES if a in c] for c in moved)   # 並びは AXES の順
+
+    # 画面の内訳（webui）＝基準が先頭・裏返る組が次・植生高は掃引・環境区分は比較で送る
+    from webui import worker
+    f = worker._cases_fields(v, p)
+    assert f["rows"][0]["n"] == 0 and f["rows"][1]["flips"]
+    assert f["send"]["sweep"]["axis"] == "veg_h" and f["send"]["sweep"]["points"] == "13"
+    assert {k for c in f["send"]["compare"] for k in c} == {"env_type"}
+    assert "fixed" not in f                                    # 動かせない前提では裏返っていない
+    assert worker._cases_fields(verdict.Verdict("OK", 1.0, cases=v.cases), p) is None
 
 
 def test_golden_review_count_matches_the_stage6_measurement():

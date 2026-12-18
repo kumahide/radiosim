@@ -764,6 +764,21 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_chart_note_compare": "Each condition differs from the base only in the cells changed in its row. "
                                     "Where a whisker crosses 0 dB the verdict is REVIEW: the assumptions can flip "
                                     "it even if the bar itself stays on one side of 0 dB.",
+        # REVIEW の行の前提の内訳（I-283）＝判定が回した組み合わせと、条件探索で確かめる口
+        "webui_fig_cases":      "Assumptions",
+        "webui_cases_moved":    "Changed assumptions",
+        "webui_cases_base":     "Base (no assumption changed)",
+        "webui_cases_summary":  "The {n} combinations of assumptions the verdict was computed over, with the ones "
+                                "that flip the verdict first. Assumptions that are not varied (terrain resolution, "
+                                "DEM elevation error and so on) are not in this table.",
+        "webui_cases_wait":     "Select a REVIEW row to see the combinations of assumptions behind its verdict.",
+        "webui_cases_fixed":    "Assumptions that are not inputs: {list}. They cannot be checked in Scenario.",
+        "webui_cases_send_sweep": "Check vegetation height in a Scenario sweep",
+        "webui_cases_send_compare": "Check {list} in a Scenario comparison",
+        "webui_cases_sent":     "Set up Scenario from {name}: {what}. Every other assumption stays as in the base, "
+                                "so a result that does not flip here does not cancel the REVIEW of {name}. {rest}",
+        "webui_case_compose_max": "larger of diffraction and vegetation loss only",
+        "webui_case_refilled":  "invalid DEM pixels refilled from their neighbours",
         # 画面の大きさ・キーボード・読み上げ（I-260）
         "webui_split_lower":    "Divider between the map and the table (drag or use the arrow keys)",
         "webui_split_sheet":    "Divider between the table and the profile (drag or use the arrow keys)",
@@ -1556,6 +1571,20 @@ _STRINGS: dict[str, dict[str, str]] = {
                                   "裏返ることがあります。",
         "webui_chart_note_compare": "各条件がベースと違うのは、その行で変えた欄だけです。ひげが 0 dB をまたぐ条件は "
                                     "REVIEW です。棒が 0 dB の片側にあっても、前提によって判定が裏返ることがあります。",
+        # REVIEW の行の前提の内訳（I-283）＝判定が回した組み合わせと、条件探索で確かめる口
+        "webui_fig_cases":      "前提の内訳",
+        "webui_cases_moved":    "変えた前提",
+        "webui_cases_base":     "基準（どの前提も変えない）",
+        "webui_cases_summary":  "判定が回した前提の組み合わせ {n} 通りです。判定が裏返る組を上に並べています。"
+                                "振っていない前提（地形の解像度・DEM 標高の誤差など）はこの表に入りません。",
+        "webui_cases_wait":     "REVIEW の行を選ぶと、その判定が回した前提の組み合わせが出ます。",
+        "webui_cases_fixed":    "入力では動かせない前提：{list}。条件探索では確かめられません。",
+        "webui_cases_send_sweep": "植生高を条件探索の掃引で確かめる",
+        "webui_cases_send_compare": "{list}を条件探索の比較で確かめる",
+        "webui_cases_sent":     "{name} を条件探索のベースにして、{what}を組みました。ほかの前提はベースのまま"
+                                "固定しています。ここで裏返らなくても、{name} の REVIEW が消えたことにはなりません。{rest}",
+        "webui_case_compose_max": "回折損と植生減衰の大きいほうだけ",
+        "webui_case_refilled":  "DEM の無効画素を前後から埋め直し",
         # 画面の大きさ・キーボード・読み上げ（I-260）
         "webui_split_lower":    "地図と表の仕切り（つかんで動かすか、矢印キーで動かします）",
         "webui_split_sheet":    "表と断面図の仕切り（つかんで動かすか、矢印キーで動かします）",
