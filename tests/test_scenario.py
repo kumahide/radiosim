@@ -310,6 +310,19 @@ class TestSweepConditions:
     def test_linspace_values_are_inclusive(self):
         assert scn.linspace_values(10, 50, 5) == [10.0, 20.0, 30.0, 40.0, 50.0]
 
+    def test_step_values_round_the_float_noise_away(self):
+        # I-282＝0.1 刻みの 4 点目は素の足し算で 0.30000000000000004 になる＝字と計算の値を 0.3 に
+        values = scn.step_values(0, 0.1, 4)
+        assert values == [0.0, 0.1, 0.2, 0.3]
+        assert [c.label for c in scn.sweep_conditions("veg_h", values)] == ["0", "0.1", "0.2", "0.3"]
+
+    def test_a_negative_step_sweeps_down_and_zero_is_refused(self):
+        assert scn.step_values(30, -10, 3) == [30.0, 20.0, 10.0]
+        with pytest.raises(ValueError, match=i18n.t("scn_err_step")):
+            scn.step_values(10, 0, 3)
+        with pytest.raises(ValueError):
+            scn.step_values(10, 1, scn.MAX_SWEEP_POINTS + 1)
+
 
 # ============================================================
 # フェーズの宣言

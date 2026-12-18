@@ -93,7 +93,7 @@ class ScenarioSpec:
     """
     mode:    str                  = "compare"      # "compare" | "sweep"
     compare: list[dict[str, str]] = field(default_factory=list)
-    sweep:   dict[str, str]       = field(default_factory=dict)  # axis/from/to/points
+    sweep:   dict[str, str]       = field(default_factory=dict)  # axis/from/to/points（＋by/step＝I-282・無ければ終了で読む）
 
 
 @dataclass

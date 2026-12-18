@@ -90,7 +90,8 @@ def test_the_same_sheet_does_not_bump_the_version():
     {"sheets": {"scenario": {"mode": "grid"}}},
     {"sheets": {"scenario": {"compare": [{"start": "1"}]}}},
     {"sheets": {"scenario": {"compare": [{}] * (scn.MAX_COMPARE_CONDITIONS + 1)}}},
-    {"sheets": {"scenario": {"sweep": {"step": "1"}}}},
+    {"sheets": {"scenario": {"sweep": {"stride": "1"}}}},   # `step` は I-282 で足した鍵
+    {"sheets": {"scenario": {"sweep": {"by": "end"}}}},
     {"sheets": {"multihop": {"waypoints": [{"coord": 1}]}}},
     {"sheets": {"multihop": {"waypoints": [{}] * (sheets.MAX_WAYPOINTS + 1)}}},
     {"sheets": {"multihop": {"route": "x"}}},
@@ -190,6 +191,40 @@ def test_sweep_spreads_the_values_on_the_axis():
     conds, axis, values = sheets.conditions(spec)
     assert axis == "h_tx" and values == [10.0, 20.0, 30.0]
     assert [c.overrides for c in conds] == [{"h_tx": v} for v in values]
+
+
+def test_a_sweep_by_step_counts_from_the_start_and_ignores_the_end():
+    # I-282＝開始・刻み・点数。終了の欄の値は持ったまま使わない（切り替えても消さない）
+    spec = sheets.check("scenario", {"mode": "sweep", "sweep": {
+        "axis": "veg_h", "from": "0", "to": "99", "points": "4", "by": "step", "step": "0.1"}})
+    assert spec["sweep"]["to"] == "99"
+    conds, axis, values = sheets.conditions(spec)
+    assert axis == "veg_h" and values == [0.0, 0.1, 0.2, 0.3]
+    assert [c.label for c in conds] == ["0", "0.1", "0.2", "0.3"]
+
+
+def test_a_sweep_without_the_by_key_is_read_as_from_to():
+    # by と step の鍵より前の `.rsproj`・画面の送り＝終了で打った掃引
+    spec = sheets.check("scenario", {"mode": "sweep", "sweep": {
+        "axis": "h_tx", "from": "10", "to": "30", "points": "3"}})
+    assert spec["sweep"]["by"] == "to" and spec["sweep"]["step"] == ""
+    assert sheets.conditions(spec)[2] == [10.0, 20.0, 30.0]
+    with pytest.raises(sheets.SheetError):
+        sheets.check("scenario", {"mode": "sweep", "sweep": {"by": "end"}})
+
+
+@pytest.mark.parametrize("sweep", [
+    {"axis": "h_tx", "from": "10", "points": "3", "by": "step", "step": "0"},
+    {"axis": "h_tx", "from": "10", "points": "3", "by": "step", "step": ""},
+    {"axis": "h_tx", "from": "10", "points": "3", "by": "step", "step": "inf"},
+    {"axis": "h_tx", "from": "10", "points": "50", "by": "step", "step": "1"},
+    {"axis": "h_tx", "from": "-10", "points": "3", "by": "step", "step": "5"},
+])
+def test_a_bad_sweep_by_step_is_a_message_not_a_crash(sweep):
+    spec = sheets.check("scenario", {"mode": "sweep", "sweep": sweep})
+    with pytest.raises(ValueError) as e:
+        sheets.conditions(spec)
+    assert "could not convert" not in str(e.value)
 
 
 @pytest.mark.parametrize("sweep", [

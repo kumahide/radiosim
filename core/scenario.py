@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 import threading
 import time
 from dataclasses import dataclass, field
@@ -314,6 +315,24 @@ def linspace_values(start: float, stop: float, points: int) -> list[float]:
     if not (2 <= points <= MAX_SWEEP_POINTS):
         raise ValueError(i18n.t("scn_err_points").format(max=MAX_SWEEP_POINTS))
     return [float(v) for v in np.linspace(float(start), float(stop), int(points))]
+
+
+#: 刻みで作った値の丸め（有効 12 桁）＝`0.1 × 3` の `0.30000000000000004` を `0.3` に寄せる（I-282）。
+#: 計算に渡す値・表と CSV の字・グラフの横軸が同じ 1 つの値になる（字は `f"{v:g}"`）。
+_STEP_DIGITS = 12
+
+
+def step_values(start: float, step: float, points: int) -> list[float]:
+    """スイープ軸の「開始＋刻み×i（i＝0〜点数−1）」の値を返す（I-282）。
+
+    刻みは 0 を断る（同じ値が並ぶ）。負の刻みは下りの掃引＝終了で打つときの「開始＞終了」と同じ。
+    値域（軸ごとの上下限）は `Condition` が弾く＝ここでは見ない。
+    """
+    if not (2 <= points <= MAX_SWEEP_POINTS):
+        raise ValueError(i18n.t("scn_err_points").format(max=MAX_SWEEP_POINTS))
+    if step == 0 or not math.isfinite(step):
+        raise ValueError(i18n.t("scn_err_step"))
+    return [float(f"{float(start) + float(step) * i:.{_STEP_DIGITS}g}") for i in range(int(points))]
 
 
 # ============================================================

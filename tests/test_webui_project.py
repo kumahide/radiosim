@@ -80,6 +80,18 @@ def test_the_text_is_the_same_file_the_classic_screen_reads():
     assert doc.multihop.hop_rf[0].gain_tx == 3.0 and doc.multihop.hop_rf[0].freq_mhz is None
 
 
+def test_a_sweep_by_step_survives_save_and_open_and_an_old_file_reads_as_from_to():
+    # I-282＝by と step は掃引の節の末尾の鍵。鍵の無い旧ファイルは終了で打った掃引
+    sweep = {"axis": "h_tx", "from": "5", "to": "30", "points": "6", "by": "step", "step": "2.5"}
+    text, _ = project_io.dump(_inputs(), _checked({"scenario": {"mode": "sweep", "compare": [], "sweep": sweep}}))
+    assert json.loads(text)["scenario"]["sweep"] == sweep
+    assert project_io.load(text)[1]["scenario"]["sweep"] == sweep
+    data = json.loads(text)
+    data["scenario"]["sweep"] = {k: sweep[k] for k in ("axis", "from", "to", "points")}
+    back = project_io.load(json.dumps(data))[1]["scenario"]["sweep"]
+    assert back == {**data["scenario"]["sweep"], "by": "to", "step": ""}
+
+
 def test_coordinates_are_written_in_decimal_degrees():
     text, _ = project_io.dump(_inputs(start="34°24'00\"N, 132°27'00\"E"), _checked({}))
     lat, lon = (float(v) for v in json.loads(text)["params"]["start"].split(","))

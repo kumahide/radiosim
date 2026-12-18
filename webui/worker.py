@@ -251,7 +251,7 @@ def _cases_fields(verdict: Any, params: Any) -> "dict | None":
         lo = max(lo_v, veg * (1 - VEG_PERTURB_FRAC))
         hi = min(hi_v, veg * (1 + VEG_PERTURB_FRAC))
         send["sweep"] = {"axis": "veg_h", "from": f"{round(lo, 2):g}", "to": f"{round(hi, 2):g}",
-                         "points": str(_VEG_SWEEP_POINTS)}
+                         "points": str(_VEG_SWEEP_POINTS), "by": "to"}   # 刻みで打っていても終了で送る
     compare: list[dict[str, str]] = []
     if "env_type" in verdict.flipped_by:
         env = params.env_type if params.env_type in models.ENV_COEFFS else models.ENV_DEFAULT

@@ -306,6 +306,7 @@ def labels() -> "dict[str, str]":
         "axis": i18n.t("scn_axis"),
         "from": i18n.t("scn_from"),
         "to": i18n.t("scn_to"),
+        "step": i18n.t("scn_step"),
         "points": i18n.t("scn_points"),
         "add_point": i18n.t("mh_add_point"),
         "del_point": i18n.t("mh_del_point"),

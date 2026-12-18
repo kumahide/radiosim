@@ -20,7 +20,7 @@ webui/sheets.py
 面ごとの形（`.rsproj` の `ProjectDoc` の 3 つの節に対応する）:
 
 - `batch` ＝行の並び。行は `{CSV の列名: 文字列}`（鍵は `CSV_COLUMNS`・欠けた鍵は空）
-- `scenario` ＝`{"mode", "compare": [{上書きの鍵: 文字列}], "sweep": {axis/from/to/points}}`
+- `scenario` ＝`{"mode", "compare": [{上書きの鍵: 文字列}], "sweep": {axis/from/to/points/by/step}}`
   （`compare` の鍵は `scenario.OVERRIDABLE`・空欄は基準を踏襲）
 - `multihop` ＝`{"path_id", "note", "waypoints": [{name, coord, h}], "hop_rf": [{freq, gain_tx, gain_rx}]}`
 
@@ -52,7 +52,11 @@ DEFAULT_ROW_ID = "1"
 
 #: 条件探索の種類（`report.project.SCENARIO_MODES` と同じ＝試験が縛る）。
 MODES = ("compare", "sweep")
-_SWEEP_KEYS = ("axis", "from", "to", "points")
+#: 掃引の欄。`by` は範囲の打ち方＝`"to"`（開始・終了・点数）か `"step"`（開始・刻み・点数）＝I-282。
+#: `by` と `step` は末尾に足した鍵＝それより前の `.rsproj` は鍵が無く、空の `by` は「終了」で読む。
+#: 終了と刻みは両方持つ（切り替えても打った値を消さない）。
+_SWEEP_KEYS = ("axis", "from", "to", "points", "by", "step")
+SWEEP_BY = ("to", "step")
 _WAYPOINT_KEYS = ("name", "coord", "h")
 _HOP_KEYS = ("freq", "gain_tx", "gain_rx")
 #: 中継の区間の欄 → `HopRF` の属性。
@@ -88,7 +92,8 @@ def empty(inputs: "dict[str, str] | None" = None) -> "dict[str, Any]":
     return {
         "batch": [default_row(inputs if inputs is not None else config.DEFAULT_CONFIG)],
         "scenario": {"mode": "compare", "compare": [],
-                     "sweep": {"axis": scn.SWEEP_AXES[0], "from": "", "to": "", "points": ""}},
+                     "sweep": {"axis": scn.SWEEP_AXES[0], "from": "", "to": "", "points": "",
+                               "by": SWEEP_BY[0], "step": ""}},
         "multihop": {"path_id": "", "note": "", "waypoints": [], "hop_rf": []},
     }
 
@@ -129,6 +134,9 @@ def _check_scenario(obj: Any) -> "dict[str, Any]":
                for i, c in enumerate(_list(obj.get("compare", []), scn.MAX_COMPARE_CONDITIONS,
                                            "scenario.compare"))]
     sweep = _str_map(obj.get("sweep", {}), _SWEEP_KEYS, "scenario.sweep")
+    sweep["by"] = sweep["by"] or SWEEP_BY[0]             # 鍵の無い旧ファイル＝終了で打った掃引
+    if sweep["by"] not in SWEEP_BY:
+        raise SheetError(f"scenario.sweep.by: {sweep['by']!r}")
     return {"mode": mode, "compare": compare, "sweep": sweep}
 
 
@@ -237,14 +245,18 @@ def conditions(spec: "dict[str, Any]") -> "tuple[list[scn.Condition], str, list[
     """
     if spec["mode"] == "sweep":
         sw = spec["sweep"]
+        by_step = sw.get("by") == "step"                 # I-282＝開始・刻み・点数
         start = _number(sw["from"], i18n.t("scn_from"))
-        stop = _number(sw["to"], i18n.t("scn_to"))
-        if start == stop:
+        # 刻みなら刻み・終了なら終了（どちらか一方の欄だけ読む）
+        other = (_number(sw["step"], i18n.t("scn_step")) if by_step
+                 else _number(sw["to"], i18n.t("scn_to")))
+        if not by_step and start == other:
             raise ValueError(i18n.t("scn_err_range"))
         points = _number(sw["points"], i18n.t("scn_points"))
         if not math.isfinite(points) or points != int(points):
             raise ValueError(i18n.t("scn_err_points").format(max=scn.MAX_SWEEP_POINTS))
-        values = scn.linspace_values(start, stop, int(points))
+        values = (scn.step_values(start, other, int(points)) if by_step
+                  else scn.linspace_values(start, other, int(points)))
         return scn.sweep_conditions(sw["axis"], values), sw["axis"], values
     conds = [scn.Condition(label=i18n.t("scn_base"), overrides={})]
     for i, col in enumerate(spec["compare"], start=1):

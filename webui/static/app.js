@@ -1768,7 +1768,7 @@ function baseCell(c) {
 }
 
 // 条件探索＝比較（行＝条件・先頭のベースは端点と空中線高を打ち、ほかは左の列の値を読むだけ）と
-// 掃引（軸・開始・終了・点数＋ベース行の端点と空中線高）
+// 掃引（軸・開始・終了か刻み・点数＋ベース行の端点と空中線高）
 function renderScenario(tools, body) {
   const ends = spec.base_ends;
   const endOf = (key) => ends.find((c) => c.key === key);
@@ -1824,10 +1824,14 @@ function renderScenario(tools, body) {
     // 軸を替えたら描き直す＝表の見出しと開始・終了の単位を新しい軸に（送るのは `cellSelect` の口）
     const axisPick = cellSelect(sw, "axis", spec.sweep_axes, false);
     axisPick.addEventListener("change", renderSheet);
+    // 範囲は「終了」か「刻み」で打つ（I-282）＝切り替えた欄を描き直す。両方の値は持ち続ける（空の by は終了）
+    if (sw.by !== "step") sw.by = "to";
+    const byPick = cellSelect(sw, "by", [["to", withUnit(labels.to, unit)], ["step", withUnit(labels.step, unit)]], false);
+    byPick.addEventListener("change", renderSheet);
     tools.append(
       el("label", {}, [labels.axis || "", axisPick]),
       el("label", {}, [withUnit(labels.from, unit), cellInput(sw, "from", "num")]),
-      el("label", {}, [withUnit(labels.to, unit), cellInput(sw, "to", "num")]),
+      el("label", {}, [byPick, cellInput(sw, sw.by, "num")]),
       el("label", {}, [labels.points || "", cellInput(sw, "points", "num")]),
     );
     tools.querySelectorAll("input").forEach((i) => { i.style.width = "64px"; });
@@ -1841,10 +1845,15 @@ function renderScenario(tools, body) {
   }
 }
 
-// 掃引の行は結果の件から作る（入力は軸・範囲・点数とベース行だけ）
+// 掃引の行は結果の件から作る（入力は軸・範囲・点数とベース行だけ）。点数が同じでも範囲や刻みを
+// 替えると値が替わる＝行の数が同じなら値の字だけ書き直す（I-282 の写しで、古い値の字が残っていた）
 function fillSweepRows() {
   const tbody = document.getElementById("sweep-rows");
-  if (!tbody || tbody.children.length === sheetItems.length) return;
+  if (!tbody) return;
+  if (tbody.children.length === sheetItems.length) {
+    [...tbody.children].forEach((tr, i) => { tr.firstChild.textContent = sheetItems[i].label; });
+    return;
+  }
   const blanks = () => spec.base_ends.map(() => td());
   tbody.replaceChildren(...sheetItems.map((it, i) => itemRow(i, [td(it.label, "num")].concat(blanks()))));
 }
