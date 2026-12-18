@@ -425,7 +425,10 @@ body[data-pane-sheet="off"][data-pane-figure="off"] #split-lower { display: none
 #legend .fresnel::before { background: var(--pf-fresnel); box-shadow: inset 0 0 0 1px var(--pf-fresnel-edge); }
 /* 右下の図の切り替え（I-280）＝条件探索だけ。グラフの形では断面の凡例の代わりにグラフの凡例と前提の 1 文 */
 #figure-pick { display: none; gap: 4px; }
-body[data-ws="scenario"] #figure-pick { display: flex; }
+body[data-ws="scenario"] #figure-pick, body[data-cases="1"] #figure-pick { display: flex; }
+/* 「グラフ」は条件探索だけ・「前提の内訳」は選んだ行に内訳があるか内訳の形のときだけ（I-283） */
+body:not([data-ws="scenario"]) #figure-pick [data-fig="chart"],
+body:not([data-cases="1"]) #figure-pick [data-fig="cases"] { display: none; }
 #figure-pick button { font: inherit; font-size: 12px; color: var(--fg); background: var(--bg); border: 1px solid var(--line);
   border-radius: 4px; padding: 1px 8px; cursor: pointer; }
 #figure-pick button[aria-pressed="true"] { font-weight: 600; border-color: var(--fg); }
@@ -442,6 +445,23 @@ body[data-ws="scenario"] #figure-pick { display: flex; }
 #profile[data-fig="chart"] #profile-canvas { cursor: pointer; }
 #profile[data-stale="1"] #profile-canvas { opacity: 0.45; }
 #profile-canvas { flex: 1; min-height: 0; width: 100%; display: block; }
+/* 前提の内訳（I-283）＝canvas と凡例の代わりに表。裏返る組は判定の色の左の線で強調（色だけにしない＝判定の字も出す） */
+#cases { display: none; flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 8px; font-size: 12px; }
+#profile[data-fig="cases"] #cases { display: block; }
+#profile[data-fig="cases"] #profile-canvas,
+#profile[data-fig="cases"] #legend,
+#profile[data-fig="cases"] #chart-legend { display: none; }
+#profile[data-stale="1"] #cases { opacity: 0.45; }
+#cases p { margin: 4px 0; color: var(--muted); }
+#cases .cases-wait { text-align: center; margin-top: 24px; }
+.cases-table { border-collapse: collapse; margin: 4px 0; }
+.cases-table th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); padding: 2px 10px 2px 6px; }
+.cases-table td { padding: 2px 10px 2px 6px; border-bottom: 1px solid var(--line); }
+.cases-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cases-table tr.flip td:first-child { box-shadow: inset 3px 0 0 var(--review); font-weight: 600; }
+.cases-table tr.base td { color: var(--muted); }
+.cases-table .chip { font-size: 11px; padding: 0 8px; }
+.cases-send { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 /* 端点のピン（地図）とホバーの位置 */
 .pin {
   width: 22px;

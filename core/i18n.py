@@ -1581,7 +1581,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_cases_fixed":    "入力では動かせない前提：{list}。条件探索では確かめられません。",
         "webui_cases_send_sweep": "植生高を条件探索の掃引で確かめる",
         "webui_cases_send_compare": "{list}を条件探索の比較で確かめる",
-        "webui_cases_sent":     "{name} を条件探索のベースにして、{what}を組みました。ほかの前提はベースのまま"
+        "webui_cases_sent":     "{name} を条件探索のベースにしました（{what}）。ほかの前提はベースのまま"
                                 "固定しています。ここで裏返らなくても、{name} の REVIEW が消えたことにはなりません。{rest}",
         "webui_case_compose_max": "回折損と植生減衰の大きいほうだけ",
         "webui_case_refilled":  "DEM の無効画素を前後から埋め直し",

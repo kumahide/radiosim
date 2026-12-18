@@ -83,10 +83,11 @@
       <div id="profile">
         <!-- 断面図は選んだ行の名前と判定を名乗る（I-259＝帯の全体の集計と取り違えない）＝凡例と同じ行 -->
         <div id="profile-head">
-        <!-- 条件探索だけ＝右下をグラフ（振った値とマージン・I-280）か断面図か。既定はグラフ -->
+        <!-- 右下をグラフ（振った値とマージン・I-280＝条件探索だけ・既定）か断面図か前提の内訳（I-283＝REVIEW の行）か -->
         <span id="figure-pick" role="group" data-aria="fig_pick">
           <button type="button" data-fig="chart" data-label="fig_chart"></button>
           <button type="button" data-fig="profile" data-label="fig_profile"></button>
+          <button type="button" data-fig="cases" data-label="fig_cases"></button>
         </span>
         <span id="profile-title"></span>
         <ul id="legend">
@@ -107,6 +108,8 @@
         <canvas id="profile-canvas" role="img"></canvas>
         <!-- グラフが固定した前提（I-283 の 🔑＝1 軸のグラフで裏返らないことを REVIEW の否定に見せない） -->
         <p id="chart-note"></p>
+        <!-- REVIEW の行の前提の内訳（I-283）＝判定が回した組み合わせの表・固定した前提・条件探索へ送る口 -->
+        <div id="cases"></div>
       </div>
     </div>
   </section>

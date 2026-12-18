@@ -609,6 +609,8 @@ function onPathHover(e) {
 
 // ---- 断面図（地図と連動＝ホバーの位置を両方に出す） -----------------------
 let profile = null;
+// 選んだ行の前提の内訳（I-283）＝REVIEW の件だけ `/api/profile` が `cases` を付ける。断面と一緒に取り・一緒に消す
+let rowCases = null;
 let hoverFrac = null;
 // 条件探索の右下の図（I-280）＝"chart"（振った値とマージンのグラフ・既定）か "profile"（断面図）
 let figureMode = "chart";
@@ -662,7 +664,10 @@ function groundAt(p, d) {
 }
 
 function drawProfile() {
-  if (!figureForced) syncFigure();
+  // PNG を作る間は断面の形に＝内訳の形では canvas が隠れていて幅が 0（I-283）
+  if (figureForced) document.getElementById("profile").dataset.fig = "profile";
+  else syncFigure();
+  if (casesShown()) { drawCases(); return; }          // REVIEW の行の前提の内訳（I-283）
   if (chartShown()) { drawChart(); return; }          // 条件探索のグラフの形（I-280）
   const canvas = document.getElementById("profile-canvas");
   const dpr = window.devicePixelRatio || 1;
@@ -916,6 +921,7 @@ hookProfile();
 // ---- 条件探索のグラフ（I-280）＝掃引は振った値とマージンの折れ線・比較は条件ごとの棒 ----------
 // 新しい計算はしない＝件の `margin`・`worst`・`best`・`word` を描くだけ。グラフの PNG は作らない
 const chartShown = () => workspace === "scenario" && figureMode === "chart" && !figureForced;
+const casesShown = () => figureMode === "cases" && !figureForced;
 
 function chartIsSweep() {
   return (sheetMeta.mode || (sheets && sheets.scenario && sheets.scenario.mode)) === "sweep";
@@ -928,15 +934,110 @@ function chartAxisText() {
   return withUnit(name ? name[1] : key, axisUnit(key));
 }
 
-// 頭の切り替えの印・凡例の出し分け・図の下の前提の 1 文
+// 頭の切り替えの印・凡例の出し分け・図の下の前提の 1 文。
+// 「前提の内訳」のボタンは、選んだ行に内訳があるか内訳の形のときだけ（3 つの面とも）＝`body[data-cases]`。
+// 「グラフ」は条件探索だけ（`style.css`）
 function syncFigure() {
   const chart = chartShown();
-  document.getElementById("profile").dataset.fig = chart ? "chart" : "profile";
+  const shown = casesShown() ? "cases" : chart ? "chart" : "profile";
+  document.getElementById("profile").dataset.fig = shown;
+  document.body.dataset.cases = rowCases || figureMode === "cases" ? "1" : "";
   document.querySelectorAll("#figure-pick button").forEach((b) => {
-    b.setAttribute("aria-pressed", String(b.dataset.fig === figureMode));
+    b.setAttribute("aria-pressed", String(b.dataset.fig === shown));
   });
   const note = chart ? (chartIsSweep() ? labels.chart_note_sweep : labels.chart_note_compare) : "";
   document.getElementById("chart-note").textContent = fmt(note || "", { axis: chartAxisText() });
+}
+
+// ---- REVIEW の行の前提の内訳（I-283）＝判定が回した組み合わせごとの変えた前提・余裕度・判定 ----------
+// 新しい計算はしない＝サーバーが判定と同じ数を並べて返す（`webui/worker._cases_fields`）。
+// 固定した前提を名乗る＝要約の 1 文（振っていない前提）と、入力では動かせない前提の 1 文
+function drawCases() {
+  const box = document.getElementById("cases");
+  const c = rowCases;
+  if (!c) {
+    box.replaceChildren(el("p", { className: "cases-wait", textContent: labels.cases_wait || "" }));
+    return;
+  }
+  const sep = labels.list_sep || ", ";
+  const [table, tbody] = [el("table", { className: "cases-table" }), el("tbody")];
+  table.append(el("thead", {}, [el("tr", {}, [labels.cases_moved, labels.margin, labels.col_verdict]
+    .map((t) => el("th", { textContent: t || "" })))]), tbody);
+  c.rows.forEach((r) => {
+    const word = el("span", { className: "chip", textContent: r.word });
+    word.dataset.word = r.word;
+    const tr = el("tr", {}, [
+      el("td", { textContent: r.n ? r.moved.join(sep) : labels.cases_base || "" }),
+      el("td", { className: "num", textContent: `${dB(r.margin)} dB` }),
+      el("td", {}, [word]),
+    ]);
+    if (r.flips) tr.className = "flip";
+    if (!r.n) tr.classList.add("base");
+    tbody.append(tr);
+  });
+  const parts = [el("p", { textContent: fmt(labels.cases_summary || "", { n: c.rows.length }) }), table];
+  if (c.fixed) parts.push(el("p", { className: "cases-fixed", textContent: c.fixed }));
+  // 送る口＝複数経路と中継の区間だけ（条件探索の中ではもう条件探索にいる）
+  const send = c.send || {};
+  if (workspace !== "scenario" && (send.sweep || send.compare)) {
+    const tools = el("div", { className: "cases-send" });
+    if (send.sweep) tools.append(button(labels.cases_send_sweep, () => casesToScenario("sweep")));
+    if (send.compare) tools.append(button(casesCompareText(send.compare), () => casesToScenario("compare")));
+    parts.push(tools);
+  }
+  box.replaceChildren(...parts);
+}
+
+// 比較で送る前提の名前（例「環境区分、回折モデル」）＝条件の鍵の順
+function casesCompareText(compare) {
+  const keys = [...new Set(compare.flatMap((cond) => Object.keys(cond)))];
+  return fmt(labels.cases_send_compare || "", {
+    list: keys.map((k) => labels[`axis_${k}`] || k).join(labels.list_sep || ", "),
+  });
+}
+
+// 選んだ行（複数経路の行・中継の区間）を条件探索のベースにして、裏返った前提を振る形を組む（I-283）。
+// 端点と空中線高の写し方は「条件探索へ」（`rowToScenario`）と同じ＝行・区間だけの上書きはベースに入れず 1 文で知らせる
+function casesToScenario(kind) {
+  const send = rowCases && rowCases.send;
+  if (!send || selected === null) return;
+  const what = kind === "sweep" ? labels.cases_send_sweep : casesCompareText(send.compare);
+  const sc = sheets.scenario;
+  let ends;
+  if (workspace === "batch") {
+    if (selected >= sheets.batch.length) return;
+    ends = batchRowEnds(selected);
+  } else {
+    ends = hopEnds(selected);
+    if (!ends) return;
+  }
+  if (kind === "sweep") {
+    sc.mode = "sweep";
+    sc.sweep = Object.assign({}, sc.sweep, send.sweep);
+  } else {
+    sc.mode = "compare";
+    sc.compare = send.compare.map((cond) => Object.assign({}, cond));
+  }
+  dirty.add("scenario");                   // 今の面でなく条件探索の表を送る（`markDirty` は今の面に付く）
+  moveToScenario(ends, "cases_sent", { what });
+  flushSheet();
+}
+
+// 中継の区間 i の両端（鎖＝点 i → 点 i+1）＝座標と高さを条件探索のベースへ
+function hopEnds(i) {
+  const mh = sheets.multihop;
+  const a = mh.waypoints[i];
+  const b = mh.waypoints[i + 1];
+  if (!a || !b) return null;
+  const pick = (v) => String(v || "").trim();
+  const changes = {};
+  [["start", a.coord], ["end", b.coord], ["h_tx", a.h], ["h_rx", b.h]].forEach(([k, v]) => {
+    if (pick(v)) changes[k] = pick(v);
+  });
+  const name = (k, p) => pick(p.name) || `P${k + 1}`;
+  const hop = mh.hop_rf[i] || {};
+  const rest = BATCH_INHERIT.filter((k) => pick(hop[k])).map((k) => (spec.row_overrides || {})[k] || k);
+  return { changes, name: `${name(i, a)} → ${name(i + 1, b)}`, rest };
 }
 
 // 判定ごとの点の形（色だけで区別しない）＝OK 丸・REVIEW 菱形・NG ×
@@ -1439,6 +1540,7 @@ function setWorkspace(key) {
   selected = null;
   focusPoint = null;
   profile = null;
+  rowCases = null;
   profileFor = null;
   hoverFrac = null;
   if (key !== sheetItemsWs) sheetItems = [];
@@ -1487,6 +1589,11 @@ const ROW_OVERRIDES = ["freq", "gain_tx", "gain_rx", "feeder_loss_db", "env_clas
 // 行だけの上書きはベースに入れない（ベースは共通設定＝ほかの面の計算を変えない）＝あれば 1 文で知らせる。
 // 空の欄は写さない（ベースの今の値を残す）
 function rowToScenario(at) {
+  moveToScenario(batchRowEnds(at), "to_scenario_done");
+}
+
+// 複数経路の行 at の端点と空中線高・名前・ベースへ写さない上書きの列名
+function batchRowEnds(at) {
   const row = sheets.batch[at];
   const changes = {};
   spec.base_ends.forEach((c) => {
@@ -1495,14 +1602,19 @@ function rowToScenario(at) {
   });
   const rest = ROW_OVERRIDES.filter((k) => String(row[k] || "").trim())
     .map((k) => (spec.row_overrides || {})[k] || k);
-  const name = batchRowName(sheets.batch, at);
+  return { changes, name: batchRowName(sheets.batch, at), rest };
+}
+
+// 端点と空中線高をベースへ写して面を条件探索へ移す。知らせの 1 文は `labels[noteKey]`（`{name}`・`{rest}`＋extra）
+function moveToScenario(ends, noteKey, extra) {
+  const { changes, name, rest } = ends;
   Object.assign(pending, changes);
   showInputs(Object.assign({}, current, changes));   // 返事を待たずにベース行へ（`placeEnd` と同じ）
   if (timer) clearTimeout(timer);
   flush();
   const sep = labels.list_sep || ", ";
   const restText = rest.length ? fmt(labels.to_scenario_rest || "", { cols: rest.join(sep) }) : "";
-  wsNote = { ws: "scenario", text: fmt(labels.to_scenario_done || "", { name, rest: restText }).trim() };
+  wsNote = { ws: "scenario", text: fmt(labels[noteKey] || "", Object.assign({ name, rest: restText }, extra)).trim() };
   setWorkspace("scenario");
   sendWorkspace("scenario");
 }
@@ -1986,6 +2098,7 @@ function drawSheetLines(complete) {
 function selectRow(i) {
   selected = i;
   profile = null;
+  rowCases = null;
   profileFor = null;
   hoverFrac = null;
   markRows();
@@ -2016,7 +2129,9 @@ async function fetchRowProfile(h) {
     setTimeout(() => { if (headline === h) fetchRowProfile(h); }, RETRY_MS);
     return;
   }
-  profile = r.ok ? (await r.json()).profile : null;
+  const got = r.ok ? await r.json() : {};
+  profile = got.profile || null;
+  rowCases = got.cases || null;
   document.getElementById("profile").dataset.stale = headline.version === h.version ? "" : "1";
   drawProfile();
 }

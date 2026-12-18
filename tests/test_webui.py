@@ -1059,8 +1059,10 @@ def test_a_batch_row_goes_to_the_scenario_base_with_its_ends_and_heights_only():
     js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
     found = re.search(r"function rowToScenario\(at\) \{(.*?)\n\}", js, flags=re.S)
     assert found, "rowToScenario が見つからない"
-    body = found.group(1)
-    assert "spec.base_ends.forEach" in body and "sendWorkspace(\"scenario\")" in body
+    assert 'moveToScenario(batchRowEnds(at), "to_scenario_done");' in found.group(1)
+    ends = re.search(r"function batchRowEnds\(at\) \{(.*?)\n\}", js, flags=re.S).group(1)
+    move = re.search(r"function moveToScenario\(ends, noteKey, extra\) \{(.*?)\n\}", js, flags=re.S).group(1)
+    assert "spec.base_ends.forEach" in ends and "sendWorkspace(\"scenario\")" in move
     overrides = re.search(r"const ROW_OVERRIDES = \[(.*?)\];", js).group(1)
     keys = re.findall(r'"(\w+)"', overrides)
     assert set(keys) == set(webserver.sheet_spec()["row_overrides"]) and set(keys) <= set(CSV_COLUMNS)
@@ -1437,7 +1439,7 @@ def test_the_scenario_figure_is_a_margin_chart_by_default_and_saves_only_the_pro
     assert 'let figureMode = "chart";' in js
     assert 'const chartShown = () => workspace === "scenario" && figureMode === "chart" && !figureForced;' in js
     draw = js[js.index("function drawProfile"):]
-    assert draw[:draw.index("\n}\n")].index("if (chartShown()) { drawChart(); return; }") < 200
+    assert draw[:draw.index("\n}\n")].index("if (chartShown()) { drawChart(); return; }") < 400
     png = js[js.index("async function saveProfilePng"):]
     png = png[:png.index("\n}\n")]
     on, off = png.index("figureForced = true;"), png.index("figureForced = false;")
@@ -1453,7 +1455,9 @@ def test_the_scenario_figure_is_a_margin_chart_by_default_and_saves_only_the_pro
     assert "if (slot) selectRow(slot[2]);" in hook             # 点か棒を押すと表の行を選ぶ
     assert 'sheetMeta = { mode: h.mode, axis: h.axis, values: h.values || [] };' in js
     css = (root / "style.css").read_text(encoding="utf-8")
-    assert "#figure-pick { display: none;" in css and 'body[data-ws="scenario"] #figure-pick { display: flex; }' in css
+    assert "#figure-pick { display: none;" in css
+    assert 'body[data-ws="scenario"] #figure-pick, body[data-cases="1"] #figure-pick { display: flex; }' in css
+    assert 'body:not([data-ws="scenario"]) #figure-pick [data-fig="chart"]' in css   # グラフは条件探索だけ
     html = (root / "index.html").read_text(encoding="utf-8")
     for key in ("fig_chart", "fig_profile", "chart_band"):
         assert f'data-label="{key}"' in html
@@ -1464,6 +1468,47 @@ def test_the_scenario_figure_is_a_margin_chart_by_default_and_saves_only_the_pro
         assert lab[key], key
     # 図の下の 1 文は固定した前提を名乗る（I-283 の 🔑＝1 軸で裏返らないことを REVIEW の否定に見せない）
     assert "{axis}" in lab["chart_note_sweep"] and "REVIEW" in lab["chart_note_sweep"]
+
+
+def test_a_review_row_shows_its_assumption_cases_and_sends_only_from_batch_and_multihop():
+    # I-283＝REVIEW の行の右下に「前提の内訳」（3 つの面とも）。内訳は断面と一緒に取り・一緒に消す。
+    # 送る口は複数経路と中継の区間だけ（条件探索の中では出さない）。送った先の知らせは固定した前提を名乗る
+    import re
+    root = pathlib.Path(webserver.STATIC_ROOT)
+    js = (root / "app.js").read_text(encoding="utf-8")
+    assert 'const casesShown = () => figureMode === "cases" && !figureForced;' in js
+    draw = js[js.index("function drawProfile"):]
+    draw = draw[:draw.index("\n}\n")]
+    assert draw.index("if (casesShown()) { drawCases(); return; }") < draw.index("if (chartShown())")
+    fetch = re.search(r"async function fetchRowProfile\(h\) \{.*?\n\}", js, flags=re.S).group(0)
+    assert "rowCases = got.cases || null;" in fetch
+    for name in ("function selectRow", "function setWorkspace"):
+        body = js[js.index(name):]
+        body = body[:body.index("\n}\n")]
+        assert "rowCases = null;" in body, name
+    cases = re.search(r"function drawCases\(\) \{.*?\n\}", js, flags=re.S).group(0)
+    assert 'workspace !== "scenario"' in cases                  # 条件探索の中では送る口を出さない
+    assert "c.fixed" in cases and "labels.cases_summary" in cases
+    send = re.search(r"function casesToScenario\(kind\) \{.*?\n\}", js, flags=re.S).group(0)
+    assert 'dirty.add("scenario");' in send and "flushSheet();" in send
+    assert 'moveToScenario(ends, "cases_sent", { what });' in send
+    hop = re.search(r"function hopEnds\(i\) \{.*?\n\}", js, flags=re.S).group(0)
+    assert "mh.waypoints[i + 1]" in hop                          # 区間 i＝点 i → 点 i+1（鎖）
+    # PNG を作る間は断面の形（内訳の形では canvas が隠れて幅 0）
+    assert 'if (figureForced) document.getElementById("profile").dataset.fig = "profile";' in draw
+    css = (root / "style.css").read_text(encoding="utf-8")
+    assert 'body:not([data-cases="1"]) #figure-pick [data-fig="cases"]' in css
+    assert '#profile[data-fig="cases"] #cases { display: block; }' in css
+    html = (root / "index.html").read_text(encoding="utf-8")
+    assert 'data-fig="cases" data-label="fig_cases"' in html and '<div id="cases"></div>' in html
+    lab = webserver.labels()
+    for key in ("fig_cases", "cases_moved", "cases_base", "cases_summary", "cases_wait", "cases_send_sweep",
+                "cases_send_compare", "cases_sent", "axis_env_type", "axis_diff_method", "list_sep", "margin",
+                "col_verdict", "to_scenario_rest"):
+        assert lab[key], key
+    assert "{n}" in lab["cases_summary"] and "{list}" in lab["cases_send_compare"]
+    for key in ("{name}", "{what}", "{rest}", "REVIEW"):
+        assert key in lab["cases_sent"], key
 
 
 def test_long_tasks_tell_their_end_only_from_the_background():
