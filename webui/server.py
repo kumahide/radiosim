@@ -240,6 +240,16 @@ def labels() -> "dict[str, str]":
         "band_all_scenario": i18n.t("webui_band_all_scenario"),
         "band_all_multihop": i18n.t("webui_band_all_multihop"),
         "profile_selected": i18n.t("webui_profile_selected"),
+        # 条件探索の右下のグラフ（I-280）
+        "fig_pick": i18n.t("webui_fig_pick"),
+        "fig_chart": i18n.t("webui_fig_chart"),
+        "fig_profile": i18n.t("webui_fig_profile"),
+        "chart_band": i18n.t("webui_chart_band"),
+        "chart_wait": i18n.t("webui_chart_wait"),
+        "chart_alt_sweep": i18n.t("webui_chart_alt_sweep"),
+        "chart_alt_compare": i18n.t("webui_chart_alt_compare"),
+        "chart_note_sweep": i18n.t("webui_chart_note_sweep"),
+        "chart_note_compare": i18n.t("webui_chart_note_compare"),
         # 長い処理の終わりの知らせ（I-236）＝窓の題の頭の印と、ブラウザの通知の 1 文
         "title_done": i18n.t("webui_title_done"),
         "title_failed": i18n.t("webui_title_failed"),

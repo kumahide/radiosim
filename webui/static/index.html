@@ -83,6 +83,11 @@
       <div id="profile">
         <!-- 断面図は選んだ行の名前と判定を名乗る（I-259＝帯の全体の集計と取り違えない）＝凡例と同じ行 -->
         <div id="profile-head">
+        <!-- 条件探索だけ＝右下をグラフ（振った値とマージン・I-280）か断面図か。既定はグラフ -->
+        <span id="figure-pick" role="group" data-aria="fig_pick">
+          <button type="button" data-fig="chart" data-label="fig_chart"></button>
+          <button type="button" data-fig="profile" data-label="fig_profile"></button>
+        </span>
         <span id="profile-title"></span>
         <ul id="legend">
           <li class="terrain" data-label="legend_terrain"></li>
@@ -90,9 +95,18 @@
           <li class="los" data-label="legend_los"></li>
           <li class="fresnel" data-label="legend_fresnel"></li>
         </ul>
+        <!-- グラフの凡例＝判定は色と点の形の両方で（色だけで区別しない） -->
+        <ul id="chart-legend">
+          <li class="ok">OK</li>
+          <li class="review">REVIEW</li>
+          <li class="ng">NG</li>
+          <li class="band" data-label="chart_band"></li>
+        </ul>
         </div>
         <!-- 読み上げ（I-260）＝絵の代わりに選んだ行の名前・判定・距離と、数値のある表の名前を言う -->
         <canvas id="profile-canvas" role="img"></canvas>
+        <!-- グラフが固定した前提（I-283 の 🔑＝1 軸のグラフで裏返らないことを REVIEW の否定に見せない） -->
+        <p id="chart-note"></p>
       </div>
     </div>
   </section>

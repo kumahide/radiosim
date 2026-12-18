@@ -610,6 +610,11 @@ function onPathHover(e) {
 // ---- 断面図（地図と連動＝ホバーの位置を両方に出す） -----------------------
 let profile = null;
 let hoverFrac = null;
+// 条件探索の右下の図（I-280）＝"chart"（振った値とマージンのグラフ・既定）か "profile"（断面図）
+let figureMode = "chart";
+let figureForced = false;                  // 断面図の PNG を作る間だけ＝グラフの形でも断面図を描く
+let sheetMeta = {};                        // 条件探索の見出しの形（mode・axis・values）
+let chartSlots = [];                       // グラフの押せる所＝[左端 px, 右端 px, 件の番号]
 const PAD = { l: 56, r: 16, t: 10, b: 34 };
 
 function showProfile(h) {
@@ -657,6 +662,8 @@ function groundAt(p, d) {
 }
 
 function drawProfile() {
+  if (!figureForced) syncFigure();
+  if (chartShown()) { drawChart(); return; }          // 条件探索のグラフの形（I-280）
   const canvas = document.getElementById("profile-canvas");
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth;
@@ -888,13 +895,262 @@ function setHover(frac) {
 function hookProfile() {
   const canvas = document.getElementById("profile-canvas");
   canvas.addEventListener("mousemove", (e) => {
-    if (!profile) return;
+    if (chartShown() || !profile) return;              // グラフの形にホバーの位置は無い
     const right = canvas.clientWidth - PAD.r;
     setHover(Math.max(0, Math.min(1, (e.offsetX - PAD.l) / (right - PAD.l))));
   });
   canvas.addEventListener("mouseleave", () => setHover(null));
+  // グラフの点か棒を押すと表の行を選ぶ（表と地図の連動と同じ向き）
+  canvas.addEventListener("click", (e) => {
+    if (!chartShown()) return;
+    const slot = chartSlots.find(([a, b]) => e.offsetX >= a && e.offsetX < b);
+    if (slot) selectRow(slot[2]);
+  });
+  document.querySelectorAll("#figure-pick button").forEach((b) => b.addEventListener("click", () => {
+    figureMode = b.dataset.fig;
+    drawProfile();
+  }));
 }
 hookProfile();
+
+// ---- 条件探索のグラフ（I-280）＝掃引は振った値とマージンの折れ線・比較は条件ごとの棒 ----------
+// 新しい計算はしない＝件の `margin`・`worst`・`best`・`word` を描くだけ。グラフの PNG は作らない
+const chartShown = () => workspace === "scenario" && figureMode === "chart" && !figureForced;
+
+function chartIsSweep() {
+  return (sheetMeta.mode || (sheets && sheets.scenario && sheets.scenario.mode)) === "sweep";
+}
+
+// 振った軸の名前（単位つき）＝表の見出しと同じ字
+function chartAxisText() {
+  const key = sheetMeta.axis || (sheets && sheets.scenario && sheets.scenario.sweep.axis) || "";
+  const name = ((spec && spec.sweep_axes) || []).find(([k]) => k === key);
+  return withUnit(name ? name[1] : key, axisUnit(key));
+}
+
+// 頭の切り替えの印・凡例の出し分け・図の下の前提の 1 文
+function syncFigure() {
+  const chart = chartShown();
+  document.getElementById("profile").dataset.fig = chart ? "chart" : "profile";
+  document.querySelectorAll("#figure-pick button").forEach((b) => {
+    b.setAttribute("aria-pressed", String(b.dataset.fig === figureMode));
+  });
+  const note = chart ? (chartIsSweep() ? labels.chart_note_sweep : labels.chart_note_compare) : "";
+  document.getElementById("chart-note").textContent = fmt(note || "", { axis: chartAxisText() });
+}
+
+// 判定ごとの点の形（色だけで区別しない）＝OK 丸・REVIEW 菱形・NG ×
+function drawMark(g, word, x, y, r) {
+  const color = verdictColor(word);
+  g.fillStyle = color;
+  g.strokeStyle = color;
+  g.lineWidth = 2.5;
+  g.beginPath();
+  if (word === "NG") {
+    g.moveTo(x - r, y - r); g.lineTo(x + r, y + r);
+    g.moveTo(x + r, y - r); g.lineTo(x - r, y + r);
+    g.stroke();
+    return;
+  }
+  if (word === "REVIEW") {
+    const d = r + 1.5;
+    g.moveTo(x, y - d); g.lineTo(x + d, y); g.lineTo(x, y + d); g.lineTo(x - d, y);
+    g.closePath();
+  } else {
+    g.arc(x, y, r, 0, 2 * Math.PI);
+  }
+  g.fill();
+}
+
+const chartNum = (v) => (v === undefined || v === null ? NaN : Number(v));
+const tickText = (v) => String(Number(Number(v).toPrecision(6)));
+
+// 幅に入らない字は末尾を「…」に（比較の条件名）
+function fitText(g, text, maxW) {
+  if (g.measureText(text).width <= maxW) return text;
+  let t = text;
+  while (t.length > 1 && g.measureText(`${t}…`).width > maxW) t = t.slice(0, -1);
+  return `${t}…`;
+}
+
+function drawChart() {
+  const canvas = document.getElementById("profile-canvas");
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  chartSlots = [];
+  if (!w || !h) return;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const g = canvas.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const fg = getComputedStyle(document.body).color;
+  const muted = cssColor("color");
+  g.font = '12px "Segoe UI", "Yu Gothic UI", sans-serif';
+  const sweep = chartIsSweep();
+  const items = sheetItemsWs === "scenario" ? sheetItems : [];
+  const values = sheetMeta.values || [];
+  const pts = items.map((it, i) => ({
+    i, it, word: it.word,
+    x: sweep ? chartNum(i < values.length ? values[i] : it.label) : i,
+    m: chartNum(it.margin), lo: chartNum(it.worst), hi: chartNum(it.best),
+  }));
+  const drawn = pts.filter((p) => Number.isFinite(p.m) && Number.isFinite(p.x));
+  if (!drawn.length) {
+    // まだ件が無い（計算中・入力待ち）か、全件が ERROR＝その 1 文
+    const err = items.find((it) => it.word === "ERROR" && it.message);
+    const said = [err ? err.message : labels.chart_wait || ""].filter(Boolean);
+    g.fillStyle = muted;
+    g.textAlign = "center";
+    const lines = said.flatMap((t) => wrapCanvasText(g, t, w - 24));
+    lines.forEach((t, k) => g.fillText(t, w / 2, h / 2 + (k - (lines.length - 1) / 2) * 20));
+    canvas.setAttribute("aria-label", said.join(" "));
+    return;
+  }
+  const axisText = chartAxisText();
+  canvas.setAttribute("aria-label", fmt((sweep ? labels.chart_alt_sweep : labels.chart_alt_compare) || "", {
+    axis: axisText, n: String(drawn.length),
+  }));
+
+  // 縦の範囲＝マージン・前提の幅・0 dB を入れる
+  const ys = [0];
+  drawn.forEach((p) => [p.m, p.lo, p.hi].forEach((v) => { if (Number.isFinite(v)) ys.push(v); }));
+  let lo = Math.min(...ys);
+  let hi = Math.max(...ys);
+  const padY = Math.max((hi - lo) * 0.08, 1);
+  lo -= padY;
+  hi += padY;
+  const plotW = w - PAD.l - PAD.r;
+  const plotH = h - PAD.t - PAD.b;
+  const py = (v) => h - PAD.b - ((v - lo) / (hi - lo)) * plotH;
+  let px;
+  if (sweep) {
+    const xs = drawn.map((p) => p.x);
+    let x0 = Math.min(...xs);
+    let x1 = Math.max(...xs);
+    if (x1 === x0) { x0 -= 1; x1 += 1; }
+    const padX = (x1 - x0) * 0.04;
+    x0 -= padX;
+    x1 += padX;
+    px = (x) => PAD.l + ((x - x0) / (x1 - x0)) * plotW;
+  } else {
+    const slot = plotW / Math.max(1, items.length);
+    px = (i) => PAD.l + (i + 0.5) * slot;
+  }
+
+  // 目盛りと格子
+  const line = getComputedStyle(document.documentElement).getPropertyValue("--line").trim();
+  g.lineWidth = 1;
+  g.strokeStyle = line;
+  g.fillStyle = muted;
+  g.textAlign = "right";
+  const yStep = niceStep(hi - lo, 4);
+  for (let v = Math.ceil(lo / yStep) * yStep; v <= hi; v += yStep) {
+    const y = py(v);
+    g.beginPath(); g.moveTo(PAD.l, y); g.lineTo(w - PAD.r, y); g.stroke();
+    g.fillText(tickText(v), PAD.l - 6, y + 4);
+  }
+  g.textAlign = "center";
+  if (sweep) {
+    const xs = drawn.map((p) => p.x);
+    const span = Math.max(...xs) - Math.min(...xs) || 1;
+    const xStep = niceStep(span, Math.max(2, Math.floor(plotW / 70)));
+    for (let x = Math.ceil(Math.min(...xs) / xStep) * xStep; x <= Math.max(...xs) + 1e-9; x += xStep) {
+      g.fillText(tickText(x), px(x), h - PAD.b + 14);
+    }
+    g.fillText(axisText, PAD.l + plotW / 2, h - 4);
+  } else {
+    const slot = plotW / Math.max(1, items.length);
+    items.forEach((it, i) => g.fillText(fitText(g, it.label || "", slot - 4), px(i), h - PAD.b + 14));
+  }
+  g.save();
+  g.translate(12, PAD.t + plotH / 2);
+  g.rotate(-Math.PI / 2);
+  g.fillText(withUnit(labels.margin, "dB"), 0, 0);
+  g.restore();
+
+  // 0 dB の線（合否の境）
+  g.strokeStyle = fg;
+  g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(PAD.l, py(0)); g.lineTo(w - PAD.r, py(0)); g.stroke();
+
+  const band = verdictColor("REVIEW");
+  if (sweep) {
+    // 前提の幅の帯と折れ線＝値の順に。マージンの無い件（ERROR）で切る
+    const order = drawn.slice().sort((a, b) => a.x - b.x);
+    const runs = [];
+    order.forEach((p) => {
+      const prev = runs.length ? runs[runs.length - 1] : null;
+      const last = prev && prev[prev.length - 1];
+      const gap = last && pts.slice(Math.min(last.i, p.i) + 1, Math.max(last.i, p.i)).some((q) => !Number.isFinite(q.m));
+      if (!prev || gap) runs.push([p]);
+      else prev.push(p);
+    });
+    g.save();
+    g.globalAlpha = 0.25;
+    g.fillStyle = band;
+    runs.forEach((run) => {
+      const ok = run.filter((p) => Number.isFinite(p.lo) && Number.isFinite(p.hi));
+      if (!ok.length) return;
+      g.beginPath();
+      ok.forEach((p, k) => (k ? g.lineTo(px(p.x), py(p.hi)) : g.moveTo(px(p.x), py(p.hi))));
+      for (let k = ok.length - 1; k >= 0; k--) g.lineTo(px(ok[k].x), py(ok[k].lo));
+      g.closePath();
+      g.fill();
+      if (ok.length === 1) g.fillRect(px(ok[0].x) - 3, py(ok[0].hi), 6, py(ok[0].lo) - py(ok[0].hi));
+    });
+    g.restore();
+    g.strokeStyle = fg;
+    g.lineWidth = 1.5;
+    runs.forEach((run) => {
+      g.beginPath();
+      run.forEach((p, k) => (k ? g.lineTo(px(p.x), py(p.m)) : g.moveTo(px(p.x), py(p.m))));
+      g.stroke();
+    });
+    // 押せる所＝隣の点との中ほどで区切る
+    order.forEach((p, k) => {
+      const left = k ? (px(order[k - 1].x) + px(p.x)) / 2 : 0;
+      const right = k < order.length - 1 ? (px(p.x) + px(order[k + 1].x)) / 2 : w;
+      chartSlots.push([left, right, p.i]);
+    });
+  } else {
+    // 比較＝0 dB からマージンまでの棒・前提の幅のひげ
+    const slot = plotW / Math.max(1, items.length);
+    const barW = Math.min(36, slot * 0.5);
+    drawn.forEach((p) => {
+      const x = px(p.x);
+      const top = Math.min(py(0), py(p.m));
+      g.save();
+      g.globalAlpha = 0.35;
+      g.fillStyle = verdictColor(p.word);
+      g.fillRect(x - barW / 2, top, barW, Math.abs(py(p.m) - py(0)));
+      g.restore();
+      if (Number.isFinite(p.lo) && Number.isFinite(p.hi)) {
+        g.strokeStyle = fg;
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.moveTo(x, py(p.lo)); g.lineTo(x, py(p.hi));
+        g.moveTo(x - 6, py(p.lo)); g.lineTo(x + 6, py(p.lo));
+        g.moveTo(x - 6, py(p.hi)); g.lineTo(x + 6, py(p.hi));
+        g.stroke();
+      }
+    });
+    items.forEach((it, i) => chartSlots.push([px(i) - slot / 2, px(i) + slot / 2, i]));
+  }
+
+  // 判定の点（選んだ件は輪で囲む）
+  drawn.forEach((p) => {
+    const x = px(p.x);
+    const y = py(p.m);
+    if (p.i === selected) {
+      g.strokeStyle = fg;
+      g.lineWidth = 1.5;
+      g.beginPath(); g.arc(x, y, 9, 0, 2 * Math.PI); g.stroke();
+    }
+    drawMark(g, p.word, x, y, 4.5);
+  });
+}
 
 // ---- 作業面（ステージ10c）＝切り替え・面の表・地図の全経路・行の断面図 ------------
 let spec = null;                           // サーバーの `sheet_spec()`
@@ -1552,6 +1808,7 @@ function showSheetResults(h) {
   if (fresh) {
     sheetItems = h.items || [];
     sheetItemsWs = workspace;
+    if (workspace === "scenario") sheetMeta = { mode: h.mode, axis: h.axis, values: h.values || [] };
   }
   document.getElementById("sheet").dataset.stale = fresh ? "" : "1";
   fillSweepRows();
@@ -2079,6 +2336,7 @@ async function saveProfilePng() {
   const src = document.getElementById("profile-canvas");
   const keep = hoverFrac;
   hoverFrac = null;
+  figureForced = true;                     // 条件探索のグラフの形でも、保存するのは断面図（I-280）
   drawProfile();
   const dpr = window.devicePixelRatio || 1;
   const W = src.width / dpr;
@@ -2105,6 +2363,7 @@ async function saveProfilePng() {
   g.fillRect(0, 0, out.width, out.height);
   g.drawImage(src, 0, head);
   hoverFrac = keep;
+  figureForced = false;
   drawProfile();
   g.scale(dpr, dpr);
   g.textBaseline = "middle";

@@ -423,6 +423,23 @@ body[data-pane-sheet="off"][data-pane-figure="off"] #split-lower { display: none
 #legend .vegetation::before { background: var(--pf-vegetation); }
 #legend .los::before { height: 0; border-top: 2px dashed var(--pf-los); vertical-align: 3px; }
 #legend .fresnel::before { background: var(--pf-fresnel); box-shadow: inset 0 0 0 1px var(--pf-fresnel-edge); }
+/* 右下の図の切り替え（I-280）＝条件探索だけ。グラフの形では断面の凡例の代わりにグラフの凡例と前提の 1 文 */
+#figure-pick { display: none; gap: 4px; }
+body[data-ws="scenario"] #figure-pick { display: flex; }
+#figure-pick button { font: inherit; font-size: 12px; color: var(--fg); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 4px; padding: 1px 8px; cursor: pointer; }
+#figure-pick button[aria-pressed="true"] { font-weight: 600; border-color: var(--fg); }
+#chart-legend { display: none; justify-content: flex-end; gap: 14px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
+#profile[data-fig="chart"] #legend { display: none; }
+#profile[data-fig="chart"] #chart-legend { display: flex; }
+#chart-legend li::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 5px; vertical-align: 0; }
+#chart-legend .ok::before { background: var(--ok); border-radius: 50%; }
+#chart-legend .review::before { background: var(--review); transform: rotate(45deg) scale(0.9); }
+#chart-legend .ng::before { content: "\2715"; width: auto; height: auto; color: var(--ng); font-weight: 700; }
+#chart-legend .band::before { width: 14px; height: 10px; vertical-align: -1px; background: color-mix(in srgb, var(--review) 25%, transparent); }
+#chart-note { display: none; margin: 0; padding: 0 16px 4px; font-size: 12px; color: var(--muted); }
+#profile[data-fig="chart"] #chart-note { display: block; }
+#profile[data-fig="chart"] #profile-canvas { cursor: pointer; }
 #profile[data-stale="1"] #profile-canvas { opacity: 0.45; }
 #profile-canvas { flex: 1; min-height: 0; width: 100%; display: block; }
 /* 端点のピン（地図）とホバーの位置 */

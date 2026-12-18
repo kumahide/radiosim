@@ -1428,6 +1428,44 @@ def test_the_screen_hides_panes_by_body_attributes_and_keeps_the_menu_button():
     assert "applyPanes(st.values)" in js and "applyPanes(body.settings.values)" in js
 
 
+def test_the_scenario_figure_is_a_margin_chart_by_default_and_saves_only_the_profile():
+    # I-280＝条件探索の右下は既定でグラフ（振った値とマージン）・切り替えで断面図。切り替えは
+    # 条件探索だけに出す。保存の PNG はグラフの形でも断面図（グラフの PNG は作らない＝設計の ⛔）
+    import re
+    root = pathlib.Path(webserver.STATIC_ROOT)
+    js = (root / "app.js").read_text(encoding="utf-8")
+    assert 'let figureMode = "chart";' in js
+    assert 'const chartShown = () => workspace === "scenario" && figureMode === "chart" && !figureForced;' in js
+    draw = js[js.index("function drawProfile"):]
+    assert draw[:draw.index("\n}\n")].index("if (chartShown()) { drawChart(); return; }") < 200
+    png = js[js.index("async function saveProfilePng"):]
+    png = png[:png.index("\n}\n")]
+    on, off = png.index("figureForced = true;"), png.index("figureForced = false;")
+    assert on < png.index("g.drawImage(src, 0, head);") < off
+    # 色だけで区別しない＝判定ごとに点の形（NG ×・REVIEW 菱形・ほか丸）
+    mark = re.search(r"function drawMark\(.*?\n\}", js, flags=re.S).group(0)
+    assert 'word === "NG"' in mark and 'word === "REVIEW"' in mark and "g.arc(" in mark
+    # グラフは新しい計算をしない＝件の margin・worst・best を描くだけ（掃引の値は見出しの values）
+    chart = re.search(r"function drawChart\(\) \{.*?\n\}", js, flags=re.S).group(0)
+    for name in ("it.margin", "it.worst", "it.best"):
+        assert name in chart
+    hook = js[js.index("function hookProfile"):js.index("hookProfile();")]
+    assert "if (slot) selectRow(slot[2]);" in hook             # 点か棒を押すと表の行を選ぶ
+    assert 'sheetMeta = { mode: h.mode, axis: h.axis, values: h.values || [] };' in js
+    css = (root / "style.css").read_text(encoding="utf-8")
+    assert "#figure-pick { display: none;" in css and 'body[data-ws="scenario"] #figure-pick { display: flex; }' in css
+    html = (root / "index.html").read_text(encoding="utf-8")
+    for key in ("fig_chart", "fig_profile", "chart_band"):
+        assert f'data-label="{key}"' in html
+    assert 'data-aria="fig_pick"' in html and '<p id="chart-note"></p>' in html
+    lab = webserver.labels()
+    for key in ("fig_pick", "fig_chart", "fig_profile", "chart_band", "chart_wait", "chart_alt_sweep",
+                "chart_alt_compare", "chart_note_sweep", "chart_note_compare"):
+        assert lab[key], key
+    # 図の下の 1 文は固定した前提を名乗る（I-283 の 🔑＝1 軸で裏返らないことを REVIEW の否定に見せない）
+    assert "{axis}" in lab["chart_note_sweep"] and "REVIEW" in lab["chart_note_sweep"]
+
+
 def test_long_tasks_tell_their_end_only_from_the_background():
     # I-236 のクラス点検＝終わりのある長い処理は 2 種類（表の計算・地図のキャッシュの取得）。どちらも
     # 同じ口 `tellDone` で知らせ、口は画面が前にあれば何もしない。表の計算は 10 秒以上のときだけ

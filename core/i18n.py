@@ -746,6 +746,24 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_band_all_scenario": "All conditions",
         "webui_band_all_multihop": "All sections",
         "webui_profile_selected": "Selected: {name}",
+        # 条件探索の右下のグラフ（I-280）＝振った値とマージン・固定した前提を名乗る（I-283 の 🔑）
+        "webui_fig_pick":       "Figure shown at the lower right",
+        "webui_fig_chart":      "Chart",
+        "webui_fig_profile":    "Profile",
+        "webui_chart_band":     "Range over the assumptions (worst to best)",
+        "webui_chart_wait":     "The chart of margin against the varied value appears when the calculation finishes.",
+        "webui_chart_alt_sweep": "Chart of margin against {axis} ({n} points): the line is the margin, the band is "
+                                 "the range over the assumptions and the 0 dB line is the pass level. The values "
+                                 "are in the table on the left.",
+        "webui_chart_alt_compare": "Chart of margin by condition ({n} conditions): the bars are the margin and the "
+                                   "whiskers are the range over the assumptions. The values are in the table on "
+                                   "the left.",
+        "webui_chart_note_sweep": "Only {axis} is varied; every other input stays as in the base row. Where the "
+                                  "band crosses 0 dB the verdict is REVIEW: the assumptions can flip it even if "
+                                  "the line itself stays on one side of 0 dB.",
+        "webui_chart_note_compare": "Each condition differs from the base only in the cells changed in its row. "
+                                    "Where a whisker crosses 0 dB the verdict is REVIEW: the assumptions can flip "
+                                    "it even if the bar itself stays on one side of 0 dB.",
         # 画面の大きさ・キーボード・読み上げ（I-260）
         "webui_split_lower":    "Divider between the map and the table (drag or use the arrow keys)",
         "webui_split_sheet":    "Divider between the table and the profile (drag or use the arrow keys)",
@@ -1523,6 +1541,21 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_band_all_scenario": "全条件の集計",
         "webui_band_all_multihop": "全区間の集計",
         "webui_profile_selected": "選択中：{name}",
+        # 条件探索の右下のグラフ（I-280）＝振った値とマージン・固定した前提を名乗る（I-283 の 🔑）
+        "webui_fig_pick":       "右下に出す図",
+        "webui_fig_chart":      "グラフ",
+        "webui_fig_profile":    "断面図",
+        "webui_chart_band":     "前提の幅（最悪〜最良）",
+        "webui_chart_wait":     "計算が終わると、振った値とマージンのグラフが出ます。",
+        "webui_chart_alt_sweep": "{axis} を振ったときのマージンのグラフ（{n} 点）。折れ線がマージン、帯が前提の幅、"
+                                 "0 dB の線が合否の境です。数値は左の表にあります。",
+        "webui_chart_alt_compare": "条件ごとのマージンのグラフ（{n} 件）。棒がマージン、ひげが前提の幅です。"
+                                   "数値は左の表にあります。",
+        "webui_chart_note_sweep": "振ったのは「{axis}」の 1 軸だけで、ほかの入力はベースの行のままです。帯が 0 dB "
+                                  "をまたぐ点は REVIEW です。折れ線が 0 dB の片側にあっても、前提によって判定が"
+                                  "裏返ることがあります。",
+        "webui_chart_note_compare": "各条件がベースと違うのは、その行で変えた欄だけです。ひげが 0 dB をまたぐ条件は "
+                                    "REVIEW です。棒が 0 dB の片側にあっても、前提によって判定が裏返ることがあります。",
         # 画面の大きさ・キーボード・読み上げ（I-260）
         "webui_split_lower":    "地図と表の仕切り（つかんで動かすか、矢印キーで動かします）",
         "webui_split_sheet":    "表と断面図の仕切り（つかんで動かすか、矢印キーで動かします）",
