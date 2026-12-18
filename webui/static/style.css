@@ -289,6 +289,20 @@ main { flex: 1; display: flex; min-height: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap; }
 #sheet[hidden] { display: none; }
+/* ペインの表示（I-281）＝☰ の「表示」の入り切り。`app.js` の `applyPanes` が body に書く。
+   判定の帯は畳めない。左の列を畳んでも ☰ は細い帯に残す（戻す口を消さない）。
+   地図と表の両方は切れない（サーバーが断る）。仕切りの `style` は残したまま上書きする＝戻すと元の寸法 */
+body[data-pane-inputs="off"] #inputs { width: auto; padding: 10px 6px; }
+body[data-pane-inputs="off"] #inputs > :not(#menubar), body[data-pane-inputs="off"] #form-title { display: none; }
+body[data-pane-inputs="off"] #menubar { margin: -4px 0 -2px 0; }
+body[data-pane-map="off"] #map, body[data-pane-map="off"] #split-lower { display: none; }
+body[data-pane-map="off"] #lower { flex: 1; height: auto !important; }
+body[data-pane-sheet="off"] #sheet, body[data-pane-sheet="off"] #split-sheet { display: none; }
+body[data-pane-figure="off"] #profile, body[data-pane-figure="off"] #split-sheet { display: none; }
+body[data-pane-figure="off"] #sheet { flex: 1 1 auto !important; }
+body[data-pane-sheet="off"][data-pane-figure="off"] #lower,
+body[data-pane-sheet="off"][data-pane-figure="off"] #split-lower { display: none; }
+.menu-item[aria-disabled="true"] { color: var(--muted); cursor: default; }
 #sheet-tools {
   display: flex;
   flex-wrap: wrap;

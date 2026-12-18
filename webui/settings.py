@@ -8,7 +8,7 @@ webui/settings.py
   「読み直しが要るか」（言語を替えたとき＝画面の字は起動時の表から組む）。
 
 扱う鍵（`KEYS`）＝言語・テーマ・座標の表記・プロキシ・起動時の更新の確認・プレリリースも知らせるか・
-長い処理の終わりの通知（`notify_done`＝I-236・☰ の「表示」の ✓）。
+長い処理の終わりの通知（`notify_done`＝I-236・☰ の「表示」の ✓）・ペインの表示（`pane_*`＝I-281）。
 - 座標の表記（`coord_format`＝`dd`／`dms`）＝ピンを動かしたときに欄へ書き戻す表記と、替えたときの
   端点の欄の書き換え（`app.js`）。欄はどちらの表記で書いても読む（2026-11-09 経営者の選択）。
 - 背景地図（`basemap_layer`）＝淡色・航空写真＋宣言ファイルで足した背景地図（表示名は訳さない）。
@@ -28,7 +28,11 @@ from core import version
 
 #: 画面が変える鍵（並びは枠の並び）。
 KEYS = ("lang", "theme", "coord_format", "basemap_layer", "proxy_url", "update_check_auto",
-        "update_check_prerelease", "notify_done")
+        "update_check_prerelease", "notify_done", "pane_inputs", "pane_map", "pane_sheet", "pane_figure")
+
+#: ペインの表示の鍵（I-281）＝全部の面で共通。地図と表の両方は切れない（`PANE_NEED_ONE`）。
+PANES = ("pane_inputs", "pane_map", "pane_sheet", "pane_figure")
+PANE_NEED_ONE = ("pane_map", "pane_sheet")
 
 #: テーマの値と字の鍵（旧メニューと同じ 3 つ）。
 THEMES = (("system", "menu_system"), ("light", "menu_light"), ("dark", "menu_dark"))
@@ -72,6 +76,7 @@ def payload(cfg: "dict[str, str]") -> "dict[str, Any]":
             "update_check_auto": cfg.get("update_check_auto") == "on",
             "update_check_prerelease": update_check.want_prerelease(cfg),
             "notify_done": cfg.get("notify_done", "on") != "off",     # 既定は入（I-236）
+            **{k: cfg.get(k, "on") != "off" for k in PANES},          # 既定は全部入（I-281）
         },
         "choices": {
             "lang": languages(),
@@ -91,6 +96,8 @@ def payload(cfg: "dict[str, str]") -> "dict[str, Any]":
             "update_check_auto": i18n.t("menu_check_updates_auto"),
             "update_check_prerelease": i18n.t("menu_check_updates_pre"),
             "notify_done": i18n.t("webui_notify_done"),
+            **{k: i18n.t(f"webui_{k}") for k in PANES},
+            "pane_need_one": i18n.t("webui_pane_need_one"),
             "lang_template": i18n.t("btn_lang_template"),
             "file": i18n.t("menu_file"),
             "load_sim": i18n.t("menu_load_settings"),
@@ -187,6 +194,10 @@ def apply(cfg: "dict[str, str]", key: str, value: Any) -> bool:
     - 保存に失敗しても今の起動では効かせる（旧と同じ＝`save_app` の失敗はログに出る）。
     """
     text = _check(key, value)
+    if key in PANE_NEED_ONE and text == "off":       # 地図と表の両方を消すと画面に操作の口が残らない（I-281）
+        other = next(k for k in PANE_NEED_ONE if k != key)
+        if cfg.get(other, "on") == "off":
+            raise SettingError(i18n.t("webui_pane_need_one"))
     cfg[key] = text
     saved = config.save_app(cfg)
     if key == "lang":

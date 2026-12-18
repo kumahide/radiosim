@@ -1392,6 +1392,42 @@ def test_the_done_notice_setting_is_on_by_default_and_can_be_turned_off(web, sav
     assert saved["save"][-1]["notify_done"] == "off"
 
 
+def test_panes_are_user_settings_on_by_default_and_map_and_table_cannot_both_go(web, saved):
+    # I-281＝ペインの表示は利用者の設定（全部の面で共通・`.rsproj` に入れない）。既定は全部入。
+    # 地図と表の両方を切ると操作の口が残らない＝2 つ目はサーバーが断り、設定は変えない
+    from core import config as cfg_mod
+    from core import i18n
+    from webui import settings as settings_mod
+    for key in settings_mod.PANES:
+        assert cfg_mod.DEFAULT_CONFIG[key] == "on" and key in cfg_mod.APP_KEYS
+        web.app_cfg.pop(key, None)
+    status, raw = _request(web, "GET", "/api/state?after=0", token=web.token)
+    st = json.loads(raw)["settings"]
+    assert all(st["values"][k] is True for k in settings_mod.PANES)
+    assert all(st["labels"][k] for k in (*settings_mod.PANES, "pane_need_one"))
+    status, raw = _request(web, "POST", "/api/settings", token=web.token, body={"key": "pane_map", "value": False})
+    assert status == 200 and web.app_cfg["pane_map"] == "off"
+    status, raw = _request(web, "POST", "/api/settings", token=web.token, body={"key": "pane_sheet", "value": False})
+    assert status == 400 and web.app_cfg.get("pane_sheet", "on") == "on"
+    assert json.loads(raw)["error"] == i18n.t("webui_pane_need_one")
+    # 左の列と右下の図は地図・表と独立に切れる
+    for key in ("pane_inputs", "pane_figure"):
+        status, raw = _request(web, "POST", "/api/settings", token=web.token, body={"key": key, "value": False})
+        assert status == 200 and json.loads(raw)["settings"]["values"][key] is False
+    assert saved["save"][-1]["pane_figure"] == "off"
+
+
+def test_the_screen_hides_panes_by_body_attributes_and_keeps_the_menu_button():
+    # I-281＝隠すのは CSS（body の data 属性）。判定の帯（#band）は隠す規則に出てこない。
+    # 左の列を畳んでも ☰（#menubar）は残す
+    css = (pathlib.Path(webserver.STATIC_ROOT) / "style.css").read_text(encoding="utf-8")
+    rules = [line for line in css.splitlines() if line.startswith("body[data-pane-")]
+    assert rules and not any("#band" in line for line in rules)
+    assert any(':not(#menubar)' in line for line in rules)
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    assert "applyPanes(st.values)" in js and "applyPanes(body.settings.values)" in js
+
+
 def test_long_tasks_tell_their_end_only_from_the_background():
     # I-236 のクラス点検＝終わりのある長い処理は 2 種類（表の計算・地図のキャッシュの取得）。どちらも
     # 同じ口 `tellDone` で知らせ、口は画面が前にあれば何もしない。表の計算は 10 秒以上のときだけ

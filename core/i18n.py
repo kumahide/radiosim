@@ -803,6 +803,12 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_list_sep":       ", ",
         # 長い処理の終わりの知らせ（I-236）＝裏にいるときだけ
         "webui_notify_done":    "Notify When a Long Task Finishes",
+        # ペインの表示（I-281）＝☰ の「表示」の入り切り
+        "webui_pane_inputs":    "Show Left Column (Inputs and Results)",
+        "webui_pane_map":       "Show Map",
+        "webui_pane_sheet":     "Show Table",
+        "webui_pane_figure":    "Show Lower-Right Figure",
+        "webui_pane_need_one":  "The map and the table cannot both be hidden.",
         "webui_title_done":     "✓ Done",
         "webui_title_failed":   "⚠ Stopped",
         "webui_notify_sheet_done": "The calculation has finished.",
@@ -1573,6 +1579,12 @@ _STRINGS: dict[str, dict[str, str]] = {
         "webui_list_sep":       "・",
         # 長い処理の終わりの知らせ（I-236）＝裏にいるときだけ
         "webui_notify_done":    "長い処理が終わったら通知する",
+        # ペインの表示（I-281）＝☰ の「表示」の入り切り
+        "webui_pane_inputs":    "左の列（入力と結果）を表示",
+        "webui_pane_map":       "地図を表示",
+        "webui_pane_sheet":     "表を表示",
+        "webui_pane_figure":    "右下の図を表示",
+        "webui_pane_need_one":  "地図と表の両方は隠せません。",
         "webui_title_done":     "✓ 完了",
         "webui_title_failed":   "⚠ 停止",
         "webui_notify_sheet_done": "計算が終わりました。",

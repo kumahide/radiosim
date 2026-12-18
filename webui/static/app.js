@@ -1356,6 +1356,22 @@ function makeSplit(bar, target, vertical) {
 makeSplit(document.getElementById("split-lower"), document.getElementById("lower"), true);
 makeSplit(document.getElementById("split-sheet"), document.getElementById("sheet"), false);
 
+// ペインの表示（I-281）＝設定の `pane_*`（全部の面で共通）を body の data 属性へ。隠すのは CSS。
+// 出し直した地図と断面図は寸法が 0 から戻る＝ResizeObserver も描き直すが、ここでも 1 度描き直す
+const PANES = ["pane_inputs", "pane_map", "pane_sheet", "pane_figure"];
+
+function applyPanes(values) {
+  const b = document.body.dataset;
+  const was = PANES.map((k) => b[paneAttr(k)] || "").join();
+  PANES.forEach((k) => { b[paneAttr(k)] = values[k] === false ? "off" : ""; });
+  if (PANES.map((k) => b[paneAttr(k)]).join() === was) return;
+  requestAnimationFrame(() => { map.invalidateSize(); drawProfile(); });
+}
+
+function paneAttr(key) {
+  return key.replace(/_(\w)/g, (_m, c) => c.toUpperCase());     // pane_map → paneMap（data-pane-map）
+}
+
 // 表のキーボード（I-260）＝上下キーで行を移る。先頭の欄（名前・ID）を打ったらその行の読み上げ名を替える
 document.getElementById("sheet-body").addEventListener("keydown", onSheetKey);
 document.getElementById("sheet-body").addEventListener("input", (ev) => {
@@ -2445,6 +2461,7 @@ function showTask(title, children, actions) {
 
 function buildSettings(st) {
   applyTheme(st.values.theme);
+  applyPanes(st.values);
   coordFormat = st.values.coord_format || "dd";
   const L = st.labels;
   task.close = L.close;
@@ -2463,6 +2480,7 @@ function buildSettings(st) {
       }
       st.values = body.settings.values;              // メニューの ✓ を今の値に
       applyTheme(body.settings.values.theme);
+      applyPanes(body.settings.values);
       if (body.basemap) setBasemap(body.basemap);
       if (key === "coord_format") {
         coordFormat = body.settings.values.coord_format;
@@ -2660,6 +2678,15 @@ function buildSettings(st) {
         send("notify_done", on, (text) => { showTask(L.notify_done); task.err.textContent = text; });
         if (on) askNotify(true);
       } },
+      "sep",
+      // ペインの入り切り（I-281）＝地図と表は片方が切れているともう片方を切れない（押せない項目にして字で言う）
+      ...PANES.map((key) => {
+        const other = { pane_map: "pane_sheet", pane_sheet: "pane_map" }[key];
+        const locked = !!other && st.values[key] && !st.values[other];
+        return { text: L[key], checked: !!st.values[key], toggle: true, disabled: locked,
+          hint: locked ? L.pane_need_one : "",
+          run: () => send(key, !st.values[key], (text) => { showTask(L[key]); task.err.textContent = text; }) };
+      }),
     ] },
     { text: L.settings_item, run: openSettings },
     { text: L.help, sub: [
@@ -2676,6 +2703,7 @@ function buildSettings(st) {
 // 項目に乗せる（または → キー）と右へ子のメニューが開く。項目は data で組む＝
 //   { text, run, keys }（押すと閉じて run）／{ text, sub: [...] }（子のメニュー）／
 //   { text, checked, run }（選ぶ項目＝✓）／{ text, checked, toggle: true, run }（入り切り＝✓）／"sep"（区切り）
+//   どの項目にも disabled（押せない）と hint（理由の字＝title と読み上げ）を足せる（I-281）
 // キー＝↑↓ で動く・→ と Enter で子を開く・← と Esc で 1 段戻る・Tab と外の押下で全部閉じる。
 let menuOf = () => [];
 const menuBtn = document.getElementById("menu-btn");
@@ -2724,6 +2752,12 @@ function menuList(items, list) {
     b.setAttribute("role", it.toggle ? "menuitemcheckbox" : radio ? "menuitemradio" : "menuitem");
     if (radio) b.setAttribute("aria-checked", it.checked ? "true" : "false");
     if (it.keys) b.setAttribute("aria-keyshortcuts", it.keys.replace("Ctrl", "Control"));
+    // 押せない項目（I-281）＝焦点は当たる（矢印キーで通り過ぎられる）・押しても何もしない・理由は title と読み上げに
+    if (it.disabled) b.setAttribute("aria-disabled", "true");
+    if (it.hint) {
+      b.title = it.hint;
+      b.setAttribute("aria-description", it.hint);
+    }
     const entry = el("div", { className: "menu-entry" }, [b]);
     if (it.sub) {
       b.setAttribute("aria-haspopup", "menu");
@@ -2738,6 +2772,7 @@ function menuList(items, list) {
       });
     } else {
       b.addEventListener("click", () => {
+        if (it.disabled) return;
         closeMenu(false);
         it.run();
       });

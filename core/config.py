@@ -502,6 +502,12 @@ DEFAULT_CONFIG: dict[str, str] = {
     # `"on"`（許可は起動して初めての長い処理で 1 回だけ聞く）。断ったら画面が `"off"` を送る。
     # 窓の題の「✓ 完了」はこの値によらず出す。
     "notify_done": "on",
+    # 画面のペインの表示（I-281）＝左の列・地図・表・右下の図。利用者の画面に 1 つ（全部の面で共通・
+    # `.rsproj` には入れない）。地図と表の両方は切れない（`webui/settings._check`）。
+    "pane_inputs": "on",
+    "pane_map": "on",
+    "pane_sheet": "on",
+    "pane_figure": "on",
 }
 
 
@@ -761,7 +767,8 @@ def save_config(config: dict[str, str], path: str = CONFIG_FILE) -> bool:
 # ------------------------------------------------------------
 APP_KEYS: frozenset[str] = frozenset(
     {"theme", "lang", "proxy_url", "coord_format", "basemap_layer",
-     "update_check_auto", "update_check_last", "update_check_prerelease", "notify_done"})
+     "update_check_auto", "update_check_last", "update_check_prerelease", "notify_done",
+     "pane_inputs", "pane_map", "pane_sheet", "pane_figure"})
 SIM_KEYS: frozenset[str] = frozenset(DEFAULT_CONFIG) - APP_KEYS
 
 
