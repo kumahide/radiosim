@@ -1137,6 +1137,33 @@ def test_batch_lines_carry_names_and_small_ends_without_burying_the_map():
     assert ".pin.mini.rx" in css and ".leaflet-tooltip.path-label.hidden" in css
 
 
+def test_path_names_do_not_measure_themselves_while_drawing():
+    # 400 行の表で送りと保存の返事が約 4 秒遅れた（I-276）＝待っていたのは画面の主スレッドで、描き直しの約 9 割が
+    # 線のツールチップの札（置くたびに `offsetWidth` を読む）だった。不変条件＝札を置くときに寸法を読まない
+    # （中点の印＋CSS で中央へ寄せる）・間引きは全部読んでから全部書く（読みと書きを混ぜない）
+    import re
+    js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
+    add = re.search(r"function addPathName\(line, it, word\) \{(.*?)\n\}", js, flags=re.S).group(1)
+    assert "bindTooltip" not in add and "getElement" not in add and "verdictColor" not in add
+    assert "L.divIcon(" in add and 'className: "path-name", iconSize: null' in add
+    assert 'data-word="${escapeHtml(word || "")}"' in add
+    assert "name.item = line.item;" in add and "name.isName = true;" in add
+    assert "bindTooltip" not in js                                 # 地図のどこにも常時表示の札を戻さない
+    dec = re.search(r"function declutterNames\(\) \{(.*?)\n\}", js, flags=re.S).group(1)
+    loops = re.findall(r"\.forEach\(", dec)
+    assert len(loops) >= 3                                         # 外す・読む（map）・判定・書く
+    assert dec.index('classList.remove("hidden")') < dec.index("getBoundingClientRect") \
+        < dec.index('classList.add("hidden")')
+    reads = re.search(r"const rects = tips\.map\(\(\[, elm\]\) => elm\.getBoundingClientRect\(\)\);", dec)
+    assert reads, "札の寸法はまとめて読む"
+    css = (pathlib.Path(webserver.STATIC_ROOT) / "style.css").read_text(encoding="utf-8")
+    assert ".path-name .path-label { transform: translate(-50%, -50%); }" in css
+    for word, var in (("OK", "--ok"), ("NG", "--ng"), ("REVIEW", "--review"), ("ERROR", "--err")):
+        rule = f'.leaflet-tooltip.path-label[data-word="{word}"] {{ border-color: var({var}); }}'
+        assert rule in css
+        assert css.index(rule) > css.index(".leaflet-tooltip.path-label {")   # 枠の規則より後（同じ強さ）
+
+
 def test_any_relay_point_can_be_picked_and_removed():
     # 点の表の行を押すか欄に入ると、その点を選ぶ（B-399）。選んだ点は描き直しの外に持つ＝消すと詰めてきた点が
     # 次の対象になり、点を足しても選びが残る。面を替えたら選びを捨てる

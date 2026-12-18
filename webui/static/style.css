@@ -486,8 +486,9 @@ body:not([data-cases="1"]) #figure-pick [data-fig="cases"] { display: none; }
   cursor: pointer;
 }
 .pin.mini.rx { background: #ffffff; color: #1f5fbf; border-color: #1f5fbf; }
-/* 線の経路名の札（B-397）＝白地に濃い字・枠は判定の色（`drawSheetLines` が書く）。地図のタイルは明暗とも
-   明るいので地は白に固定。重なる札は `declutterNames` が隠す（選んだ行の札が先） */
+/* 線の経路名の札（B-397）＝白地に濃い字・枠は判定の色（`data-word`）。地図のタイルは明暗とも
+   明るいので地は白に固定。重なる札は `declutterNames` が隠す（選んだ行の札が先）。
+   札は線の中点に置く印（I-276）＝寸法を読まずに中央へ寄せる。枠の色の規則は枠の規則より後に置く（同じ強さ） */
 .leaflet-tooltip.path-label {
   padding: 0 6px;
   border: 2px solid var(--wait);
@@ -500,6 +501,11 @@ body:not([data-cases="1"]) #figure-pick [data-fig="cases"] { display: none; }
 }
 .leaflet-tooltip.path-label::before { display: none; }
 .leaflet-tooltip.path-label.hidden { visibility: hidden; }
+.path-name .path-label { transform: translate(-50%, -50%); }
+.leaflet-tooltip.path-label[data-word="OK"] { border-color: var(--ok); }
+.leaflet-tooltip.path-label[data-word="NG"] { border-color: var(--ng); }
+.leaflet-tooltip.path-label[data-word="REVIEW"] { border-color: var(--review); }
+.leaflet-tooltip.path-label[data-word="ERROR"] { border-color: var(--err); }
 /* 地図から地点を置くメニュー（4 つの面とも・置き先は面ごと） */
 .place-popup .leaflet-popup-content-wrapper,
 .place-popup .leaflet-popup-tip { background: var(--bg); color: var(--fg); }

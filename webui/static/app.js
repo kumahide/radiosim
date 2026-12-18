@@ -2045,32 +2045,44 @@ function addEndMarks(it, i) {
 }
 
 // 線の中ほどの経路名の札（B-397＝旧画面の I-001 の札）。複数経路だけ＝中継は地点の番号のピン・
-// 条件探索は 1 本で名前が要らない
+// 条件探索は 1 本で名前が要らない。
+// 札は線のツールチップでなく、中点に置く印（`divIcon`）にする（I-276）＝Leaflet の常時表示のツールチップは
+// 置くたびに札の寸法（`offsetWidth`）を読み、400 本では 1 回の描き直しが約 1 秒かかった。印は寸法を読まず、
+// 中央へ寄せるのは CSS（`.path-name .path-label`）、枠の色は判定の語（`data-word`）で CSS が決める
 function addPathName(line, it, word) {
-  line.bindTooltip(escapeHtml(it.label), { permanent: true, direction: "center", className: "path-label", opacity: 1 });
-  const tip = line.getTooltip().getElement();
-  if (tip) tip.style.borderColor = verdictColor(word);
+  const at = map.unproject(map.project(it.tx, 0).add(map.project(it.rx, 0)).divideBy(2), 0);
+  const name = L.marker(at, {
+    pane: "tooltipPane", interactive: false, keyboard: false,
+    icon: L.divIcon({
+      className: "path-name", iconSize: null,
+      html: `<div class="leaflet-tooltip path-label" data-word="${escapeHtml(word || "")}">${escapeHtml(it.label)}</div>`,
+    }),
+  }).addTo(sheetLayer);
+  name.item = line.item;
+  name.isName = true;
 }
 
 // 札が重なったら後のものを隠す（選んだ行の札が先・ほかは表の順）＝線が多くても地図が字で埋まらない。
-// 寄せると広がって出てくる（`zoomend` で数え直す）
+// 寄せると広がって出てくる（`zoomend` で数え直す）。
+// 読み（`getBoundingClientRect`）と書き（`hidden`）を混ぜない＝混ぜると 1 枚ごとに配置を計算し直す（I-276）
 function declutterNames() {
   if (!sheetLayer) return;
   const tips = [];
   sheetLayer.eachLayer((layer) => {
-    const tip = layer.getTooltip && layer.getTooltip();
-    const elm = tip && tip.getElement();
-    if (elm) tips.push([layer.item === selected ? -1 : layer.item, elm]);
+    const mark = layer.isName && layer.getElement();
+    if (mark) tips.push([layer.item === selected ? -1 : layer.item, mark.firstChild]);
   });
   tips.sort((a, b) => a[0] - b[0]);
+  tips.forEach(([, elm]) => elm.classList.remove("hidden"));
+  const rects = tips.map(([, elm]) => elm.getBoundingClientRect());
   const kept = [];
-  tips.forEach(([, elm]) => {
-    elm.classList.remove("hidden");
-    const r = elm.getBoundingClientRect();
-    const hit = kept.some((k) => r.left < k.right && k.left < r.right && r.top < k.bottom && k.top < r.bottom);
-    if (hit) elm.classList.add("hidden");
+  const hide = [];
+  rects.forEach((r, k) => {
+    const hit = kept.some((q) => r.left < q.right && q.left < r.right && r.top < q.bottom && q.top < r.bottom);
+    if (hit) hide.push(tips[k][1]);
     else kept.push(r);
   });
+  hide.forEach((elm) => elm.classList.add("hidden"));
 }
 
 // 地図＝各件の送信→受信を語の色で・選んだ件を太く。全件そろって座標の組が変われば全体へ合わせる
