@@ -1483,13 +1483,22 @@ async function sendSheets() {
   if (dirty.size && !sheetTimer) sheetTimer = setTimeout(flushSheet, RETRY_MS);
 }
 
-// 面の切り替えを送る＝届くまで送り直す（その間はポーリングの古い面で戻さない）
-function sendWorkspace(key) {
+// 面の切り替えを送る＝届くまで送り直す（その間はポーリングの古い面で戻さない）。
+// 1 本ずつ送り、順が来た時の面を送る（B-423＝A→B→A と重ねても、サーバーが最後に反映するのは今の面）
+let wsChain = Promise.resolve();
+
+function sendWorkspace() {
   wsPending++;
-  track(sendInputs({ workspace: key })).then((got) => {
-    if (got !== "down" || key !== workspace) { wsPending--; return; }
-    setTimeout(() => { wsPending--; if (key === workspace) sendWorkspace(key); }, RETRY_MS);
+  const p = wsChain.then(async () => {
+    const key = workspace;
+    const got = await sendInputs({ workspace: key });
+    return got === "down" && key === workspace;        // 届かず、面もそのまま＝送り直す
   });
+  wsChain = p.catch(() => {});
+  track(p).then((retry) => {
+    if (!retry) { wsPending--; return; }
+    setTimeout(() => { wsPending--; sendWorkspace(); }, RETRY_MS);
+  }, () => { wsPending--; });
 }
 
 function sheetBusy() {
@@ -1516,7 +1525,7 @@ function buildTabs() {
       if (w.key === workspace) return;
       wsNote = null;                       // 人が面を替えたら、前の面へ移したときの知らせは消す
       setWorkspace(w.key);
-      sendWorkspace(w.key);                // 送り終えるまでポーリングの古い面で戻さない
+      sendWorkspace();                     // 送り終えるまでポーリングの古い面で戻さない
     });
     b.setAttribute("role", "tab");
     b.dataset.ws = w.key;
@@ -1616,7 +1625,7 @@ function moveToScenario(ends, noteKey, extra) {
   const restText = rest.length ? fmt(labels.to_scenario_rest || "", { cols: rest.join(sep) }) : "";
   wsNote = { ws: "scenario", text: fmt(labels[noteKey] || "", Object.assign({ name, rest: restText }, extra)).trim() };
   setWorkspace("scenario");
-  sendWorkspace("scenario");
+  sendWorkspace();
 }
 
 // 複数経路＝行の追加・削除（選んだ行・無ければ末尾）・CSV の読み込み
@@ -2172,11 +2181,22 @@ async function setFavicon() {
 }
 setFavicon();
 
-function flush() { return track(sendPending()); }
+// 欄の送りも 1 本ずつ（B-423＝表の送り〔B-421〕と同じ穴＝5→7 を送った返事の前に 7→5 と戻して送ると、
+// サーバーが後の送りを先に反映して 7 に戻りうる）。並んだ送りは順が来た時の送りかけ（`pending`）を送る＝
+// 待つ間に打ち直した値も最後の 1 本に載る。並んでいる間の値は `pending` に残る＝ポーリングで戻さない
+let inputChain = Promise.resolve();
+
+function flush() {
+  timer = null;
+  const p = inputChain.then(sendPending);
+  inputChain = p.catch(() => {});
+  return track(p);
+}
 
 async function sendPending() {
-  timer = null;
+  if (timer) { clearTimeout(timer); timer = null; }   // 待っている送り直しもここで引き取る（B-422 と同じ）
   const changes = Object.assign({}, pending);
+  if (!Object.keys(changes).length) return;           // 前の送りが載せ終えた
   Object.keys(pending).forEach((k) => delete pending[k]);
   Object.assign(sentChanges, changes);     // 返事を待つ間に閉じても、閉じるときの送りに載せる（B-418）
   const got = await sendInputs({ changes });

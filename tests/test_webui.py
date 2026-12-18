@@ -1008,16 +1008,64 @@ def test_sheet_sends_go_one_at_a_time(tmp_path):
     assert got["timerLeft"] is False and got["dirty"] == 0
 
 
+_INPUT_CHAIN_PROBE = r"""
+const fs = require("fs");
+const js = fs.readFileSync(process.argv[2], "utf8").replace(/\r\n/g, "\n");
+const cut = (head, tail) => { const s = js.indexOf(head); const t = js.indexOf(tail, s); return js.slice(s, js.indexOf("\n}\n", t) + 3); };
+const fields = cut("let inputChain", "async function sendPending()");
+const wsSrc = cut("let wsChain", "function sendWorkspace()");
+const run = new Function(`
+let timer = null, workspace = "batch", wsPending = 0;
+const pending = {}, sentChanges = {}, RETRY_MS = 2000, sent = [], replies = [];
+const sendInputs = (body) => { sent.push(JSON.stringify(body)); return new Promise((ok) => replies.push(ok)); };
+const track = (p) => p;
+const tick = () => new Promise((r) => setTimeout(r, 0));
+${fields}
+${wsSrc}
+return (async () => {
+  pending.h_tx = "7"; flush(); await tick();                         // ① 5→7
+  pending.h_tx = "5"; const last = flush(); await tick();            // ② 7→5（①の返事の前）
+  const fieldsWhileFirst = sent.length;
+  replies[0]("ok"); await tick(); await tick();
+  replies[1] && replies[1]("ok"); await last;
+  workspace = "scenario"; sendWorkspace(); await tick();             // A→B
+  workspace = "batch"; sendWorkspace(); await tick();                // B→A（前の返事の前）
+  const wsWhileFirst = sent.length - 2;
+  replies[2]("ok"); await tick(); await tick();
+  replies[3] && replies[3]("ok"); await tick(); await tick();
+  return { fieldsWhileFirst, wsWhileFirst, sent, timerLeft: timer !== null, wsPending };
+})();`);
+run().then((out) => process.stdout.write(JSON.stringify(out)));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node が無い環境")
+def test_field_and_workspace_sends_go_one_at_a_time(tmp_path):
+    # B-423＝欄（5→7→5）と面の切り替え（A→B→A）を重ねて送っても、前の返事の後に次を送り、
+    # 最後に届くのは今の値・今の面（表の送り〔B-421〕と同じ 1 本ずつ）
+    probe = tmp_path / "probe.js"
+    probe.write_text(_INPUT_CHAIN_PROBE, encoding="utf-8")
+    r = subprocess.run(["node", str(probe), str(pathlib.Path(webserver.STATIC_ROOT) / "app.js")],
+                       capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got["fieldsWhileFirst"] == 1 and got["wsWhileFirst"] == 1
+    assert got["sent"] == ['{"changes":{"h_tx":"7"}}', '{"changes":{"h_tx":"5"}}',
+                           '{"workspace":"scenario"}', '{"workspace":"batch"}']
+    assert got["timerLeft"] is False and got["wsPending"] == 0
+
+
 def test_saving_waits_for_inputs_already_on_their_way():
     # B-410＝保存の前の送り切りは、送っている最中の送り（左の列・面の表・面の切り替え）も待ち、
     # 届かなかったものが残れば保存へ進まない（呼び手の全部が結果を見る）
     import re
     from core import i18n
     js = (pathlib.Path(webserver.STATIC_ROOT) / "app.js").read_text(encoding="utf-8")
-    assert "function flush() { return track(sendPending()); }" in js
-    sheet = js[js.index("function flushSheet() {"):]
-    assert "return track(p);" in sheet[:sheet.index("\n}\n")]   # 並んだ送り（B-421）も含めて待つ
-    assert "track(sendInputs({ workspace: key }))" in js
+    for head in ("function flush() {", "function flushSheet() {"):   # 並んだ送り（B-421・B-423）も含めて待つ
+        part = js[js.index(head):]
+        assert "return track(p);" in part[:part.index("\n}\n")]
+    ws = js[js.index("function sendWorkspace() {"):]
+    assert "track(p)" in ws[:ws.index("\n}\n")]
     body = re.search(r"async function flushAll\(\) \{(.*?)\n\}", js, flags=re.S).group(1)
     assert "while (sending.size) await Promise.allSettled([...sending]);" in body
     assert "wsPending" in body and "return false;" in body
@@ -1062,7 +1110,7 @@ def test_a_batch_row_goes_to_the_scenario_base_with_its_ends_and_heights_only():
     assert 'moveToScenario(batchRowEnds(at), "to_scenario_done");' in found.group(1)
     ends = re.search(r"function batchRowEnds\(at\) \{(.*?)\n\}", js, flags=re.S).group(1)
     move = re.search(r"function moveToScenario\(ends, noteKey, extra\) \{(.*?)\n\}", js, flags=re.S).group(1)
-    assert "spec.base_ends.forEach" in ends and "sendWorkspace(\"scenario\")" in move
+    assert "spec.base_ends.forEach" in ends and "setWorkspace(\"scenario\");\n  sendWorkspace();" in move
     overrides = re.search(r"const ROW_OVERRIDES = \[(.*?)\];", js).group(1)
     keys = re.findall(r'"(\w+)"', overrides)
     assert set(keys) == set(webserver.sheet_spec()["row_overrides"]) and set(keys) <= set(CSV_COLUMNS)
